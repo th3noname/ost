@@ -1,0 +1,6 @@
+{"client":"ost","host":"randy-lt","metric":"qml_ready","run":0,"ms":1589.0,"mode":"cold","load":0.0,"ts":"2026-12-08T05:13:02+00:00","build":"final3 1faa910e+task0492","others_at_end":0}
+{"client":"ost","host":"randy-lt","metric":"first_frame","run":0,"ms":1812.0,"mode":"cold","load":0.0,"ts":"2026-12-08T05:13:02+00:00","build":"final3 1faa910e+task0492","others_at_end":0}
+{"client":"ost","host":"randy-lt","metric":"startup_cold_chatlist","run":0,"ms":1937.0,"mode":"cold","load":0.0,"ts":"2026-12-08T05:13:02+00:00","detail":{"chats":"408"},"build":"final3 1faa910e+task0492","others_at_end":0}
+{"client":"ost","host":"randy-lt","metric":"startup_cold_interactive","run":0,"ms":2004.0,"mode":"cold","load":0.0,"ts":"2026-12-08T05:13:02+00:00","build":"final3 1faa910e+task0492","others_at_end":0}
+{"client":"ost","host":"randy-lt","metric":"idle_ram_mb","run":0,"mb":222.1,"mode":"cold","load":0.0,"ts":"2026-12-08T05:13:02+00:00","mem":{"rss":229.9,"pss":222.1,"private":219.9,"committed":435.6,"accountable":422.0,"anon":201.1},"build":"final3 1faa910e+task0492","others_at_end":0}
+{"client":"ost","host":"randy-lt","metric":"idle_cpu_pct","run":0,"pct":0.1,"mode":"cold","load":0.0,"ts":"2026-12-08T05:13:02+00:00","build":"final3 1faa910e+task0492","others_at_end":0}

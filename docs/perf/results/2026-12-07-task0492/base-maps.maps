@@ -1,0 +1,13 @@
+    84.7 size    48.4 rss    0.0 anon   48.4 pclean    0.0 pdirty  5ec880ccc000-5ec88617a000 r--p 00000000 103:02 17984280                  /home/randy/ost-build-task0492/base/o
+    91.6 size    57.5 rss    0.0 anon   57.5 pclean    0.0 pdirty  5ec88617a000-5ec88bd1d000 r-xp 054ad000 103:02 17984280                  /home/randy/ost-build-task0492/base/o
+     5.7 size     5.6 rss    5.6 anon    0.0 pclean    5.6 pdirty  5ec88bd1d000-5ec88c2c7000 r--p 0b04f000 103:02 17984280                  /home/randy/ost-build-task0492/base/o
+   205.5 size   204.0 rss  204.0 anon    0.0 pclean  204.0 pdirty  5ec894dfa000-5ec8a1b7c000 rw-p 00000000 00:00 0                          [heap]
+     5.3 size     5.3 rss    5.3 anon    0.0 pclean    5.3 pdirty  7c7d8feab000-7c7d90400000 rw-p 00000000 00:00 0
+    67.4 size    12.2 rss    0.0 anon   12.2 pclean    0.0 pdirty  7c7d99e00000-7c7d9e170000 r--p 00000000 103:02 109971020                 /usr/lib/x86_64-linux-gnu/libLLVM.so.
+    62.3 size    26.6 rss    0.0 anon   26.6 pclean    0.0 pdirty  7c7d9e170000-7c7da1fc3000 r-xp 0436f000 103:02 109971020                 /usr/lib/x86_64-linux-gnu/libLLVM.so.
+    25.6 size     6.6 rss    0.0 anon    0.8 pclean    0.0 pdirty  7c7da24dc000-7c7da3e7c000 r-xp 000dc000 103:02 109975765                 /usr/lib/x86_64-linux-gnu/libgallium-
+    48.7 size    48.5 rss   48.5 anon    0.0 pclean   48.5 pdirty  7c7da8000000-7c7dab0b0000 rw-p 00000000 00:00 0
+    32.2 size    29.5 rss   29.5 anon    0.0 pclean   29.5 pdirty  7c7db0000000-7c7db2030000 rw-p 00000000 00:00 0
+    11.5 size    11.5 rss    0.0 anon   11.5 pclean    0.0 pdirty  7c7dbb400000-7c7dbbf83000 r--p 00000000 103:02 109975276                 /usr/lib/x86_64-linux-gnu/libQt6WebEn
+     5.1 size     5.1 rss    5.1 anon    0.0 pclean    5.1 pdirty  7c7dc73e9000-7c7dc78fd000 r--p 0bfe9000 103:02 109975276                 /usr/lib/x86_64-linux-gnu/libQt6WebEn
+     5.8 size     5.1 rss    0.0 anon    0.3 pclean    0.0 pdirty  7c7dd0b28000-7c7dd10f6000 r-xp 00128000 103:02 109972353                 /usr/lib/x86_64-linux-gnu/libQt6Gui.s

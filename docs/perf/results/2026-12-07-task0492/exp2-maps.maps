@@ -1,0 +1,12 @@
+    74.1 size    35.9 rss    0.0 anon   35.9 pclean    0.0 pdirty  62cd17a11000-62cd1c437000 r--p 00000000 103:02 19144477                  /home/randy/ost-build-task0492/exp2/o
+    91.6 size    46.9 rss    0.0 anon   46.9 pclean    0.0 pdirty  62cd1c437000-62cd21fdc000 r-xp 04a25000 103:02 19144477                  /home/randy/ost-build-task0492/exp2/o
+     5.7 size     5.6 rss    5.6 anon    0.0 pclean    5.6 pdirty  62cd21fdc000-62cd22586000 r--p 0a5c9000 103:02 19144477                  /home/randy/ost-build-task0492/exp2/o
+    78.8 size    77.8 rss   77.8 anon    0.0 pclean   77.8 pdirty  62cd44315000-62cd491dd000 rw-p 00000000 00:00 0                          [heap]
+    67.4 size    12.2 rss    0.0 anon    0.0 pclean    0.0 pdirty  76fb67a00000-76fb6bd70000 r--p 00000000 103:02 109971020                 /usr/lib/x86_64-linux-gnu/libLLVM.so.
+    62.3 size    26.7 rss    0.0 anon    0.1 pclean    0.0 pdirty  76fb6bd70000-76fb6fbc3000 r-xp 0436f000 103:02 109971020                 /usr/lib/x86_64-linux-gnu/libLLVM.so.
+     6.4 size     5.9 rss    5.9 anon    0.0 pclean    5.9 pdirty  76fb70000000-76fb70666000 rw-p 00000000 00:00 0
+    25.6 size     6.6 rss    0.0 anon    0.0 pclean    0.0 pdirty  76fb74cdc000-76fb7667c000 r-xp 000dc000 103:02 109975765                 /usr/lib/x86_64-linux-gnu/libgallium-
+    63.3 size    60.7 rss   60.7 anon    0.0 pclean   60.7 pdirty  76fb78000000-76fb7bf43000 rw-p 00000000 00:00 0
+    11.5 size    11.5 rss    0.0 anon    0.0 pclean    0.0 pdirty  76fb89e00000-76fb8a983000 r--p 00000000 103:02 109975276                 /usr/lib/x86_64-linux-gnu/libQt6WebEn
+     5.1 size     5.1 rss    5.1 anon    0.0 pclean    5.1 pdirty  76fb95de9000-76fb962fd000 r--p 0bfe9000 103:02 109975276                 /usr/lib/x86_64-linux-gnu/libQt6WebEn
+     5.8 size     5.1 rss    0.0 anon    0.0 pclean    0.0 pdirty  76fb9f528000-76fb9faf6000 r-xp 00128000 103:02 109972353                 /usr/lib/x86_64-linux-gnu/libQt6Gui.s

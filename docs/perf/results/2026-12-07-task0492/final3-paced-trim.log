@@ -1,0 +1,8 @@
+2026-12-08T05:18:12.276439Z DEBUG ost_mem: working set trim why=away before_mb=446.0 after_mb=205.0 file_pages_mb=242.0
+2026-12-08T05:19:12.263348Z DEBUG ost_mem: working set trim why=away before_mb=247.0 after_mb=205.0 file_pages_mb=43.0
+2026-12-08T05:20:12.262628Z DEBUG ost_mem: working set trim why=away before_mb=247.0 after_mb=205.0 file_pages_mb=43.0
+2026-12-08T05:21:12.263291Z DEBUG ost_mem: working set trim why=away before_mb=247.0 after_mb=205.0 file_pages_mb=43.0
+2026-12-08T05:22:12.263837Z DEBUG ost_mem: working set trim why=away before_mb=247.0 after_mb=205.0 file_pages_mb=43.0
+2026-12-08T05:23:12.262063Z DEBUG ost_mem: working set trim why=away before_mb=247.0 after_mb=205.0 file_pages_mb=43.0
+2026-12-08T05:24:12.262317Z DEBUG ost_mem: working set trim why=away before_mb=251.0 after_mb=206.0 file_pages_mb=47.0
+2026-12-08T05:24:16.587949Z DEBUG ost_mem: working set trim why=hidden before_mb=242.0 after_mb=208.0 file_pages_mb=46.0

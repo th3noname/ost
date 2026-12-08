@@ -1,0 +1,100 @@
+WINDOW window:Main_QMLTYPE_2896 visible=1 objects=18277
+WINDOW banners:NotificationBanners_QMLTYPE_2509 visible=0 objects=17
+WINDOW castWindow:CastWindow_QMLTYPE_2613 visible=0 objects=217
+WINDOW newLiveEvent:QQuickWindowQmlImpl visible=0 objects=13
+TOTAL objects=16861 firsts=191
+TOP   5373 conversation:Conversation_QMLTYPE_26_QML_3063
+TOP   3280 chatList:ChatList_QMLTYPE_2622
+TOP   2982 calendarHolder:LazyView
+TOP   1161 titleBar:TitleBar_QMLTYPE_1671_QML_3003
+TOP    833 peopleApp:PeopleView_QMLTYPE_2526
+TOP    550 rail:AppRail_QMLTYPE_1731
+TOP    541 mtmaHub:MtmaHub_QMLTYPE_2263
+TOP    349 findPane:FindPane_QMLTYPE_882_QML_3069
+TOP    237 channelMeetings:ChannelMeetingsPane_QMLTYPE_1294_QML_3070
+TOP    147 quickView:QuickListView_QMLTYPE_2127_QML_3052
+TOP    127 body:QQuickItem
+TOP    113 threadsPane:ThreadsPane_QMLTYPE_2293_QML_3066
+TOP    102 activityView:ActivityView_QMLTYPE_2254
+TOP     98 fileViewer:FileViewer_QMLTYPE_909
+TOP     76 draftsView:DraftsView_QMLTYPE_1291
+TOP     61 titleRow:ChildWindowTitleBar_QMLTYPE_15
+TOP     55 mentionsView:MentionsView_QMLTYPE_1023
+TOP     54 roomHome:RoomHome_QMLTYPE_1755
+TOP     49 imageLightbox:ImageLightbox_QMLTYPE_5_QML_3064
+TOP     41 requestsView:RequestsView_QMLTYPE_1112
+TOP     40 appBanner:QQuickRectangle_QML_3013
+TOP     30 channelAgentToast:ChannelAgentToast_QMLTYPE_2557
+TOP     27 tabConversation:TabConversationPane_QMLTYPE_2554_QML_3071
+TOP     23 toast:QQuickItem_QML_3000
+TOP     23 chatCopilotHistory:CopilotHistoryPane_QMLTYPE_879_QML_3068
+TYPE   1438 QQuickRectangle
+TYPE   1406 QQmlComponent
+TYPE   1287 QQuickText
+TYPE   1114 QQuickAccessibleAttached
+TYPE   1111 QQuickHoverHandler
+TYPE   1075 QQuickTapHandler
+TYPE    857 FluentIcon_QMLTYPE_7
+TYPE    726 QQuickPen
+TYPE    666 QQmlDelegateModelGroup
+TYPE    516 QQuickRectangularShadow
+TYPE    433 QQuickItem
+TYPE    344 QQuickLoader
+TYPE    333 QQmlDelegateModel
+TYPE    305 QQuickRepeater
+TYPE    253 FluentSurface_QMLTYPE_19
+TYPE    244 QQuickPopupItem
+TYPE    193 QQuickRow
+TYPE    185 QQuickColumn
+TYPE    178 QQuickKeysAttached
+TYPE    174 QQuickFontMetrics
+TYPE    173 QQuickOverlayAttached
+TYPE    141 QQmlComponentAttached
+TYPE     92 QQuickToolTipAttached
+TYPE     81 QQmlTimer
+TYPE     81 QQuickImage
+TYPE     78 QQuickIndicatorButton
+TYPE     77 QQuickItem_QML_2831
+TYPE     76 QQuickDragAxis
+TYPE     73 QQuickLoader_QML_3034
+TYPE     70 QQmlContext
+TYPE     67 QQuickScreenAttached
+TYPE     62 ToolTip_QMLTYPE_12
+TYPE     62 QObject_QML_23
+TYPE     62 QQmlConnections_QML_24
+TYPE     58 QQmlConnections_QML_41
+TYPE     58 QQmlConnections_QML_40
+TYPE     58 ReorderButton
+TYPE     58 QQuickLoader_QML_46
+TYPE     58 Avatar_QMLTYPE_38
+TYPE     58 QQmlConnections_QML_42
+TYPE     53 QQuickContentItem
+TYPE     48 QInputControl
+TYPE     45 QQuickTextInput
+TYPE     44 QQuickShaderEffect
+TYPE     42 QQuickPopupAnchors
+TYPE     40 QQuickTransition
+TYPE     40 QTextDocument
+TYPE     40 QQuickState
+TYPE     39 ScrollBar_QMLTYPE_115
+TYPE     38 QQuickFlickableVisibleArea
+TYPE     38 MenuPopup_QMLTYPE_17
+TYPE     37 QQuickScrollBarAttached
+TYPE     37 QQuickDragHandler
+TYPE     37 FilterMarks_QMLTYPE_2625
+TYPE     36 QQuickRectangle_QML_2872
+TYPE     36 QQuickRectangle_QML_2882
+TYPE     34 QQuickContext2D
+TYPE     32 QQuickLoader_QML_2654
+TYPE     29 QQuickCanvasItem_QML_45
+TYPE     29 QQuickItem_QML_43
+MALLOC_STATS (stderr)
+BASE heap=145.8 mapped=9.4 rss=446.6 anon=200.1 pss=407.7
+KILL conversation:Conversation_QMLTYPE_26_QML_3063 objs=5373 dheap=11.9 dmapped=0.0 drss=2.8 danon=2.9 :: heap=133.9 mapped=9.4 rss=443.8 anon=197.3 pss=404.9
+KILL chatList:ChatList_QMLTYPE_2622 objs=3280 dheap=7.7 dmapped=0.0 drss=3.3 danon=3.3 :: heap=126.3 mapped=9.4 rss=440.6 anon=194.0 pss=401.6
+KILL calendarHolder:LazyView objs=2982 dheap=9.8 dmapped=0.0 drss=4.9 danon=4.9 :: heap=116.4 mapped=9.4 rss=435.7 anon=189.1 pss=396.7
+KILL titleBar:TitleBar_QMLTYPE_1671_QML_3003 objs=1161 dheap=2.8 dmapped=0.0 drss=0.8 danon=0.8 :: heap=113.7 mapped=9.4 rss=434.9 anon=188.3 pss=395.9
+KILL peopleApp:PeopleView_QMLTYPE_2526 objs=833 dheap=2.0 dmapped=0.0 drss=0.7 danon=0.7 :: heap=111.6 mapped=9.4 rss=434.2 anon=187.6 pss=395.2
+KILL rail:AppRail_QMLTYPE_1731 objs=550 dheap=1.6 dmapped=0.0 drss=0.7 danon=0.7 :: heap=110.1 mapped=9.4 rss=433.5 anon=186.9 pss=394.6
+KILL mtmaHub:MtmaHub_QMLTYPE_2263 objs=541 dheap=1.5 dmapped=0.0 drss=0.7 danon=0.7 :: heap=108.6 mapped=9.4 rss=432.9 anon=186.3 pss=393.9
+DONE

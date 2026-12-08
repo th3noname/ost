@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@idle-ram-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-08T09:27:00Z'
+updated_date: '2026-12-08T10:28:00Z'
 labels:
   - perf
 dependencies: []
@@ -91,6 +91,27 @@ Built so far: #203. Idle CPU 1.24% to 0.13%, below Teams desktop's 2.2% (AC #3).
 Built so far (#300, the QML side): views, dialogs and rows made when first shown (55,247 -> 17,859 objects at idle); the call and pre-join windows no longer made ahead (Calendar still is); icons at the screen's scale. Results and the open AC #1 in #303's notes.
 
 Built so far (#301, the native side): the working set goes back to the system when nobody uses OST (5 minutes without input, outside calls) and when the window is hidden: malloc_trim plus the clean read-only code and constant pages; packed relative relocations. Results and the open AC #1 in #303's notes.
+
+## TASK-0492 part 4 (idle-ram agent, 2026-12-07): #300, #301, results PR
+
+- Profile of main `1faa910e` (release harness build, linuxlt, ost-test1/spatest; details in docs/perf/benchmarks.md "Idle memory against Teams desktop: 2026-12-07" and docs/perf/results/2026-12-07-task0492/):
+  - QML tree: 55,247 objects; 36,085 of 55,445 (each counted once, in a rerun) inside closed popups. The idle preload's call window (26.6 MB), Calendar (28.5 MB) and pre-join (10.2 MB), and hidden eager views (OneDrive 14.1 MB and others) held most of the heap.
+  - heaptrack (SIGKILL at 150 s): 283 MB live; QML creation ~200 MB, type data 36 MB, icons at 2x 18 MB, scene graph 15 MB, Rust 15 MB.
+  - Mappings: 273 MB of clean read-only file pages (binary code and constants 106 MB incl. 11 MB .rela.dyn, libLLVM 39, WebEngine 17, Qt) counted in RSS and private.
+- #300 (QML): views, dialogs and rows made when first shown; icons at the screen's scale; the call and pre-join windows no longer made ahead (the call window made just after the call's start); Calendar still preloaded but its meeting form lazy. Objects at idle 55,247 → 17,859.
+- #301 (native): after 5 min without input and outside calls, and when hidden: malloc_trim + MADV_DONTNEED on clean read-only file pages of the binary and libraries (they stay in the page cache); packed relative relocations.
+- Tried and dropped: Calendar made on first use (−9.8 MB, but calendar_week 18 → 115 ms: speed for RAM); the call window from a file of its own (−3.8 MB type data, but +189 qmllint findings); a paced re-trim while away (trimmed every minute, sawtooth 205–247 MB; flatters the sample, dropped); 2 allocator arenas (no gain); releaseResources/trimComponentCache (nothing).
+
+- Result after 10 min idle (linuxlt, release harness builds on main 1faa910e, 5 cold launches each, no other OST running; Teams desktop on testpc1 the same day, its usual idle runner):
+  - working set: main 647.0 MB -> 244.4 MB, Teams 359.4 MB: won;
+  - private: 589.3 -> 226.0 MB, Teams private working set 216.0 MB (143-230 over its samples): lost by 10 MB;
+  - PSS (the scoreboard's idle_ram_mb): 609.2 -> 231.4 MB against Teams' 216.0 MB: lost by 15 MB;
+  - committed: 615.3 -> 432.3 MB, Teams private bytes 1059.9 MB: won; idle CPU 0.03% (Teams 1.77%).
+- RAM after the same 20 chats: PSS 645 -> 449 MB, RSS 682 -> 487 MB.
+- Speed: every row stays a win. Start-up 2.41 -> 1.94 s; slower but still winning: onedrive_root 106 -> 170 ms (Teams 445), search_messages 584 -> 659 ms (Teams 732); call_connect 2.57 s (5 connected) vs main 3.35 s (3 connected) in the same batches (Teams 2.68 s), the echo bot failing half the calls for both builds. The opens right after the away trim: +10-35 ms.
+- AC #1 stays open: the scoreboard's idle_ram_mb compares OST's PSS with Teams' private working set, 231 against 216 MB today. Working set and committed memory are won; private is within 10 MB. What's left: the QML that idle OST shows or keeps ready (conversation pane, chat list, preloaded Calendar), Qt's type data for every QML file Main.qml references (36 MB; deferring it needs each lazy view's bindings moved to files of their own, with qmllint findings the baseline doesn't allow), the scene graph (~20 MB), the code pages idle timers touch (~40 MB after the trim).
+
+- (The calendar_week 115 ms above is one launch of that build, which was then stopped.)
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -117,4 +138,9 @@ Part 3 (TASK-0518's PR) brought the idle tree from 613 to 522 MB PSS, 909 to 677
 - 20 MB of pictures in hidden items are decoded only while shown.
 - The heap isn't fragmented: glibc shows 0.1-3 MB free in the main arena. #213's figure came from heaptrack counting after a SIGTERM teardown. Trim debug lines now log the heap in use, its free space and the mapped blocks.
 - AC #1 stays open: PSS is still compared against Teams' trimmed working set.
+
+Part 4 (2026-12-07; #300, #301; docs/perf/benchmarks.md "Idle memory against Teams desktop: 2026-12-07"):
+- Views, dialogs and rows made when first shown (55,247 -> 17,859 QML objects at idle), icons at the screen scale, the call and pre-join windows no longer made ahead; after 5 idle minutes and when hidden, the clean read-only code and constant pages go back to the page cache; packed relocations.
+- After 10 min idle: working set 647 -> 244 MB (Teams desktop the same day 359: won), committed 615 -> 432 MB (Teams 1060: won), private 589 -> 226 MB and PSS 609 -> 231 MB against Teams private working set of 216 MB: still lost, by 10 and 15 MB. AC #1 (the scoreboard row, PSS against Teams private working set) stays open.
+- RAM after 20 chats 645 -> 449 MB PSS; every speed row still a win; start-up 2.41 -> 1.94 s.
 <!-- SECTION:FINAL_SUMMARY:END -->

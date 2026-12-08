@@ -1,0 +1,302 @@
+TOTAL MB 283.370267868042
+   283.4 
+   151.8 ost_desktop::main::h02431b2820950b1b
+   149.9 std::sys::backtrace::__rust_begin_short_backtrace::h86f2f5a65feda963
+   147.4 _ZN3std2rt10lang_start28_$u7b$$u7b$closure$u7d$$u7d$17h2356c639efb7fa2fE.llvm.10130190022564271152
+   143.8 std::rt::lang_start_internal::h26dfdd834565946e
+   140.2 main
+   121.1 QCoreApplication::notifyInternal2(QObject*, QEvent*)
+   115.1 QCoreApplicationPrivate::sendPostedEvents(QObject*, int, QThreadData*)
+   114.2 QQmlObjectCreator::createInstance(int, QObject*, bool)
+   113.7 0x73261ac072ce
+   113.7 0x732616708c1a
+   113.0 QQmlObjectCreator::create(int, QObject*, QQmlInstantiationInterrupt*, int)
+   112.5 QQmlIncubatorPrivate::incubate(QQmlInstantiationInterrupt&)
+   112.2 0x73261670a256
+   111.7 QEventDispatcherGlib::processEvents(QFlags<>)
+   111.1 QQmlEnginePrivate::incubate(QQmlIncubator&, QQmlRefPointer<> const&)
+   110.7 g_main_context_iteration
+   110.6 QQmlObjectCreator::setPropertyBinding(QQmlPropertyData const*, QV4::CompiledData::Binding const*)
+   110.2 QEventLoop::exec(QFlags<>)
+   109.7 QQmlObjectCreator::populateInstance(int, QObject*, QObject*, QQmlPropertyData const*, QV4::CompiledData::Binding const*)
+   109.4 QQmlObjectCreator::setupBindings(QFlags<>)
+   100.2 QQmlObjectCreator::finalize(QQmlInstantiationInterrupt&)
+    89.8 QQmlPropertyPrivate::write(QObject*, QQmlPropertyData const&, QVariant const&, QQmlRefPointer<> const&, QFlags<>)
+    89.2 QQmlNotifier::emitNotify(QQmlNotifierEndpoint*, void**)
+    89.2 QV4::Function::call(QObject*, void**, QMetaType const*, int, QV4::ExecutionContext*)
+    88.7 0x73261a9ea1d7
+    88.1 QQmlJavaScriptExpression::evaluate(void**, QMetaType const*, int)
+    87.7 QQmlComponentPrivate::createWithProperties(QObject*, QMap<> const&, QQmlContext*, QQmlComponentPrivate::CreateBehavior, bool)
+    87.4 QQmlApplicationEnginePrivate::finishLoad(QQmlComponent*)
+    87.2 QQmlApplicationEngine::load(QUrl const&)
+    87.0 cxxbridge1$205$QQmlApplicationEngine$load
+    86.4 start_thread
+    86.4 __clone3
+    84.5 0x73261bbf0d7f
+    81.4 0x73261bcae3b4
+    81.1 QQmlBoundSignalExpression::evaluate(void**)
+    80.5 0x73261bbfe019
+    80.4 QV4::QObjectWrapper::setProperty(QV4::ExecutionEngine*, QObject*, QQmlPropertyData const*, QV4::Value const&)
+    80.1 QV4::QObjectWrapper::setQmlProperty(QV4::ExecutionEngine*, QQmlRefPointer<> const&, QObject*, QV4::String*, QFlags<>, QV4::Value const&)
+    80.0 0x73261bcec7fc
+    79.2 0x73261bcc3f95
+    77.8 QQmlComponent::create(QQmlIncubator&, QQmlContext*, QQmlContext*)
+    77.7 0x73261c241129
+    74.5 QV4::QQmlContextWrapper::virtualPut(QV4::Managed*, QV4::PropertyKey, QV4::Value const&, QV4::Value*)
+    74.1 QV4::ExecutionContext::setProperty(QV4::String*, QV4::Value const&)
+    73.4 QV4::Runtime::StoreNameSloppy::call(QV4::ExecutionEngine*, int, QV4::Value const&)
+    72.6 0x73261bca2fb3
+    71.3 0x73261bca2bd4
+    71.1 QQuickLoader::setActive(bool)
+    71.1 QQuickLoader::qt_metacall(QMetaObject::Call, int, void**)
+    71.0 0x73261ab185a5
+    65.4 QCoreApplication::exec()
+    63.3 rust$cxxqtlib1$cxxbridge1$205$qguiapplication_exec
+    60.6 QQmlTimer::ticked()
+    60.1 QQmlTimer::event(QEvent*)
+    59.9 0x73261357aec4
+    47.1 QQmlComponentPrivate::complete(QQmlEnginePrivate*, QQmlComponentPrivate::ConstructionState*)
+    46.8 QQuickRepeater::regenerate()
+    45.7 QQmlBinding::doUpdate(QQmlJavaScriptExpression::DeleteWatcher const&, QFlags<>, QV4::Scope&)
+    45.7 QQmlBinding::update(QFlags<>)
+    45.6 QQmlComponentPrivate::completeCreate()
+    43.1 QThread::exec()
+    42.5 QQmlComponentPrivate::beginCreate(QQmlRefPointer<>)
+    42.4 QQmlComponentPrivate::doBeginCreate(QQmlComponent*, QQmlContext*)
+    39.4 QQuickRepeater::componentComplete()
+    38.2 QQmlType::createWithQQmlData() const
+    38.2 QQmlType::create(void**, unsigned long) const
+    35.9 0x73261be950be
+    35.9 0x73261be12d2f
+    35.9 QQmlTypeLoader::setCachedUnit(QQmlRefPointer<> const&, QQmlPrivate::CachedQmlUnit const*)
+    33.9 QQmlTypeLoader::getType(QUrl const&, QQmlTypeLoader::Mode)
+    33.8 0x73261bdee9e9
+    31.1 QQmlDataBlob::tryDone()
+    29.3 0x73261afa0ac2
+    24.9 0x73261bdf0b72
+    24.7 QQmlBinding::slowWrite(QQmlPropertyData const&, QQmlPropertyData const&, QV4::Value const&, bool, QFlags<>)
+    24.0 QQuickImageBase::loadPixmap(QUrl const&, QFlags<>)
+    23.7 QQuickPixmap::load(QQmlEngine*, QUrl const&, QRect const&, QSize const&, QFlags<>, QQuickImageProviderOptions const&, int, int, double)
+    23.3 0x73261bcdfd88
+    21.8 0x73261bcc3f64
+    20.7 0x73261bca0550
+    20.5 0x73261bca7ff8
+    19.5 QImage::QImage(QSize const&, QImage::Format)
+    19.5 QImageData::create(QSize const&, QImage::Format)
+    18.3 QImageReader::read()
+    18.1 0x73261bcae354
+    18.1 (anonymous namespace)::FluentIconProvider::requestImage(QString const&, QSize*, QSize const&)
+    16.7 0x73261bdd24f5
+    16.4 QObject::event(QEvent*)
+    16.0 QV4::ExecutableCompilationUnit::populate()
+    15.8 QQmlObjectCreator::init(QQmlRefPointer<> const&)
+    15.6 QImageIOHandler::allocateImage(QSize, QImage::Format, QImage*)
+    15.4 std::sys::thread::unix::Thread::new::thread_start::hadd7dade7e7ac1be
+    15.3 0x73261bce02fa
+    15.2 0x73261c4ffa46
+    15.2 QQuickWindowPrivate::renderSceneGraph()
+    15.2 QSGRenderer::renderScene()
+    14.9 tokio::runtime::blocking::pool::Inner::run::hf4ac4ca2c8023868
+    14.9 std::sys::backtrace::__rust_begin_short_backtrace::h9be3d2bee173a239
+    14.9 core::ops::function::FnOnce::call_once$u7b$$u7b$vtable.shim$u7d$$u7d$::h04d6e85911b1d96c
+    14.8 std::thread::local::LocalKey$LT$T$GT$::with::h19556949e21102a2
+    14.8 tokio::runtime::scheduler::multi_thread::worker::Context::run_task::h1009819e62c1fedb
+    14.8 tokio::runtime::context::runtime::enter_runtime::h9d5871786e489d7d
+    14.8 tokio::runtime::scheduler::multi_thread::worker::run::h6ab1f97919ae9532
+    14.8 tokio::runtime::task::core::Core$LT$T$C$S$GT$::poll::h7aa9bf38fb9c6d0c
+    14.8 tokio::runtime::task::harness::Harness$LT$T$C$S$GT$::poll::h7fcc11e4b267ac42
+    14.6 QQmlBinding::create(QMetaType, QV4::Function*, QObject*, QQmlRefPointer<> const&, QV4::ExecutionContext*)
+    14.6 QQmlBinding::newBinding(QMetaType)
+    14.4 0x73261bddd1fd
+    14.4 QQmlPropertyCache::copyAndReserve(int, int, int, int) const
+    14.3 QQmlJavaScriptExpression::evaluate(QV4::CallData*, bool*)
+    14.3 QQmlBinding::evaluate(bool*)
+    14.0 0x73261bdcb106
+    13.2 0x73261bd9a7e9
+    12.7 QSGBatchRenderer::Renderer::render()
+    12.6 QQmlPropertyCapture::captureNonBindableProperty(QObject*, int, int, bool)
+    12.4 0x73261c53662c
+    12.4 QSGBatchRenderer::Renderer::prepareRenderPass(QSGBatchRenderer::Renderer::RenderPassContext*)
+    12.4 0x73261c54b18e
+    12.4 0x73261c536034
+    12.1 ost_desktop::backend::_$LT$impl$u20$cxx_qt..Threading$u20$for$u20$ost_desktop..backend..qobject..Backend$GT$::queue::func::h339c90ae54e3c185
+    11.8 rust$cxxqt1$cxxbridge1$205$cxx_qt_ffi_Backend_cxxQtThreadQueue$func$1
+    11.5 QtPrivate::QCallableObject<>::impl(int, QtPrivate::QSlotObjectBase*, QObject*, void**, bool*)
+    11.3 0x73261c41642c
+    11.3 QQuickControl::componentComplete()
+    11.3 QRasterPaintEngine::fill(QVectorPath const&, QBrush const&)
+    11.3 0x7325dfaae591
+    11.3 QSvgTinyDocument::draw(QPainter*, QRectF const&)
+    11.3 QSvgNode::draw(QPainter*, QSvgExtraStates&)
+    11.3 QSvgNode::fillThenStroke(QPainter*, QSvgExtraStates&)
+    11.3 QPaintEngineEx::draw(QVectorPath const&)
+    11.2 QSvgPath::drawCommand(QPainter*, QSvgExtraStates&)
+    10.6 0x7325dfaae537
+    10.4 0x73261bd8bc41
+    10.3 0x73261bbfe605
+    10.2 QV4::QObjectMethod::callInternal(QV4::Value const*, QV4::Value const*, int) const
+    10.2 QQuickPopup::componentComplete()
+    10.2 0x73261bcca65f
+    10.0 QQuickRepeater::setModel(QVariant const&)
+     9.9 qmlAttachedPropertiesObject(QObject*, QObject*
+     9.6 0x73261bdd28fd
+     9.4 QArrayData::allocate(QArrayData**, long long, long long, long long, QArrayData::AllocationOption)
+     9.4 QQmlPrivate::AOTCompiledContext::callQmlContextPropertyLookup(unsigned int, void**, int) const
+     9.4 QObjectPrivate::connectImpl(QObject const*, int, QObject const*, void**, QtPrivate::QSlotObjectBase*, int, int const*, QMetaObject const*)
+     9.4 QQuickPane::componentComplete()
+     9.4 QObject::connectImpl(QObject const*, void**, QObject const*, void**, QtPrivate::QSlotObjectBase*, Qt::ConnectionType, int const*, QMetaObject const*)
+     9.4 0x7325ec2472ac
+     9.3 QSGBatchRenderer::Renderer::ensurePipelineState(QSGBatchRenderer::Element*, QSGBatchRenderer::ShaderManagerShader const*, bool)
+     9.3 QQuickWindowPrivate::syncSceneGraph()
+     9.1 QQuickWindowPrivate::updateDirtyNodes()
+     9.1 QQuickWindowPrivate::updateDirtyNode(QQuickItem*)
+     9.0 QQuickItemView::setModel(QVariant const&)
+     8.7 QQmlVMEMetaObject::metaCall(QObject*, QMetaObject::Call, int, void**)
+     8.4 0x7325ef4f4b61
+     8.4 QtQuickPrivate::beginDeferred(QObject*, QString const&, QQuickUntypedDeferredPointer*, bool, QQmlEngine*)
+     8.4 0x7325ef517931
+     8.4 QQmlObjectCreator::populateDeferred(QObject*, int, QQmlPropertyPrivate const*, QV4::CompiledData::Binding const*)
+     7.7 QV4::QObjectWrapper::getProperty(QV4::ExecutionEngine*, QV4::Heap::Object*, QObject*, QQmlPropertyData const*, QFlags<>)
+     7.5 QQuickPopupItemPrivate::executeBackground(bool)
+     7.4 QV4::Runtime::CallQmlContextPropertyLookup::call(QV4::ExecutionEngine*, unsigned int, QV4::Value*, int)
+     7.2 QV4::Runtime::CallPropertyLookup::call(QV4::ExecutionEngine*, QV4::Value const&, unsigned int, QV4::Value*, int)
+     7.2 0x73261c4216cd
+     7.2 0x73261bdcbcb6
+     7.2 QmlIR::QmlUnitGenerator::generate(QmlIR::Document&, std::function<> const&)
+     7.2 0x73261c421624
+     7.0 0x73261a9ea524
+     7.0 0x73261c420151
+     6.9 0x73261b0ea054
+     6.5 0x73261bcd4b36
+     6.4 QQmlListModel::qt_metacall(QMetaObject::Call, int, void**)
+     6.4 0x73261357bc3a
+     6.4 0x732613578f6c
+     6.4 QQmlInstanceModel::modelUpdated(QQmlChangeSet const&, bool)
+     6.4 QQuickRepeater::modelUpdated(QQmlChangeSet const&, bool)
+     6.3 QQuickTextPrivate::updateSize()
+     6.3 QQmlDelegateModel::_q_itemsInserted(int, int)
+     6.3 QAbstractItemModel::rowsInserted(QModelIndex const&, int, int, QAbstractItemModel::QPrivateSignal)
+     6.3 QAbstractItemModel::endInsertRows()
+     6.3 QQmlListModel::emitItemsInserted()
+     6.1 0x73261bd22543
+     6.1 0x73261bda7b53
+     6.1 QQuickTextPrivate::updateLayout()
+     6.1 QV4::Function::create(QV4::ExecutionEngine*, QV4::ExecutableCompilationUnit*, QV4::CompiledData::Function const*, QQmlPrivate::AOTCompiledFunction const*)
+     6.0 QSGBatchRenderer::Renderer::prepareRenderUnmergedBatch(QSGBatchRenderer::Batch*, QSGBatchRenderer::Renderer::PreparedRenderBatch*)
+     6.0 0x73261bda7bc6
+     5.9 QQmlPropertyCapture::captureProperty(QQmlNotifier*)
+     5.8 QArrayData::reallocateUnaligned(QArrayData*, void*, long long, long long, QArrayData::AllocationOption)
+     5.8 _ZN11ost_desktop7backend13load_overview28_$u7b$$u7b$closure$u7d$$u7d$17h7f6bdbc8f3206dbfE.llvm.4356702111814834044
+     5.8 QQuickTextPrivate::setupTextLayout(double*)
+     5.7 QQmlListModel::insert(QQmlV4Function*)
+     5.7 0x73261c500367
+     5.7 0x7325db22f29e
+     5.6 0x73261b347b35
+     5.6 0x73261b344228
+     5.6 0x7325ec04f2d6
+     5.6 QQmlPropertyBinding::create(QQmlPropertyData const*, QV4::Function*, QObject*, QQmlRefPointer<> const&, QV4::ExecutionContext*, QObject*, QQmlPropertyIndex)
+     5.6 QQmlPropertyBinding::create(QMetaType, QV4::Function*, QObject*, QQmlRefPointer<> const&, QV4::ExecutionContext*, QObject*, QQmlPropertyIndex)
+     5.6 0x73261b0e597f
+     5.6 QBezier::addToPolygon(QDataBuffer<>&, double) const
+     5.5 0x7325ec24850e
+     5.4 QV4::QObjectWrapper::virtualPut(QV4::Managed*, QV4::PropertyKey, QV4::Value const&, QV4::Value*)
+     5.3 0x73261c500f55
+     5.3 QQuickWindowPrivate::polishItems()
+     5.2 QV4::Object::virtualResolveLookupSetter(QV4::Object*, QV4::ExecutionEngine*, QV4::Lookup*, QV4::Value const&)
+     5.2 QQmlData::createQQmlData(QObjectPrivate*)
+     5.2 QSGBatchRenderer::Renderer::prepareRenderMergedBatch(QSGBatchRenderer::Batch*, QSGBatchRenderer::Renderer::PreparedRenderBatch*)
+     5.1 0x7325ec111477
+     5.0 QQuickText::QQuickText(QQuickItem*)
+     5.0 0x73261c4aa756
+     4.9 QQmlPrivate::AOTCompiledContext::getObjectLookup(unsigned int, QObject*, void*) const
+     4.7 QArrayData::allocate2(QArrayData**, long long, QArrayData::AllocationOption)
+     4.6 0x7325d8856a37
+     4.6 teams_cli::redact::redact::h5c9cda5fd1fb1316
+     4.5 alloc::collections::btree::map::BTreeMap$LT$K$C$V$C$A$GT$::insert::h35da1d58216ba30b
+     4.5 alloc::collections::btree::map::entry::VacantEntry$LT$K$C$V$C$A$GT$::insert_entry::h37242a56ec218173
+     4.5 _ZN10serde_json5value2de82_$LT$impl$u20$serde_core..de..Deserialize$u20$for$u20$serde_json..value..Value$GT$11deserialize17h7ad1f460ca6bac65E.llvm.1522814650927
+     4.5 _$LT$serde_json..value..de..$LT$impl$u20$serde_core..de..Deserialize$u20$for$u20$serde_json..value..Value$GT$..deserialize..ValueVisitor$u20$as$u20$serde_core..
+     4.4 0x73261bcd1b40
+     4.4 QTextLine::layout_helper(int)
+     4.4 QQuickTextPrivate::setLineGeometry(QTextLine&, double, double&)
+     4.4 tracing_core::event::Event::dispatch::hfce0ea510552ab9f
+     4.4 _ZN113_$LT$tracing_subscriber..layer..layered..Layered$LT$L$C$S$GT$$u20$as$u20$tracing_core..subscriber..Subscriber$GT$5event17hd065681188d3e50dE.llvm.550120728
+     4.4 std::thread::local::LocalKey$LT$T$GT$::with::hac1cbbe94463258a
+     4.4 _$LT$teams_cli..redact..ScrubWriter$LT$M$GT$$u20$as$u20$core..ops..drop..Drop$GT$::drop::h2f158afbe296892b
+     4.3 QArrayData::allocate1(QArrayData**, long long, QArrayData::AllocationOption)
+     4.2 tokio::runtime::task::harness::Harness$LT$T$C$S$GT$::poll::hc6dd4aa40c55487c
+     4.2 tokio::runtime::task::core::Core$LT$T$C$S$GT$::poll::h24896de7b99335f7
+     4.1 0x7325db256c5e
+     4.1 0x73261a9da316
+     4.0 QmlCacheGeneratedCode::_qt_qml_com_ost_desktop_qml_ChatList_qml::aotBuiltFunctions::{lambda(QQmlPrivate::AOTCompiledContext const*, void**)#29}::_FUN(QQmlPrivat
+     4.0 QQmlPrivate::AOTCompiledContext::loadScopeObjectPropertyLookup(unsigned int, void*) const
+     3.9 reqwest::async_impl::response::Response::json::_$u7b$$u7b$closure$u7d$$u7d$::h068af47adc19bd1f
+     3.9 serde_json::de::from_trait::h8f7b79403de32632
+     3.8 0x7325ef7c1f16
+     3.8 QQuickRectangularShadow::QQuickRectangularShadow(QQuickItem*)
+     3.8 teams_cli::api::chat::list_chats_data::_$u7b$$u7b$closure$u7d$$u7d$::hb16bbdceb44e3fbf
+     3.8 QtQuickPrivate::completeDeferred(QObject*, QString const&, QQuickUntypedDeferredPointer*, QQmlEngine*)
+     3.8 QQmlComponentPrivate::completeDeferred(QQmlEnginePrivate*, std::vector<>*)
+     3.8 QTextEngine::LayoutData::reallocate(int)
+     3.8 QTextEngine::attributes() const
+     3.7 QQuickPopupPrivate::init()
+     3.7 0x7325db252a4d
+     3.7 QQuickItem::qt_metacall(QMetaObject::Call, int, void**)
+     3.6 QV4::QObjectMethod::callPrecise(QQmlObjectOrGadget const&, QQmlPropertyData const&, QV4::ExecutionEngine*, QV4::CallData*, QMetaObject::Call)
+     3.6 0x73261c226670
+     3.6 QQuickItemPrivate::anchors() const
+     3.6 0x73261c5005f6
+     3.5 Backend::qt_metacall(QMetaObject::Call, int, void**)
+     3.5 QQuickText::updatePaintNode(QSGNode*, QQuickItem::UpdatePaintNodeData*)
+     3.4 QQuickAnchors::QQuickAnchors(QQuickItem*, QObject*)
+     3.4 QQuickAccessibleAttached::qmlAttachedProperties(QObject*)
+     3.4 teams_cli::redact::apply::hb97f66f672ce3c99
+     3.4 regex_automata::meta::regex::Regex::search_half::h8b53190c71fd96f0
+     3.4 0x7325ef5b4ac6
+     3.4 QQuickPopup::QQuickPopup(QObject*)
+     3.4 0x73261b0e9ff5
+     3.3 QImage::QImage(int, int, QImage::Format)
+     3.3 0x73261c4aa096
+     3.3 QQuickRectangle::QQuickRectangle(QQuickItem*)
+     3.2 0x73261bce1161
+--- leaf
+    15.6 QImageIOHandler::allocateImage(QSize, QImage::Format, QImage*);QImage::QImage(QSize const&, QImage::Format);QImageData::create(QSize const&, QImage::Format);
+    14.6 QQmlObjectCreator::setPropertyBinding(QQmlPropertyData const*, QV4::CompiledData::Binding const*);QQmlBinding::create(QMetaType, QV4::Function*, QObject*, QQmlRefPointer<> const&, QV4::ExecutionContext*);QQmlBinding::newBinding(QMetaType);
+     8.8 QQmlObjectCreator::createInstance(int, QObject*, bool);QQmlType::createWithQQmlData() const;QQmlType::create(void**, unsigned long) const;
+     7.7 QQmlObjectCreator::createInstance(int, QObject*, bool);QQmlObjectCreator::init(QQmlRefPointer<> const&);QV4::ExecutableCompilationUnit::populate();
+     7.1 0x73261bdf0b72;0x73261bdcbcb6;QmlIR::QmlUnitGenerator::generate(QmlIR::Document&, std::function<> const&);
+     6.0 0x73261bd9a7e9;0x73261bda7bc6;0x73261bd22543;
+     5.8 QQmlObjectCreator::init(QQmlRefPointer<> const&);QV4::ExecutableCompilationUnit::populate();QV4::Function::create(QV4::ExecutionEngine*, QV4::ExecutableCompilationUnit*, QV4::CompiledData::Function const*, QQmlPrivate::AOTCompiledFunction const*);
+     5.6 QQmlObjectCreator::setPropertyBinding(QQmlPropertyData const*, QV4::CompiledData::Binding const*);QQmlPropertyBinding::create(QQmlPropertyData const*, QV4::Function*, QObject*, QQmlRefPointer<> const&, QV4::ExecutionContext*, QObject*, QQmlPropertyIndex);QQmlPropertyBinding::create(QMetaType, QV4::F
+     5.6 0x73261b0ea054;0x73261b0e597f;QBezier::addToPolygon(QDataBuffer<>&, double) const;
+     5.5 QQmlPropertyCache::copyAndReserve(int, int, int, int) const;0x73261bd9a7e9;0x73261bda7b53;
+     4.1 QQmlObjectCreator::setPropertyBinding(QQmlPropertyData const*, QV4::CompiledData::Binding const*);qmlAttachedPropertiesObject(QObject*, QObject*;0x73261bcd1b40;
+     3.8 QTextLine::layout_helper(int);QTextEngine::attributes() const;QTextEngine::LayoutData::reallocate(int);
+     3.4 0x73261c226670;QQuickItemPrivate::anchors() const;QQuickAnchors::QQuickAnchors(QQuickItem*, QObject*);
+     3.4 QQmlType::create(void**, unsigned long) const;0x73261c4aa756;QQuickText::QQuickText(QQuickItem*);
+     3.3 QImage::QImage(int, int, QImage::Format);QImage::QImage(QSize const&, QImage::Format);QImageData::create(QSize const&, QImage::Format);
+     3.3 QQmlType::create(void**, unsigned long) const;0x73261c4aa096;QQuickRectangle::QQuickRectangle(QQuickItem*);
+     3.3 QObject::connectImpl(QObject const*, void**, QObject const*, void**, QtPrivate::QSlotObjectBase*, Qt::ConnectionType, int const*, QMetaObject const*);QObjectPrivate::connectImpl(QObject const*, int, QObject const*, void**, QtPrivate::QSlotObjectBase*, int, int const*, QMetaObject const*);0x73261a9da
+     3.2 QQmlPrivate::AOTCompiledContext::loadScopeObjectPropertyLookup(unsigned int, void*) const;0x73261bcd4b36;QQmlPropertyCapture::captureNonBindableProperty(QObject*, int, int, bool);
+     3.2 0x7325ec247fc4;0x7325ec247ebe;0x7325ec2472ac;
+     2.9 QRasterPaintEngine::fill(QVectorPath const&, QBrush const&);0x73261b0e9ff5;0x73261b0e7efe;
+     2.8 QByteArray::resize(long long);QByteArray::reallocData(long long, QArrayData::AllocationOption);QArrayData::allocate1(QArrayData**, long long, QArrayData::AllocationOption);
+     2.7 QQmlObjectCreator::setPropertyBinding(QQmlPropertyData const*, QV4::CompiledData::Binding const*);QQmlObjectCreator::populateInstance(int, QObject*, QObject*, QQmlPropertyData const*, QV4::CompiledData::Binding const*);QQmlData::createQQmlData(QObjectPrivate*);
+     2.3 QQmlPrivate::AOTCompiledContext::getObjectLookup(unsigned int, QObject*, void*) const;0x73261bcd4b36;QQmlPropertyCapture::captureNonBindableProperty(QObject*, int, int, bool);
+     2.3 QV4::QQmlContextWrapper::lookupScopeObjectProperty(QV4::Lookup*, QV4::ExecutionEngine*, QV4::Value*);QV4::QObjectWrapper::getProperty(QV4::ExecutionEngine*, QV4::Heap::Object*, QObject*, QQmlPropertyData const*, QFlags<>);QQmlPropertyCapture::captureNonBindableProperty(QObject*, int, int, bool);
+     2.2 _$LT$serde_json..value..de..$LT$impl$u20$serde_core..de..Deserialize$u20$for$u20$serde_json..value..Value$GT$..deserialize..ValueVisitor$u20$as$u20$serde_core..de..Visitor$GT$::visit_map::h43c94d5e1ccaf315;alloc::collections::btree::map::BTreeMap$LT$K$C$V$C$A$GT$::insert::h35da1d58216ba30b;alloc::co
+     2.1 QQmlObjectCreator::setPropertyBinding(QQmlPropertyData const*, QV4::CompiledData::Binding const*);QQuickItem::setParentItem(QQuickItem*);QQuickItemPrivate::addChild(QQuickItem*);
+     2.1 alloc::collections::btree::map::BTreeMap$LT$K$C$V$C$A$GT$::insert::h35da1d58216ba30b;alloc::collections::btree::map::entry::VacantEntry$LT$K$C$V$C$A$GT$::insert_entry::h37242a56ec218173;alloc::collections::btree::node::Handle$LT$alloc..collections..btree..node..NodeRef$LT$alloc..collections..btree..
+     2.1 regex_automata::util::sparse_set::SparseSets::new::h7992a096b624cdab;alloc::raw_vec::RawVecInner$LT$A$GT$::reserve::do_reserve_and_handle::hac55bfb1e3e5d729;_ZN5alloc7raw_vec20RawVecInner$LT$A$GT$11finish_grow17hf48d7c65a127c507E.llvm.5593071027969512032;
+     2.0 QQmlType::create(void**, unsigned long) const;0x73261c4a96c6;QQuickImage::QQuickImage(QQuickItem*);
+     1.9 QQmlObjectCreator::populateInstance(int, QObject*, QObject*, QQmlPropertyData const*, QV4::CompiledData::Binding const*);QQmlObjectCreator::setupBindings(QFlags<>);QQmlObjectCreator::setPropertyBinding(QQmlPropertyData const*, QV4::CompiledData::Binding const*);
+     1.9 QV4::QQmlContextWrapper::lookupInParentContextHierarchy(QV4::Lookup*, QV4::ExecutionEngine*, QV4::Value*);0x73261bc33a13;QQmlPropertyCapture::captureProperty(QQmlNotifier*);
+     1.8 QString::fromUtf8(QByteArrayView);QString::QString(long long, Qt::Initialization);QArrayData::allocate2(QArrayData**, long long, QArrayData::AllocationOption);
+     1.6 0x7325ebd79f16;0x7325ebe1ecea;0x7325ebe0d6d1;
+     1.6 QPainter::begin(QPaintDevice*);QImage::paintEngine() const;QRasterPaintEngine::QRasterPaintEngine(QPaintDevice*);
+     1.5 0x7325ef7c1f16;QQuickRectangularShadow::QQuickRectangularShadow(QQuickItem*);QQuickShaderEffect::QQuickShaderEffect(QQuickItem*);
+     1.5 QQmlObjectCreator::createInstance(int, QObject*, bool);QQmlObjectCreator::create(int, QObject*, QQmlInstantiationInterrupt*, int);QQmlEnginePrivate::createInternalContext(QQmlRefPointer<> const&, QQmlRefPointer<> const&, int, bool);
+     1.5 QObject::connectImpl(QObject const*, void**, QObject const*, void**, QtPrivate::QSlotObjectBase*, Qt::ConnectionType, int const*, QMetaObject const*);QObjectPrivate::connectImpl(QObject const*, int, QObject const*, void**, QtPrivate::QSlotObjectBase*, int, int const*, QMetaObject const*);0x73261a9da
+     1.4 QQuickText::QQuickText(QQuickItem*);QQuickTextPrivate::QQuickTextPrivate();QTextLayout::QTextLayout();
+     1.4 0x73261b0ea054;0x73261b0e5b02;0x73261b05e95d;
+     1.4 QQmlType::create(void**, unsigned long) const;0x73261c4a9776;QQuickItem::QQuickItem(QQuickItem*);

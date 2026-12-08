@@ -60,6 +60,111 @@ Each metric starts at a **start** event and ends at a **stop** event. "Shown" me
 
 Lower is better for every metric.
 
+## Idle memory against Teams desktop: 2026-12-07 (TASK-0492)
+
+The scoreboard's idle RAM row (above) was OST's one lost row: 652 MB working set and 549 MB private against Teams desktop's 398 and 264 MB. TASK-0492 profiled where that memory was, cut it in two PRs, and measured again with Teams desktop the same day.
+
+**Builds and clients:**
+- **OST before:** main `1faa910e` (0.5.0 plus TASK-0587), a release + `test-harness` build (Ubuntu 26.04, testpc2's WSL).
+- **OST after:** the same main with #300 (views, dialogs and rows made when first shown) and #301 (the working set back to the system when nobody uses OST; packed relocations), built the same way (`final2`). Both PRs' code is the same on today's main.
+- Both ran on linuxlt as ost-test1 in profile `spatest`, cold launches (page cache dropped), alternating builds, `tools/perf/ost_bench.py` as for the scoreboard; a silent virtual microphone and no camera for the calls.
+- **Teams desktop:** 26334.1702.5446.5646, WebView2 158.0.4370.61, on testpc1 as ost-test1, `tools/perf/teams_desktop.sh idle` (its neutral chat, 10 min idle in the running session, five 60 s samples), 02:06–02:22 UTC with testpc1's build lock held and no build running there (CPU 2.1%, 10 GB free).
+- No bench lock was held: other agents built on linuxlt and ran OST there during the day. Each OST line records the load before the run and how many other `ost-desktop` processes were running when it ended (`others_at_end`). Another OST shares Qt's and Mesa's library pages, which lowers "private" and PSS (not RSS); the tables use runs with none.
+
+### Where the memory was (main `1faa910e`, 2.5 min idle)
+
+- **The QML tree:** an LD_PRELOAD probe (`tools/perf/memprobe.cpp`) walked it: 55,247 objects. 42,215 of them were inside closed popups (pickers, share dialogs, menus, dropdown lists), and whole views nobody had opened.
+- **What each part really held:** the probe deleted the main window's subtrees one at a time and read the allocator's counters (mallinfo2) after a GC and `malloc_trim`:
+
+| Subtree | Objects | Heap held (MB) |
+|---|---|---|
+| The call window (made ahead of use at idle) | 11,840 | 26.6 |
+| Calendar (made ahead at idle); its meeting form was 6,714 of its objects | 10,955 | 28.5 |
+| The conversation pane | 7,204 | 15.8 |
+| OneDrive | 4,743 | 14.1 |
+| The chat list | 5,406 | 12.7 |
+| The pre-join window (made ahead at idle) | 1,987 | 10.2 |
+| The quick lists (followed, saved) | 1,742 | 4.8 |
+| Activity | 1,056 | 4.0 |
+| Search; Calls | 1,368; 1,168 | 3.0; 3.0 |
+| Mentions; Your teams; People | 599; 1,152; 833 | 2.8; 2.7; 2.3 |
+| The create and join team pages | 659 | 3.0 |
+
+- **heaptrack** (launched under it, SIGKILL at 150 s: the live bytes): 283 MB live. QML object creation about 200 MB (the idle preload alone about 60 MB), the QML type loader's compiled type data 36 MB, Fluent icons rendered at twice their size 18 MB of pictures, the scene graph 15 MB, the Rust side 15 MB.
+- **Mappings** (`/proc/<pid>/smaps`): the main heap 204 MB; other allocator arenas and blocks 100 MB; the JS heap 29 MB; and clean, read-only file pages: the binary's code 58 MB and read-only data 48 MB (11 MB of it `.rela.dyn`, read at every start), libLLVM 39 MB (Mesa loads it), Qt WebEngine 17 MB. Those file pages count in RSS and in "private" for as long as they stay mapped. Linux unmaps them only under memory pressure; Windows trims an idle app's working set (Teams' private bytes stayed at 1.05–1.07 GB today while its working set was 256–388 MB).
+
+### What changed
+
+- **#300, the QML side:**
+  - views made on first use: OneDrive, Search, Calls, Meet, Your teams, the create and join team pages, Discover; the call and pre-join windows are no longer made ahead of use (the call window is made just after the call's start, while it connects);
+  - Calendar is still made ahead of use (its first open stays at about 20 ms), but its meeting form is made when an event page or the form first opens, and the personal event page only for a personal account;
+  - closed dialogs made on first open (`LazyObject`): the profile card, app details, Premium, keyboard shortcuts, app share, create team, the conversation's file share, the channel and team menus' dialogs, the chat list's new channel and meeting report; FileActions' Move to / Copy to and playlist pickers;
+  - rows made when shown: dropdown lists and wrapped menus on first open; the quick lists', Activity's, Mentions' and the app flyout's rows while visible;
+  - Fluent icons drawn at the screen's pixel ratio times the zoom, not always at twice their size.
+  - Objects at idle: 55,247 → 17,859 (debug harness build; the preloaded Calendar is in both counts).
+- **#301, the native side:**
+  - once nobody has used OST for 5 minutes (no key, click or pointer movement in its windows) and no call is on, and when its window is hidden or minimized: `malloc_trim`, then `MADV_DONTNEED` on the clean pages of the program's and its libraries' read-only mappings (never a page OST wrote to). They stay in the page cache; a page used again comes back with a minor fault, not a disk read;
+  - packed relative relocations (`-z pack-relative-relocs`): `.rela.dyn` 11 MB → 1 MB plus a 95 KB `.relr.dyn`.
+
+### Result: idle after 10 minutes
+
+OST: 5 cold launches of each build, `--suite idle` (10 minutes idle from launch, then the sample and 60 s of CPU), linuxlt's load 0.00–0.16, no other `ost-desktop` running. The after build's runs: 04:43–05:59 UTC; main's five from 02:05–04:55 UTC (`ab-idle2`, `idle-base`, `final2-idle`). Teams desktop: five 60 s windows from 10 minutes idle, 02:16–02:21 UTC. MB = 2^20 bytes, median (min–max).
+
+| Idle, 10 min | OST main `1faa910e` | OST after (#300 + #301) | Teams desktop today | OST after against Teams |
+|---|---|---|---|---|
+| Working set (OST: RSS) | 645.8 (643.1–663.1) | **244.4** (243.5–246.1) | 359.4 (255.9–388.3) | −115 MB (−32%): **OST** |
+| Private (OST: Private_Clean + Private_Dirty; Teams: private working set) | 588.1 (585.4–605.1) | **226.0** (225.1–227.7) | 216.0 (142.6–230.1) | +10 MB (+5%): Teams |
+| PSS (the scoreboard's `idle_ram_mb`, against Teams' private working set) | 608.0 (605.2–625.2) | 231.4 (230.5–233.1) | 216.0 | +15 MB (+7%): Teams |
+| Committed (Teams: private bytes) | 615.4 (607.8–625.3) | **432.3** (429.6–438.1) | 1059.9 (1052.4–1066.4) | −628 MB (−59%): **OST** |
+| Anonymous, touched (+ swap) | 375.8 (373.6–389.7) | 200.0 (199.6–201.7) | – | |
+| `idle_cpu_pct` | 0.03% (0.03–0.03) | 0.03% (0.02–0.05) | 1.77% (1.30–2.83) | **OST** |
+
+- **Working set: OST now wins**, 244 MB against Teams' 359 MB (and against 398 MB on the 2026-12-05 scoreboard).
+- **Private and PSS: Teams still wins, by 10 and 15 MB.** Teams' private working set grew over its five samples (143, 155, 216, 221, 230 MB) as Windows' trimming and Teams' work traded places; OST's barely moves (225–228 MB). On 2026-12-05 Teams' was 264 MB.
+- What makes up OST's 226 MB private after the trim (a run of the same code at 7 minutes): the main heap 75 MB (the QML objects that stay: the conversation pane, the chat list, the preloaded Calendar, the title bar), other allocator arenas and blocks 74 MB (the QML type loader's 32 MB of type data, the scene graph, the Rust side), the binary's code and relocated data that came back 25 MB, the JS heap 13 MB.
+- The trim at about 5 minutes took the resident set from 444 to 203 MB; the next minutes' timers brought about 40 MB of code pages back, which is what idle OST uses (see "Not done").
+
+### Speed, before and after
+
+Every speed row stays a win against Teams desktop. Linuxlt, the scoreboard's suite (`scroll,chats,older,teams,channel,thread,search,calendar,onedrive,call,join`), cold launches. "After" here is both PRs before 5e8289ee and caa61ef6 (the lobby and harness fixes, and the call window made just after a call's start); those change nothing these rows time except `call_connect`, measured separately below.
+
+| Metric | main `1faa910e` (alternating) | after (alternating) | after, 3 launches in a row | Teams desktop (2026-12-05 scoreboard) |
+|---|---|---|---|---|
+| `startup_cold_chatlist` | 2.41 s (p90 2.42 s; 2.39 s–2.42 s) n=5; load 0.01–0.30 | 1.94 s (p90 1.95 s; 1.94 s–1.95 s) n=5; load 0.09–0.22 | 1.93 s (p90 1.93 s; 1.87 s–1.93 s) n=3; load 0.04–0.16 | 6.16 s |
+| `startup_cold_interactive` | 2.48 s (p90 2.49 s; 2.45 s–2.49 s) n=5; load 0.01–0.30 | 2.02 s (p90 2.02 s; 2.01 s–2.02 s) n=5; load 0.09–0.22 | 2.00 s (p90 2.01 s; 1.94 s–2.01 s) n=3; load 0.04–0.16 | 6.63 s |
+| `chatlist_scroll_p50` | 17 ms (p90 17 ms; 17 ms–17 ms) n=5; load 0.01–0.30 | 17 ms (p90 17 ms; 17 ms–17 ms) n=5; load 0.09–0.22 | 17 ms (p90 17 ms; 17 ms–17 ms) n=3; load 0.04–0.16 | 32 ms |
+| `chatlist_scroll_p90` | 18 ms (p90 18 ms; 18 ms–18 ms) n=5; load 0.01–0.30 | 18 ms (p90 18 ms; 17 ms–18 ms) n=5; load 0.09–0.22 | 18 ms (p90 18 ms; 18 ms–18 ms) n=3; load 0.04–0.16 | 33 ms |
+| `chatlist_scroll_jank` | 2.3% (p90 3.2%; 2.3%–3.2%) n=5; load 0.01–0.30 | 0.8% (p90 1.6%; 0.8%–1.6%) n=5; load 0.09–0.22 | 1.5% (p90 2.3%; 1.5%–2.3%) n=3; load 0.04–0.16 | 73.9% |
+| `open_chat_1to1` | 509 ms (p90 675 ms; 464 ms–675 ms) n=5; load 0.01–0.30 | 488 ms (p90 882 ms; 453 ms–882 ms) n=5; load 0.09–0.22 | 73 ms (p90 77 ms; 67 ms–77 ms) n=3; load 0.04–0.16 | 582 ms |
+| `open_chat_group` | 886 ms (p90 950 ms; 665 ms–950 ms) n=5; load 0.01–0.30 | 815 ms (p90 1.01 s; 755 ms–1.01 s) n=5; load 0.09–0.22 | 118 ms (p90 120 ms; 107 ms–120 ms) n=3; load 0.04–0.16 | 589 ms |
+| `scrollback_all` | 70 ms (p90 75 ms; 68 ms–75 ms) n=5; load 0.01–0.30 | 72 ms (p90 76 ms; 65 ms–76 ms) n=5; load 0.09–0.22 | 83 ms (p90 83 ms; 77 ms–83 ms) n=3; load 0.04–0.16 | 1.93 s |
+| `switch_teams` | 17 ms (p90 18 ms; 16 ms–27 ms) n=25; load 0.01–0.30 | 17 ms (p90 17 ms; 16 ms–17 ms) n=25; load 0.09–0.22 | 17 ms (p90 17 ms; 16 ms–18 ms) n=15; load 0.04–0.16 | 95 ms |
+| `open_channel` | 918 ms (p90 2.53 s; 507 ms–2.53 s) n=5; load 0.01–0.30 | 1.20 s (p90 2.22 s; 699 ms–2.22 s) n=5; load 0.09–0.22 | 170 ms (p90 183 ms; 167 ms–183 ms) n=3; load 0.04–0.16 | 422 ms |
+| `open_thread` | 178 ms (p90 181 ms; 176 ms–181 ms) n=5; load 0.01–0.30 | 178 ms (p90 185 ms; 169 ms–185 ms) n=5; load 0.09–0.22 | 209 ms (p90 225 ms; 208 ms–225 ms) n=3; load 0.04–0.16 | 398 ms |
+| `search_people` | 63 ms (p90 64 ms; 15 ms–64 ms) n=5; load 0.01–0.30 | 53 ms (p90 818 ms; 50 ms–818 ms) n=5; load 0.09–0.22 | 49 ms (p90 51 ms; 49 ms–51 ms) n=3; load 0.04–0.16 | 477 ms |
+| `search_messages` | 584 ms (p90 1.00 s; 516 ms–1.00 s) n=5; load 0.01–0.30 | 659 ms (p90 1.04 s; 597 ms–1.04 s) n=5; load 0.09–0.22 | 626 ms (p90 674 ms; 560 ms–674 ms) n=3; load 0.04–0.16 | 732 ms |
+| `calendar_week` | 18 ms (p90 31 ms; 18 ms–31 ms) n=5; load 0.01–0.30 | 17 ms (p90 30 ms; 16 ms–30 ms) n=5; load 0.09–0.22 | 25 ms (p90 29 ms; 18 ms–29 ms) n=3; load 0.04–0.16 | 255 ms |
+| `onedrive_root` | 106 ms (p90 146 ms; 100 ms–146 ms) n=5; load 0.01–0.30 | 170 ms (p90 208 ms; 168 ms–208 ms) n=5; load 0.09–0.22 | 197 ms (p90 203 ms; 188 ms–203 ms) n=3; load 0.04–0.16 | 445 ms |
+| `onedrive_folder300` | 100 ms (p90 101 ms; 99 ms–101 ms) n=5; load 0.01–0.30 | 100 ms (p90 100 ms; 99 ms–100 ms) n=5; load 0.09–0.22 | 100 ms (p90 101 ms; 83 ms–101 ms) n=3; load 0.04–0.16 | 464 ms |
+| `call_cpu_pct` | 4.2% (p90 4.5%; 3.6%–4.5%) n=5; load 0.01–0.30 | 4.3% (p90 4.6%; 3.8%–4.6%) n=5; load 0.09–0.22 | 4.4% (p90 4.4%; 3.9%–4.4%) n=3; load 0.04–0.16 | 26.2% |
+| `join_meeting` | 506 ms (p90 559 ms; 495 ms–559 ms) n=5; load 0.01–0.30 | 489 ms (p90 543 ms; 476 ms–543 ms) n=5; load 0.09–0.22 | 512 ms (p90 520 ms; 473 ms–520 ms) n=3; load 0.04–0.16 | 1.24 s |
+
+- **Faster:** start-up (−470 ms to the chat list: the views no longer made at start), chat-list jank.
+- **Slower, still a win:** `onedrive_root` +64 ms (OneDrive is now made on the click; Teams: 445 ms) and `search_messages` +75 ms (the results page is made on the first search; network-bound, p90 1.00 against 1.04 s; Teams: 732 ms).
+- **The timeline cache:** each build reads only the timeline cache it wrote, so alternating launches wait for the service in `open_chat_*` and `open_channel` for both builds. Three launches of the after build in a row (its own cache) give the scoreboard's conditions: 73, 118 and 170 ms.
+- **After the away trim** (`final2-after-trim`: 6 minutes idle, so the trim has run, then the opens; the second and third launches, with the cache warm): the 1:1 85 and 66 ms, the group chat 134 and 124 ms, the channel 206 and 206 ms, the thread 179 and 174 ms. The code pages come back from the page cache: about 10–35 ms on the first opens after the user returns. The first launch had a cold timeline cache (2.50 s, 1.02 s, 937 ms).
+- **`call_connect`:** the echo bot's test call connected within 60 s in only half the attempts today, with either build (the rest have no time). With the call window made just after the call's start (`final2`, two alternating batches of 5 rounds, 04:33–04:43 and 06:34–06:47 UTC, load 0.00–0.20): after 2.57 s (1.39–3.34 s, 5 calls connected), main 3.35 s (2.80–4.00 s, 3 connected); Teams desktop's scoreboard value is 2.68 s. Before that fix the call window was made inside the call's start, ahead of the connect: 2.94 s (2.37–3.42 s, n=5) against main's 2.55 s (2.19–9.18 s, n=5) in the speed batch. `call_cpu_pct` 4.2% → 4.3% (Teams 26.2%).
+- **RAM after the same 20 chats** (`send,chats20`, alternating, n=3 each, linuxlt load 0.04–0.17): PSS 644.5 → **449.3 MB**, RSS 682.3 → 486.6, private 624.7 → 430.2, committed 651.4 → 480.4 (Teams desktop on 2026-12-05: private working set 1600, working set 2168, private bytes 1879). `send_delivered` 240 → 222 ms (n=15 each).
+
+### Not done, and why
+
+- **The type loader's compiled type data, 36 MB:** Qt loads the type data of every QML file Main.qml references, the lazily made views' too. Loading a view by URL instead defers it: for the call window that saved 3.8 MB (measured, then dropped). Doing it means moving each view's bindings to Main.qml's ids into a file of its own, where each becomes an unqualified access: 189 new qmllint findings for the call window alone, which the lint baseline doesn't allow.
+- **Calendar made on first use** saved 9.8 MB more (what the preloaded Calendar held, by the probe), but its first open took 115 ms in the one launch of that build before it was stopped, against 18 ms (still under Teams' 255 ms). The task's rule is not to trade speed for RAM, so it stays made ahead of use.
+- **Trimming again while away** (each time the resident set grew back by 32 MB): each minute's idle work brings the same 42 MB of code pages back, so it trimmed every minute (247 → 205 MB), and the 10-minute sample would catch it just after a trim (230 MB RSS, 220 MB private: `final3-paced-trim-*`). That flatters the sample's moment without lowering what OST holds between trims, so it was dropped: the trim runs once per idle stretch, and what comes back after it is what idle OST uses.
+- **Fewer allocator arenas** (2 instead of 4): 189 against 191 MB resident right after the trim. Not worth the lock contention.
+- **`QQuickWindow::releaseResources()` at idle:** under 2 MB, and it came back within 20 s. `QQmlEngine::trimComponentCache()`: nothing.
+- **What's left at idle** (heaptrack of `exp3`, both PRs' first rounds with Calendar preloaded, SIGKILL at 200 s; `exp3-heap-by-thread.txt`): 137 MB of live heap. The GUI thread's QML objects (the conversation pane, the chat list, Calendar, the title bar) 67 MB, the QML type loader's type data 36 MB, the scene graph's render thread about 20 MB (8.8 MB of it Mesa's compiled pipelines), the Rust side 12 MB (JSON values, regex caches, TLS contexts); then the JS heap (13 MB) and the code pages idle timers bring back. (`exp4-heap-by-thread.txt` is the same without Calendar made ahead and with the call window loaded by URL: 127 MB.)
+
 ## Release scoreboard (0.5.0): 2026-12-05
 
 Every metric of the scoreboard below, measured again on one day for the 0.5.0 release gate, OST against Teams desktop on Windows 11. TASK-0560.
@@ -748,7 +853,13 @@ The sections below are the baseline's losses (2026-12-03) and what was done abou
 - **Cold and warm starts take the same time.** OST's start is CPU-bound in QML, not bound by disk or network.
 - **The QML is compiled ahead of time.** qt-build-utils runs qmlcachegen on every .qml file (bytecode, plus C++ for the functions it can type), and the app loads Main.qml from the module's resource path, where those compiled units are found. Only the `.mjs` modules are compiled at run time, and they're cached on disk after the first start.
 
-### 2. Memory: 2.5 GB at idle, against 0.73 GB (Teams desktop) and 1.6 GB (Teams web) (TASK-0492)
+### 2. Memory: 2.5 GB at idle, against 0.73 GB (Teams desktop) and 1.6 GB (Teams web) (TASK-0492): working set now won, private memory close
+
+**Since 2026-12-07 (#300, #301; "Idle memory against Teams desktop: 2026-12-07" above), after 10 minutes idle:**
+- Working set 244 MB against Teams desktop's 359 MB the same day: won.
+- Committed 432 MB against Teams' 1060 MB of private bytes: won.
+- Private 226 MB against Teams' private working set of 216 MB (143–230 MB over its five samples), and PSS (the scoreboard's `idle_ram_mb`) 231 MB against the same 216 MB: still lost, by 10 and 15 MB. What remains is the QML that idle OST shows or keeps ready (the conversation pane, the chat list, the preloaded Calendar), Qt's compiled type data for every QML file Main.qml references, the scene graph, and the code pages idle timers touch.
+- After the same 20 chats: 449 MB PSS, 487 MB working set.
 
 **On the release scoreboard (2026-12-05):**
 - At idle: 565 MB PSS, 652 MB resident (549 MB private) and 655 MB committed (381 MB of it touched), against Teams desktop's working set of 398 MB (264 MB private) and 1694 MB committed.

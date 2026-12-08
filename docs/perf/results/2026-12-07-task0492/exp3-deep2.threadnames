@@ -1,0 +1,17 @@
+      8 tokio-rt-worker
+      2 ost-desk:gdrv0
+      2 ost-de:traceq0
+      2 WaylandEventThr
+      1 zruntime
+      1 ost-hid
+      1 ost-hfp-pw
+      1 ost-desktop
+      1 ost-deskto:sh0
+      1 ost-des:disk$0
+      1 ost-cameras
+      1 ost-cache-sweep
+      1 QSGRenderThread
+      1 QQuickPixmapRea
+      1 QQmlThread
+      1 QDBusConnection
+      1 QAudioContext

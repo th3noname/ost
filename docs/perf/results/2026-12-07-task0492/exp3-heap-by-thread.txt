@@ -1,0 +1,31 @@
+TOTAL 136.9 MB, main thread 66.6 MB, other threads 70.4 MB
+   37.2 QThread::exec() > QEventLoop::exec(QFlags<>) > QEventDispatcherGlib::processEvents(QFlags<>)
+   11.7 tokio::runtime::blocking::pool::Inner::run::hf4ac4ca2c8023868 > tokio::runtime::task::harness::Harness$LT$T$C$S$GT$::poll::h7fcc11e4b2 > tokio::runtime::task::core::Core$LT$T$C$S$GT$::poll::h7aa9bf38fb9c6d0c
+   11.3 QQuickWindowPrivate::renderSceneGraph() > QSGRenderer::renderScene() > QSGBatchRenderer::Renderer::render()
+    3.3 QQuickWindowPrivate::syncSceneGraph() > QQuickWindowPrivate::updateDirtyNodes() > QQuickWindowPrivate::updateDirtyNode(QQuickItem*)
+    2.8 QSGRhiSupport::createRhi(QQuickWindow*, QSurface*, bool) > QRhi::create(QRhi::Implementation, QRhiInitParams*, QFlags<>, QRhiNati > QOpenGLContext::create()
+    2.2 QQuickWindowPrivate::renderSceneGraph() > QSGRenderer::renderScene() > QSGRenderer::preprocess()
+    0.3 teams_cli::calling::hid_telephony::run_linux::hc7cf8e7c7203500e > tracing_core::event::Event::dispatch::hfce0ea510552ab9f > _$LT$tracing_subscriber..layer..layered..Layered$LT$L$C$S$GT$$u20$as$u
+    0.3 QDebug::~QDebug() > qt_message_output(QtMsgType, QMessageLogContext const&, QString const& > ostQtMessageHandler(QtMsgType, QMessageLogContext const&, QString cons
+    0.2 QSGRhiSupport::createRhi(QQuickWindow*, QSurface*, bool) > QRhi::create(QRhi::Implementation, QRhiInitParams*, QFlags<>, QRhiNati > QOpenGLExtensions::hasOpenGLExtension(QOpenGLExtensions::OpenGLExtensi
+    0.2 QQuickWindowPrivate::syncSceneGraph() > QQuickWindowPrivate::invalidateFontData(QQuickItem*) > QQuickWindowPrivate::invalidateFontData(QQuickItem*)
+    0.1 QRhi::endFrame(QRhiSwapChain*, QFlags<>) > 
+    0.1 
+    0.1 pw_main_loop_run > 
+    0.1 teams_cli::calling::camera_pw::monitor::haf8d922b4a709889 > pw_main_loop_run > 
+    0.0 teams_cli::calling::camera_pw::monitor::haf8d922b4a709889 > pipewire::context::rc::ContextRc::new::h2b189ce98630354c > pw_context_new
+    0.0 QSGRhiSupport::createRhi(QQuickWindow*, QSurface*, bool) > QRhi::create(QRhi::Implementation, QRhiInitParams*, QFlags<>, QRhiNati > QOpenGLContext::makeCurrent(QSurface*)
+    0.0 teams_cli::calling::camera_pw::monitor::haf8d922b4a709889 > teams_cli::calling::camera_pw::connect::hc5ca2c1e42230ccc > pipewire::context::rc::ContextRc::connect_rc::h6924062ff1b4a711
+    0.0 pipewire::context::rc::ContextRc::connect_rc::h6924062ff1b4a711 > pw_context_connect > 
+    0.0 pipewire::context::rc::ContextRc::new::h2b189ce98630354c > pw_context_new > pw_context_parse_conf_section
+    0.0 QQuickWindowPrivate::syncSceneGraph() > QSGDefaultRenderContext::createRenderer(QSGRendererInterface::RenderMo > QSGBatchRenderer::Renderer::Renderer(QSGDefaultRenderContext*, QSGRend
+    0.0 QSGRhiSupport::createRhi(QQuickWindow*, QSurface*, bool) > QRhi::create(QRhi::Implementation, QRhiInitParams*, QFlags<>, QRhiNati > QOpenGLContext::hasExtension(QByteArray const&) const
+    0.0 keyring::v1::Entry::store_status::h31363e0b9504907a > std::sys::sync::once::futex::Once::call::h8ee54366e6c60d61 > keyring::v1::set_credential_store::h6e11300fbd5dba4e
+    0.0 QRhi::endFrame(QRhiSwapChain*, QFlags<>) > QtWaylandClient::QWaylandGLContext::swapBuffers(QPlatformSurface*) > 
+    0.0 QQuickTextureFactory::textureFactoryForImage(QImage const&) > QImage::convertToFormat_helper(QImage::Format, QFlags<>) const > QImage::QImage(int, int, QImage::Format)
+    0.0 teams_cli::calling::camera_pw::monitor::haf8d922b4a709889 > pw_main_loop_run > pipewire::device::DeviceListenerLocalBuilder::register::device_events_
+    0.0 openssl::ssl::Ssl::accept::h03dbe1c559286e40 > EVP_Q_mac > EVP_MAC_fetch
+    0.0 QEventDispatcherGlib::QEventDispatcherGlib(QObject*) > QEventDispatcherGlibPrivate::QEventDispatcherGlibPrivate(_GMainContext > g_source_new
+    0.0 openssl::ssl::Ssl::accept::h03dbe1c559286e40 > EVP_KDF_fetch > CRYPTO_zalloc
+    0.0 QImageReader::supportedImageFormats() > QFactoryLoader::instance(int) const > qt_plugin_instance
+    0.0 QImageReader::supportedImageFormats() > QFactoryLoader::instance(int) const > QString::QString(long long, Qt::Initialization)

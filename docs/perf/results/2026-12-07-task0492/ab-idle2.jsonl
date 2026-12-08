@@ -1,0 +1,12 @@
+{"client":"ost","host":"randy-lt","metric":"qml_ready","run":0,"ms":1653.0,"mode":"cold","load":0.16,"ts":"2026-12-08T02:05:24+00:00","build":"main 1faa910e","others_at_end":0}
+{"client":"ost","host":"randy-lt","metric":"first_frame","run":0,"ms":1929.0,"mode":"cold","load":0.16,"ts":"2026-12-08T02:05:24+00:00","build":"main 1faa910e","others_at_end":0}
+{"client":"ost","host":"randy-lt","metric":"startup_cold_chatlist","run":0,"ms":2020.0,"mode":"cold","load":0.16,"ts":"2026-12-08T02:05:24+00:00","detail":{"chats":"408"},"build":"main 1faa910e","others_at_end":0}
+{"client":"ost","host":"randy-lt","metric":"startup_cold_interactive","run":0,"ms":2086.0,"mode":"cold","load":0.16,"ts":"2026-12-08T02:05:24+00:00","build":"main 1faa910e","others_at_end":0}
+{"client":"ost","host":"randy-lt","metric":"idle_ram_mb","run":0,"mb":625.2,"mode":"cold","load":0.16,"ts":"2026-12-08T02:05:24+00:00","mem":{"rss":663.1,"pss":625.2,"private":605.1,"committed":625.3,"accountable":595.5,"anon":389.7},"build":"main 1faa910e","others_at_end":0}
+{"client":"ost","host":"randy-lt","metric":"idle_cpu_pct","run":0,"pct":0.03,"mode":"cold","load":0.16,"ts":"2026-12-08T02:05:24+00:00","build":"main 1faa910e","others_at_end":0}
+{"client":"ost","host":"randy-lt","metric":"qml_ready","run":0,"ms":1603.0,"mode":"cold","load":0.0,"ts":"2026-12-08T02:16:47+00:00","build":"exp3 c6c9df6e","others_at_end":0}
+{"client":"ost","host":"randy-lt","metric":"first_frame","run":0,"ms":1835.0,"mode":"cold","load":0.0,"ts":"2026-12-08T02:16:47+00:00","build":"exp3 c6c9df6e","others_at_end":0}
+{"client":"ost","host":"randy-lt","metric":"startup_cold_chatlist","run":0,"ms":1964.0,"mode":"cold","load":0.0,"ts":"2026-12-08T02:16:47+00:00","detail":{"chats":"408"},"build":"exp3 c6c9df6e","others_at_end":0}
+{"client":"ost","host":"randy-lt","metric":"startup_cold_interactive","run":0,"ms":2046.0,"mode":"cold","load":0.0,"ts":"2026-12-08T02:16:47+00:00","build":"exp3 c6c9df6e","others_at_end":0}
+{"client":"ost","host":"randy-lt","metric":"idle_ram_mb","run":0,"mb":248.8,"mode":"cold","load":0.0,"ts":"2026-12-08T02:16:47+00:00","mem":{"rss":265.7,"pss":248.8,"private":241.5,"committed":444.1,"accountable":430.5,"anon":206.8},"build":"exp3 c6c9df6e","others_at_end":0}
+{"client":"ost","host":"randy-lt","metric":"idle_cpu_pct","run":0,"pct":0.02,"mode":"cold","load":0.0,"ts":"2026-12-08T02:16:47+00:00","build":"exp3 c6c9df6e","others_at_end":0}

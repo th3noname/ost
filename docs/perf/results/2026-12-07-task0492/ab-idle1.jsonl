@@ -1,0 +1,12 @@
+{"client":"ost","host":"randy-lt","metric":"qml_ready","run":0,"ms":1998.0,"mode":"cold","load":1.38,"ts":"2026-12-08T01:41:25+00:00","build":"main 1faa910e"}
+{"client":"ost","host":"randy-lt","metric":"first_frame","run":0,"ms":2344.0,"mode":"cold","load":1.38,"ts":"2026-12-08T01:41:25+00:00","build":"main 1faa910e"}
+{"client":"ost","host":"randy-lt","metric":"startup_cold_chatlist","run":0,"ms":2469.0,"mode":"cold","load":1.38,"ts":"2026-12-08T01:41:25+00:00","detail":{"chats":"408"},"build":"main 1faa910e"}
+{"client":"ost","host":"randy-lt","metric":"startup_cold_interactive","run":0,"ms":2535.0,"mode":"cold","load":1.38,"ts":"2026-12-08T01:41:25+00:00","build":"main 1faa910e"}
+{"client":"ost","host":"randy-lt","metric":"idle_ram_mb","run":0,"mb":539.9,"mode":"cold","load":1.38,"ts":"2026-12-08T01:41:25+00:00","mem":{"rss":650.6,"pss":539.9,"private":481.3,"committed":614.9,"accountable":585.3,"anon":378.8},"build":"main 1faa910e"}
+{"client":"ost","host":"randy-lt","metric":"idle_cpu_pct","run":0,"pct":0.05,"mode":"cold","load":1.38,"ts":"2026-12-08T01:41:25+00:00","build":"main 1faa910e"}
+{"client":"ost","host":"randy-lt","metric":"qml_ready","run":0,"ms":1354.0,"mode":"cold","load":0.89,"ts":"2026-12-08T01:52:49+00:00","build":"exp2 b5efce64"}
+{"client":"ost","host":"randy-lt","metric":"first_frame","run":0,"ms":1580.0,"mode":"cold","load":0.89,"ts":"2026-12-08T01:52:49+00:00","build":"exp2 b5efce64"}
+{"client":"ost","host":"randy-lt","metric":"startup_cold_chatlist","run":0,"ms":1702.0,"mode":"cold","load":0.89,"ts":"2026-12-08T01:52:49+00:00","detail":{"chats":"408"},"build":"exp2 b5efce64"}
+{"client":"ost","host":"randy-lt","metric":"startup_cold_interactive","run":0,"ms":1768.0,"mode":"cold","load":0.89,"ts":"2026-12-08T01:52:49+00:00","build":"exp2 b5efce64"}
+{"client":"ost","host":"randy-lt","metric":"idle_ram_mb","run":0,"mb":337.7,"mode":"cold","load":0.89,"ts":"2026-12-08T01:52:49+00:00","mem":{"rss":459.1,"pss":337.7,"private":290.5,"committed":441.7,"accountable":427.1,"anon":211.9},"build":"exp2 b5efce64"}
+{"client":"ost","host":"randy-lt","metric":"idle_cpu_pct","run":0,"pct":0.05,"mode":"cold","load":0.89,"ts":"2026-12-08T01:52:49+00:00","build":"exp2 b5efce64"}

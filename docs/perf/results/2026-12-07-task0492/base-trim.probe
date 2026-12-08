@@ -1,0 +1,114 @@
+WINDOW window:Main_QMLTYPE_2893 visible=1 objects=59815
+WINDOW banners:NotificationBanners_QMLTYPE_1570 visible=0 objects=17
+WINDOW castWindow:CastWindow_QMLTYPE_2875 visible=0 objects=217
+WINDOW callWindowSelf:CallWindow_QMLTYPE_2149 visible=0 objects=11837
+WINDOW captionsPopout:CaptionsPopout_QMLTYPE_2325 visible=0 objects=150
+WINDOW helpWindow:QQuickWindowQmlImpl_QML_2434 visible=0 objects=67
+WINDOW heldWindow:QQuickWindowQmlImpl_QML_2466 visible=0 objects=824
+WINDOW compactView:CompactCallWindow_QMLTYPE_2355 visible=0 objects=85
+WINDOW preJoinSelf:PreJoin_QMLTYPE_1432 visible=0 objects=1984
+WINDOW newLiveEvent:QQuickWindowQmlImpl visible=0 objects=13
+TOTAL objects=55492 firsts=191
+TOP  11840 callWindowHolder:LazyView
+TOP  10955 calendarHolder:LazyView
+TOP   7204 conversation:Conversation_QMLTYPE_218_QML_3059
+TOP   5651 chatList:ChatList_QMLTYPE_1637
+TOP   4743 oneDrive:OneDriveView_QMLTYPE_1315
+TOP   1987 preJoinHolder:LazyView
+TOP   1742 quickView:QuickListView_QMLTYPE_1508_QML_3048
+TOP   1368 searchView:SearchView_QMLTYPE_1520
+TOP   1168 callsView:CallsView_QMLTYPE_2829
+TOP   1161 titleBar:TitleBar_QMLTYPE_2003_QML_2999
+TOP   1152 yourTeams:YourTeams_QMLTYPE_2807
+TOP   1056 activityView:ActivityView_QMLTYPE_2709
+TOP    833 peopleApp:PeopleView_QMLTYPE_2081
+TOP    712 rail:AppRail_QMLTYPE_4
+TOP    599 mentionsView:MentionsView_QMLTYPE_1564
+TOP    541 mtmaHub:MtmaHub_QMLTYPE_2782
+TOP    520 createTeamPage:CreateTeamPage_QMLTYPE_1404
+TOP    349 findPane:FindPane_QMLTYPE_645_QML_3065
+TOP    237 channelMeetings:ChannelMeetingsPane_QMLTYPE_1617_QML_3066
+TOP    196 meetView:MeetView_QMLTYPE_1604
+TOP    139 joinTeamPage:JoinTeamPage_QMLTYPE_1110
+TOP    127 body:QQuickItem
+TOP    118 discoverView:DiscoverView_QMLTYPE_1714
+TOP    113 threadsPane:ThreadsPane_QMLTYPE_1595_QML_3062
+TOP     98 fileViewer:FileViewer_QMLTYPE_837
+TOP     76 draftsView:DraftsView_QMLTYPE_1706
+TOP     61 titleRow:ChildWindowTitleBar_QMLTYPE_405
+TOP     54 roomHome:RoomHome_QMLTYPE_1122
+TOP     49 imageLightbox:ImageLightbox_QMLTYPE_1096_QML_3060
+TOP     41 requestsView:RequestsView_QMLTYPE_2142
+TOP     40 appBanner:QQuickRectangle_QML_3009
+TOP     30 channelAgentToast:ChannelAgentToast_QMLTYPE_215
+TOP     27 tabConversation:TabConversationPane_QMLTYPE_1703_QML_3067
+TOP     23 chatCopilotHistory:CopilotHistoryPane_QMLTYPE_828_QML_3064
+TOP     23 toast:QQuickItem_QML_2996
+TYPE   5061 QQuickRectangle
+TYPE   4843 QQuickText
+TYPE   4142 QQuickAccessibleAttached
+TYPE   3869 QQuickHoverHandler
+TYPE   3827 QQuickTapHandler
+TYPE   3650 QQmlComponent
+TYPE   3067 FluentIcon_QMLTYPE_7
+TYPE   2617 QQuickPen
+TYPE   1868 QQmlDelegateModelGroup
+TYPE   1606 QQuickItem
+TYPE   1598 QQuickRectangularShadow
+TYPE   1024 QQuickLoader
+TYPE    934 QQmlDelegateModel
+TYPE    840 QQuickRepeater
+TYPE    774 QQuickRow
+TYPE    772 FluentSurface_QMLTYPE_8
+TYPE    745 QQuickPopupItem
+TYPE    692 QQuickColumn
+TYPE    596 QQuickOverlayAttached
+TYPE    542 QQuickToolTipAttached
+TYPE    475 QQuickFontMetrics
+TYPE    448 QQuickKeysAttached
+TYPE    289 QQuickImage
+TYPE    283 QQuickScreenAttached
+TYPE    278 QQuickIndicatorButton
+TYPE    253 QQmlTimer
+TYPE    221 QQuickContentItem
+TYPE    205 QObject_QML_17
+TYPE    205 QQmlConnections_QML_18
+TYPE    184 QQmlConnections_QML_128
+TYPE    184 QQuickLoader_QML_134
+TYPE    184 QQmlConnections_QML_129
+TYPE    184 QQmlConnections_QML_130
+TYPE    178 Avatar_QMLTYPE_126
+TYPE    176 QQuickRectangle_QML_983
+TYPE    173 QQmlContext
+TYPE    164 QQmlComponentAttached
+TYPE    158 MenuPopup_QMLTYPE_12
+TYPE    153 QInputControl
+TYPE    151 QQuickPopupAnchors
+TYPE    150 QQuickListViewAttached
+TYPE    145 QQuickTextInput
+TYPE    140 QQuickTransition
+TYPE    140 QQuickState
+TYPE    139 ScrollBar_QMLTYPE_38
+TYPE    133 QQuickFlickableVisibleArea
+TYPE    132 QQuickScrollBarAttached
+TYPE    123 Popup_QMLTYPE_9
+TYPE    116 QTextDocument
+TYPE    112 QQuickContext2D
+TYPE    110 QQuickShaderEffect
+TYPE    105 ToolTip_QMLTYPE_14
+TYPE    104 QQuickItem_QML_131
+TYPE    104 QQuickCanvasItem_QML_133
+TYPE    104 QQuickFlickable
+TYPE    104 QQmlConnections_QML_132
+TYPE     97 DialogButton
+TYPE     93 QQuickTextMetrics
+TYPE     86 QQuickDragAxis
+TYPE     77 QQuickItem_QML_1943
+MALLOC_STATS (stderr)
+TRIM before heap=290.5 mapped=20.1 rss=650.5 anon=375.8 pss=603.0 private=582.7
+TRIM freed_rss_mb=273.1 after heap=290.5 mapped=20.1 rss=381.9 anon=375.8 pss=378.4 private=377.6
+TRIM +10s heap=290.8 mapped=20.1 rss=430.7 anon=376.0 pss=411.3 private=403.3
+TRIM +20s heap=288.9 mapped=20.1 rss=442.7 anon=376.0 pss=422.0 private=413.8
+TRIM +30s heap=288.6 mapped=20.1 rss=442.7 anon=376.0 pss=422.0 private=413.8
+TRIM +40s heap=288.4 mapped=20.1 rss=442.7 anon=376.0 pss=422.1 private=413.9
+TRIM +50s heap=288.5 mapped=20.1 rss=442.7 anon=376.0 pss=421.9 private=413.8

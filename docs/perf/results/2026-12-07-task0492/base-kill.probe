@@ -1,0 +1,140 @@
+WINDOW window:Main_QMLTYPE_2893 visible=1 objects=59570
+WINDOW banners:NotificationBanners_QMLTYPE_1220 visible=0 objects=17
+WINDOW castWindow:CastWindow_QMLTYPE_2359 visible=0 objects=217
+WINDOW callWindowSelf:CallWindow_QMLTYPE_1814 visible=0 objects=11837
+WINDOW captionsPopout:CaptionsPopout_QMLTYPE_1848 visible=0 objects=150
+WINDOW helpWindow:QQuickWindowQmlImpl_QML_2087 visible=0 objects=67
+WINDOW heldWindow:QQuickWindowQmlImpl_QML_2119 visible=0 objects=824
+WINDOW compactView:CompactCallWindow_QMLTYPE_1886 visible=0 objects=85
+WINDOW preJoinSelf:PreJoin_QMLTYPE_1026 visible=0 objects=1984
+WINDOW newLiveEvent:QQuickWindowQmlImpl visible=0 objects=13
+TOTAL objects=55247 firsts=191
+TOP  11840 callWindowHolder:LazyView
+TOP  10955 calendarHolder:LazyView
+TOP   7204 conversation:Conversation_QMLTYPE_154_QML_3059
+TOP   5406 chatList:ChatList_QMLTYPE_2175
+TOP   4743 oneDrive:OneDriveView_QMLTYPE_2506
+TOP   1987 preJoinHolder:LazyView
+TOP   1742 quickView:QuickListView_QMLTYPE_4_QML_3048
+TOP   1368 searchView:SearchView_QMLTYPE_2214
+TOP   1168 callsView:CallsView_QMLTYPE_2295
+TOP   1161 titleBar:TitleBar_QMLTYPE_2368_QML_2999
+TOP   1152 yourTeams:YourTeams_QMLTYPE_1659
+TOP   1056 activityView:ActivityView_QMLTYPE_1102
+TOP    833 peopleApp:PeopleView_QMLTYPE_2263
+TOP    712 rail:AppRail_QMLTYPE_2341
+TOP    599 mentionsView:MentionsView_QMLTYPE_1500
+TOP    541 mtmaHub:MtmaHub_QMLTYPE_1198
+TOP    520 createTeamPage:CreateTeamPage_QMLTYPE_1645
+TOP    349 findPane:FindPane_QMLTYPE_564_QML_3065
+TOP    237 channelMeetings:ChannelMeetingsPane_QMLTYPE_1136_QML_3066
+TOP    196 meetView:MeetView_QMLTYPE_1472
+TOP    139 joinTeamPage:JoinTeamPage_QMLTYPE_2822
+TOP    127 body:QQuickItem
+TOP    118 discoverView:DiscoverView_QMLTYPE_2879
+TOP    113 threadsPane:ThreadsPane_QMLTYPE_51_QML_3062
+TOP     98 fileViewer:FileViewer_QMLTYPE_252
+TOP     76 draftsView:DraftsView_QMLTYPE_1217
+TOP     61 titleRow:ChildWindowTitleBar_QMLTYPE_591
+TOP     54 roomHome:RoomHome_QMLTYPE_2353
+TOP     49 imageLightbox:ImageLightbox_QMLTYPE_1131_QML_3060
+TOP     41 requestsView:RequestsView_QMLTYPE_1643
+TOP     40 appBanner:QQuickRectangle_QML_3009
+TOP     30 channelAgentToast:ChannelAgentToast_QMLTYPE_2291
+TOP     27 tabConversation:TabConversationPane_QMLTYPE_1464_QML_3067
+TOP     23 chatCopilotHistory:CopilotHistoryPane_QMLTYPE_563_QML_3064
+TOP     23 toast:QQuickItem_QML_2996
+TYPE   5051 QQuickRectangle
+TYPE   4828 QQuickText
+TYPE   4122 QQuickAccessibleAttached
+TYPE   3849 QQuickHoverHandler
+TYPE   3802 QQuickTapHandler
+TYPE   3640 QQmlComponent
+TYPE   3052 FluentIcon_QMLTYPE_12
+TYPE   2602 QQuickPen
+TYPE   1848 QQmlDelegateModelGroup
+TYPE   1601 QQuickItem
+TYPE   1598 QQuickRectangularShadow
+TYPE   1024 QQuickLoader
+TYPE    924 QQmlDelegateModel
+TYPE    830 QQuickRepeater
+TYPE    774 QQuickRow
+TYPE    772 FluentSurface_QMLTYPE_8
+TYPE    745 QQuickPopupItem
+TYPE    692 QQuickColumn
+TYPE    596 QQuickOverlayAttached
+TYPE    542 QQuickToolTipAttached
+TYPE    470 QQuickFontMetrics
+TYPE    438 QQuickKeysAttached
+TYPE    289 QQuickImage
+TYPE    283 QQuickScreenAttached
+TYPE    278 QQuickIndicatorButton
+TYPE    253 QQmlTimer
+TYPE    221 QQuickContentItem
+TYPE    205 QObject_QML_38
+TYPE    205 QQmlConnections_QML_39
+TYPE    184 QQmlConnections_QML_26
+TYPE    184 QQmlConnections_QML_27
+TYPE    184 QQuickLoader_QML_32
+TYPE    184 QQmlConnections_QML_28
+TYPE    178 Avatar_QMLTYPE_24
+TYPE    176 QQuickRectangle_QML_914
+TYPE    173 QQmlContext
+TYPE    158 MenuPopup_QMLTYPE_34
+TYPE    154 QQmlComponentAttached
+TYPE    153 QInputControl
+TYPE    151 QQuickPopupAnchors
+TYPE    150 QQuickListViewAttached
+TYPE    145 QQuickTextInput
+TYPE    140 QQuickTransition
+TYPE    140 QQuickState
+TYPE    139 ScrollBar_QMLTYPE_19
+TYPE    133 QQuickFlickableVisibleArea
+TYPE    132 QQuickScrollBarAttached
+TYPE    123 Popup_QMLTYPE_9
+TYPE    116 QTextDocument
+TYPE    112 QQuickContext2D
+TYPE    110 QQuickShaderEffect
+TYPE    105 ToolTip_QMLTYPE_33
+TYPE    104 QQuickCanvasItem_QML_31
+TYPE    104 QQuickFlickable
+TYPE    104 QQuickItem_QML_29
+TYPE    104 QQmlConnections_QML_30
+TYPE     97 DialogButton
+TYPE     93 QQuickTextMetrics
+TYPE     77 QQuickItem_QML_2762
+TYPE     76 QQuickDragAxis
+MALLOC_STATS (stderr)
+BASE heap=286.6 mapped=19.8 rss=651.3 anon=372.0 pss=606.6
+KILL callWindowHolder:LazyView objs=11840 dheap=26.6 dmapped=0.0 drss=12.5 danon=12.5 :: heap=260.1 mapped=19.8 rss=638.9 anon=359.5 pss=594.1
+KILL calendarHolder:LazyView objs=10955 dheap=28.5 dmapped=0.3 drss=24.8 danon=24.9 :: heap=231.6 mapped=19.5 rss=614.0 anon=334.6 pss=569.3
+KILL conversation:Conversation_QMLTYPE_154_QML_3059 objs=7204 dheap=15.8 dmapped=0.0 drss=6.4 danon=6.5 :: heap=215.7 mapped=19.5 rss=607.6 anon=328.2 pss=562.9
+KILL chatList:ChatList_QMLTYPE_2175 objs=5406 dheap=12.7 dmapped=0.0 drss=6.3 danon=6.3 :: heap=203.1 mapped=19.5 rss=601.3 anon=321.8 pss=556.5
+KILL oneDrive:OneDriveView_QMLTYPE_2506 objs=4743 dheap=14.1 dmapped=0.0 drss=9.4 danon=9.4 :: heap=188.9 mapped=19.5 rss=591.9 anon=312.5 pss=547.2
+KILL preJoinHolder:LazyView objs=1987 dheap=10.2 dmapped=0.0 drss=9.9 danon=9.9 :: heap=178.8 mapped=19.5 rss=582.1 anon=302.6 pss=537.3
+KILL quickView:QuickListView_QMLTYPE_4_QML_3048 objs=1742 dheap=4.8 dmapped=0.0 drss=2.4 danon=2.4 :: heap=173.9 mapped=19.5 rss=579.6 anon=300.2 pss=534.9
+KILL searchView:SearchView_QMLTYPE_2214 objs=1368 dheap=3.0 dmapped=0.0 drss=1.8 danon=1.8 :: heap=171.0 mapped=19.5 rss=577.8 anon=298.3 pss=533.0
+KILL callsView:CallsView_QMLTYPE_2295 objs=1168 dheap=3.0 dmapped=0.0 drss=1.6 danon=1.6 :: heap=168.0 mapped=19.5 rss=576.2 anon=296.8 pss=531.4
+KILL titleBar:TitleBar_QMLTYPE_2368_QML_2999 objs=1161 dheap=2.8 dmapped=0.0 drss=1.3 danon=1.3 :: heap=165.2 mapped=19.5 rss=574.9 anon=295.4 pss=530.1
+KILL yourTeams:YourTeams_QMLTYPE_1659 objs=1152 dheap=2.7 dmapped=0.0 drss=1.9 danon=1.9 :: heap=162.5 mapped=19.5 rss=573.0 anon=293.6 pss=528.3
+KILL activityView:ActivityView_QMLTYPE_1102 objs=1056 dheap=4.0 dmapped=0.0 drss=3.8 danon=3.8 :: heap=158.5 mapped=19.5 rss=569.2 anon=289.8 pss=524.5
+KILL peopleApp:PeopleView_QMLTYPE_2263 objs=833 dheap=2.3 dmapped=0.0 drss=2.8 danon=2.8 :: heap=156.2 mapped=19.5 rss=566.4 anon=287.0 pss=521.7
+KILL rail:AppRail_QMLTYPE_2341 objs=712 dheap=2.4 dmapped=0.0 drss=1.8 danon=1.8 :: heap=153.8 mapped=19.5 rss=564.6 anon=285.1 pss=519.8
+KILL mentionsView:MentionsView_QMLTYPE_1500 objs=599 dheap=2.8 dmapped=0.0 drss=3.0 danon=3.0 :: heap=151.0 mapped=19.5 rss=561.5 anon=282.1 pss=516.8
+KILL mtmaHub:MtmaHub_QMLTYPE_1198 objs=541 dheap=1.8 dmapped=0.0 drss=1.4 danon=1.4 :: heap=149.2 mapped=19.5 rss=560.1 anon=280.7 pss=515.4
+KILL createTeamPage:CreateTeamPage_QMLTYPE_1645 objs=520 dheap=1.5 dmapped=0.0 drss=1.0 danon=1.0 :: heap=147.7 mapped=19.5 rss=559.1 anon=279.7 pss=514.4
+KILL findPane:FindPane_QMLTYPE_564_QML_3065 objs=349 dheap=1.0 dmapped=0.0 drss=0.5 danon=0.5 :: heap=146.7 mapped=19.5 rss=558.6 anon=279.1 pss=513.8
+KILL channelMeetings:ChannelMeetingsPane_QMLTYPE_1136_QML_3066 objs=237 dheap=0.6 dmapped=0.0 drss=0.4 danon=0.4 :: heap=146.1 mapped=19.5 rss=558.2 anon=278.8 pss=513.5
+KILL meetView:MeetView_QMLTYPE_1472 objs=196 dheap=0.7 dmapped=0.0 drss=0.5 danon=0.5 :: heap=145.4 mapped=19.5 rss=557.7 anon=278.3 pss=513.0
+KILL joinTeamPage:JoinTeamPage_QMLTYPE_2822 objs=139 dheap=1.5 dmapped=0.0 drss=1.7 danon=1.7 :: heap=143.9 mapped=19.5 rss=556.1 anon=276.6 pss=511.3
+KILL body:QQuickItem objs=127 dheap=0.8 dmapped=0.0 drss=0.7 danon=0.7 :: heap=143.2 mapped=19.5 rss=555.3 anon=275.9 pss=510.6
+KILL discoverView:DiscoverView_QMLTYPE_2879 objs=118 dheap=0.3 dmapped=0.0 drss=0.2 danon=0.2 :: heap=142.9 mapped=19.5 rss=555.2 anon=275.7 pss=510.4
+KILL threadsPane:ThreadsPane_QMLTYPE_51_QML_3062 objs=113 dheap=0.3 dmapped=0.0 drss=0.1 danon=0.1 :: heap=142.6 mapped=19.5 rss=555.1 anon=275.6 pss=510.3
+KILL fileViewer:FileViewer_QMLTYPE_252 objs=98 dheap=0.3 dmapped=0.0 drss=0.3 danon=0.3 :: heap=142.3 mapped=19.5 rss=554.7 anon=275.3 pss=510.0
+KILL draftsView:DraftsView_QMLTYPE_1217 objs=76 dheap=0.4 dmapped=0.0 drss=0.6 danon=0.6 :: heap=141.9 mapped=19.5 rss=554.1 anon=274.6 pss=509.3
+KILL titleRow:ChildWindowTitleBar_QMLTYPE_591 objs=61 dheap=0.1 dmapped=0.0 drss=0.1 danon=0.1 :: heap=141.8 mapped=19.5 rss=554.0 anon=274.6 pss=509.3
+KILL roomHome:RoomHome_QMLTYPE_2353 objs=54 dheap=0.4 dmapped=0.0 drss=0.6 danon=0.6 :: heap=141.4 mapped=19.5 rss=553.5 anon=274.0 pss=508.7
+KILL imageLightbox:ImageLightbox_QMLTYPE_1131_QML_3060 objs=49 dheap=0.1 dmapped=0.0 drss=0.0 danon=0.0 :: heap=141.3 mapped=19.5 rss=553.4 anon=274.0 pss=508.7
+KILL requestsView:RequestsView_QMLTYPE_1643 objs=41 dheap=0.4 dmapped=0.0 drss=0.3 danon=0.3 :: heap=140.9 mapped=19.5 rss=553.1 anon=273.7 pss=508.4
+KILL appBanner:QQuickRectangle_QML_3009 objs=40 dheap=1.0 dmapped=0.0 drss=1.3 danon=1.3 :: heap=139.9 mapped=19.5 rss=551.9 anon=272.4 pss=507.1
+DONE
