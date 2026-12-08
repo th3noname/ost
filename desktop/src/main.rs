@@ -300,6 +300,87 @@ fn instance_socket() -> Option<std::path::PathBuf> {
     backend::instance_socket_for(&teams_cli::config::profile().unwrap_or_default())
 }
 
+/// Whether this process holds the single-instance socket (bound it under
+/// the instance lock): only then does it remove the socket when it quits.
+static OWNS_INSTANCE_SOCKET: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// The instance lock, held for the process's life (exec and exit release
+/// it with the descriptor).
+static INSTANCE_LOCK: std::sync::OnceLock<teams_cli::private_fs::FileLock> =
+    std::sync::OnceLock::new();
+
+/// How long a launch waits for an instance that holds the lock but isn't
+/// listening yet (starting up), or is leaving.
+const HANDOVER_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// [`claim_instance`]'s answer.
+enum Instance {
+    /// The running instance took the line.
+    HandedOver,
+    /// This launch is the instance: it listens here, holding the lock.
+    Primary(
+        std::os::unix::net::UnixListener,
+        Option<teams_cli::private_fs::FileLock>,
+    ),
+    /// Neither: run without the single-instance socket.
+    Alone,
+}
+
+/// Hand `line` to the instance listening at `path`, or become it. Only the
+/// holder of the instance lock (the socket's `.lock` sibling) replaces the
+/// socket, so two launches at once can't both bind (each unlinking the
+/// other's socket) and a launch never removes a live instance's socket.
+/// A line the instance couldn't take (it was leaving) is tried again until
+/// the lock frees or `wait` runs out.
+fn claim_instance(path: &std::path::Path, line: &str, wait: std::time::Duration) -> Instance {
+    use std::io::Write;
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use teams_cli::private_fs::{FileLock, TryLock};
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        if let Ok(mut s) = UnixStream::connect(path) {
+            match s.write_all(line.as_bytes()).and_then(|()| s.flush()) {
+                Ok(()) => return Instance::HandedOver,
+                Err(e) => tracing::warn!("the running OST didn't take the launch: {e}"),
+            }
+        }
+        let lock = match FileLock::try_exclusive(path) {
+            TryLock::Locked(l) => Some(l),
+            // (No locking here: as before the lock, the socket alone.)
+            TryLock::Unavailable => None,
+            TryLock::Busy => {
+                if std::time::Instant::now() >= deadline {
+                    tracing::warn!(
+                        "another OST holds the single-instance lock but doesn't answer: starting without it"
+                    );
+                    return Instance::Alone;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                continue;
+            }
+        };
+        // The lock is ours: whatever socket is there was left by a crash
+        // (an instance's lock goes only with its process).
+        if lock.is_some() && UnixStream::connect(path).is_ok() {
+            // (Without a lock file system, someone else answers after all.)
+            continue;
+        }
+        let _ = std::fs::remove_file(path);
+        let Ok(listener) = UnixListener::bind(path) else {
+            return Instance::Alone;
+        };
+        // Only this user may connect, whatever the umask made of the socket.
+        if let Err(e) = owner_only_socket(path) {
+            tracing::warn!("the single-instance socket couldn't be made owner-only: {e}");
+            drop(listener);
+            let _ = std::fs::remove_file(path);
+            return Instance::Alone;
+        }
+        return Instance::Primary(listener, lock);
+    }
+}
+
 /// When OST is already running: ask it to show its window (and open
 /// `link`, a Teams link), and return true. Otherwise listen for later
 /// launches and return false.
@@ -309,31 +390,24 @@ fn instance_socket() -> Option<std::path::PathBuf> {
 /// user can reach the socket (XDG_RUNTIME_DIR is theirs alone), and a link
 /// is read again here (teams_link::parse) before anything uses it.
 fn hand_over_to_running_instance(link: Option<&str>) -> bool {
-    use std::io::Write;
-    use std::os::unix::net::{UnixListener, UnixStream};
     let Some(path) = instance_socket() else {
         return false;
     };
-    if let Ok(mut s) = UnixStream::connect(&path) {
-        let line = match link {
-            Some(l) => format!("link\t{l}\n"),
-            None => "activate\n".to_string(),
-        };
-        let _ = s.write_all(line.as_bytes());
-        return true;
-    }
-    // Nothing answers: a socket left by a crash is stale.
-    let _ = std::fs::remove_file(&path);
-    let Ok(listener) = UnixListener::bind(&path) else {
-        return false;
+    let line = match link {
+        Some(l) => format!("link\t{l}\n"),
+        None => "activate\n".to_string(),
     };
-    // Only this user may connect, whatever the umask made of the socket.
-    if let Err(e) = owner_only_socket(&path) {
-        tracing::warn!("the single-instance socket couldn't be made owner-only: {e}");
-        drop(listener);
-        let _ = std::fs::remove_file(&path);
-        return false;
-    }
+    let listener = match claim_instance(&path, &line, HANDOVER_WAIT) {
+        Instance::HandedOver => return true,
+        Instance::Alone => return false,
+        Instance::Primary(listener, lock) => {
+            if let Some(lock) = lock {
+                let _ = INSTANCE_LOCK.set(lock);
+            }
+            OWNS_INSTANCE_SOCKET.store(true, std::sync::atomic::Ordering::Release);
+            listener
+        }
+    };
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let _ = stream.set_read_timeout(Some(INSTANCE_READ_TIMEOUT));
@@ -364,6 +438,16 @@ fn hand_over_to_running_instance(link: Option<&str>) -> bool {
         }
     });
     false
+}
+
+/// Remove the single-instance socket when this process is the one that
+/// bound it (quitting or restarting): never another instance's.
+fn release_instance_socket() {
+    if OWNS_INSTANCE_SOCKET.load(std::sync::atomic::Ordering::Acquire)
+        && let Some(path) = instance_socket()
+    {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 /// Make the socket at `path` reachable by its owner only (0600).
@@ -860,8 +944,8 @@ fn main() {
         && let Ok(exe) = std::env::current_exe()
     {
         use std::os::unix::process::CommandExt;
-        if single && let Some(path) = instance_socket() {
-            let _ = std::fs::remove_file(path);
+        if single {
+            release_instance_socket();
         }
         // The same arguments, but not the link: it was opened already.
         let err = std::process::Command::new(exe)
@@ -901,8 +985,8 @@ fn main() {
     // An added account that signed out (or was refused) leaves nothing.
     backend::remove_profile_if_requested();
     // Quit: later launches start afresh.
-    if single && let Some(path) = instance_socket() {
-        let _ = std::fs::remove_file(path);
+    if single {
+        release_instance_socket();
     }
     exit_without_static_teardown();
 }
@@ -964,6 +1048,54 @@ mod tests {
         owner_only_socket(&path).unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// One launch becomes the instance; the next hands its line over
+    /// (also while the instance is still starting); a launch never removes
+    /// the socket of an instance that holds the lock, and a socket left by
+    /// a crash (no lock holder) is replaced.
+    #[test]
+    fn launches_hand_over_under_the_instance_lock() {
+        use std::io::Read;
+        use std::time::Duration;
+        let dir = std::env::temp_dir().join(format!("ost-sock-claim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ost-desktop.sock");
+        let Instance::Primary(listener, lock) = claim_instance(&path, "activate\n", Duration::ZERO)
+        else {
+            panic!("the first launch is the instance");
+        };
+        assert!(lock.is_some());
+        let got = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            s.read_to_string(&mut line).unwrap();
+            (line, listener)
+        });
+        assert!(matches!(
+            claim_instance(&path, "link\tx\n", Duration::from_secs(5)),
+            Instance::HandedOver
+        ));
+        let (line, listener) = got.join().unwrap();
+        assert_eq!(line, "link\tx\n");
+        // The instance stops answering but still holds the lock (starting
+        // up, or hung): a launch waits, then runs alone, and leaves its
+        // socket in place.
+        drop(listener);
+        assert!(matches!(
+            claim_instance(&path, "activate\n", Duration::from_millis(300)),
+            Instance::Alone
+        ));
+        assert!(path.exists());
+        // The instance is gone (its lock with it): the stale socket is
+        // replaced.
+        drop(lock);
+        assert!(matches!(
+            claim_instance(&path, "activate\n", Duration::ZERO),
+            Instance::Primary(_, Some(_))
+        ));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

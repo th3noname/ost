@@ -155,6 +155,64 @@ async fn config_with_live_token() -> Result<Config> {
     Ok(config)
 }
 
+/// The stored Skype token as it is now (renewed when it has lapsed), for
+/// work a long session does well after it connected: its own token (taken
+/// at connect) can have expired by then, above all while a call holds the
+/// session past its hourly rotation. The session's token when no live one
+/// can be had.
+async fn current_skype_token(session_token: &str) -> String {
+    match config_with_live_token().await {
+        Ok(c) => c
+            .get_skype_token()
+            .filter(|t| !t.is_expired())
+            .map(|t| t.token)
+            .unwrap_or_else(|| session_token.to_string()),
+        Err(e) => {
+            tracing::warn!("Trouter: no renewed Skype token ({e:#}); using the session's");
+            session_token.to_string()
+        }
+    }
+}
+
+/// Waits before each re-registration attempt: at once, then twice more
+/// before the registration (renewed 30 s before its TTL) has long lapsed.
+const RE_REGISTER_WAITS: [Duration; 3] = [
+    Duration::ZERO,
+    Duration::from_secs(10),
+    Duration::from_secs(30),
+];
+
+/// Renew a registration before its TTL runs out: `register` with the
+/// current Skype token, tried again after a failure. The last error when
+/// every attempt failed (the caller reconnects, or tries again later while
+/// a call holds the session).
+async fn re_register<F, Fut>(session_token: String, register: F) -> Result<()>
+where
+    F: Fn(String) -> Fut,
+    Fut: std::future::Future<Output = Result<()>>,
+{
+    let mut last = None;
+    for wait in RE_REGISTER_WAITS {
+        time::sleep(wait).await;
+        let token = current_skype_token(&session_token).await;
+        match register(token).await {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                tracing::warn!("Re-registration failed: {:#}", e);
+                last = Some(e);
+            }
+        }
+    }
+    Err(last.unwrap_or_else(|| anyhow::anyhow!("Re-registration failed")))
+}
+
+/// After every re-registration attempt failed: reconnect (a new session
+/// registers afresh), unless a call holds the session (its events come to
+/// this socket's address), then try again in a minute.
+fn after_failed_re_register() -> Option<Duration> {
+    defer_rotation().then_some(Duration::from_secs(60))
+}
+
 /// Register this socket at its registrar so chat pushes and calls reach
 /// it: a personal account at Teams free's, a work account at the one the
 /// session names (with the Better Together transport when asked).
@@ -354,6 +412,7 @@ where
     heartbeat.tick().await;
     let re_register = Duration::from_secs(registrar::PERSONAL_TTL_SECS.saturating_sub(30));
     let mut re_register_deadline = Box::pin(time::sleep(re_register));
+    let mut re_registering: Option<tokio::task::JoinHandle<Result<()>>> = None;
     let mut session_deadline = Box::pin(time::sleep(SESSION_MAX_AGE));
     let reason = loop {
         tokio::select! {
@@ -369,12 +428,20 @@ where
             }
             _ = &mut re_register_deadline => {
                 let (h, tok, surl, ep) = (http.clone(), token.clone(), session.surl.clone(), epid.clone());
-                tokio::spawn(async move {
-                    if let Err(e) = registrar::register_personal_calling(&h, &tok, &surl, &ep).await {
-                        tracing::warn!("Calling re-registration failed: {:#}", e);
-                    }
-                });
+                re_registering = Some(tokio::spawn(re_register(tok, move |t| {
+                    let (h, surl, ep) = (h.clone(), surl.clone(), ep.clone());
+                    async move { registrar::register_personal_calling(&h, &t, &surl, &ep).await }
+                })));
                 re_register_deadline = Box::pin(time::sleep(re_register));
+            }
+            done = async { re_registering.as_mut().expect("guarded").await }, if re_registering.is_some() => {
+                re_registering = None;
+                if !matches!(done, Ok(Ok(()))) {
+                    match after_failed_re_register() {
+                        Some(retry) => re_register_deadline = Box::pin(time::sleep(retry)),
+                        None => break DisconnectReason::Error(anyhow::anyhow!("Calling re-registration failed")),
+                    }
+                }
             }
             _ = &mut session_deadline => {
                 if defer_rotation() {
@@ -524,6 +591,7 @@ where
     // ([`defer_rotation`]), so a session can outlive its registrations.
     let re_register_interval = Duration::from_secs(registrar_ttl_secs.saturating_sub(30));
     let mut re_register_deadline = Box::pin(time::sleep(re_register_interval));
+    let mut re_registering: Option<tokio::task::JoinHandle<Result<()>>> = None;
 
     // Stability threshold: reset backoff after 60s of successful connection.
     // We communicate this via the return value — the caller checks timing.
@@ -643,15 +711,23 @@ where
                     epid.clone(),
                     opts.better_together,
                 );
-                tokio::spawn(async move {
-                    if let Err(e) =
-                        register_endpoint(&h, &tok, personal, reg.as_deref(), &surl, &ep, btt).await
-                    {
-                        tracing::warn!("Re-registration failed: {:#}", e);
+                re_registering = Some(tokio::spawn(re_register(tok, move |t| {
+                    let (h, reg, surl, ep) = (h.clone(), reg.clone(), surl.clone(), ep.clone());
+                    async move {
+                        register_endpoint(&h, &t, personal, reg.as_deref(), &surl, &ep, btt).await
                     }
-                });
+                })));
                 // Reset the timer for another cycle.
                 re_register_deadline = Box::pin(time::sleep(re_register_interval));
+            }
+            done = async { re_registering.as_mut().expect("guarded").await }, if re_registering.is_some() => {
+                re_registering = None;
+                if !matches!(done, Ok(Ok(()))) {
+                    match after_failed_re_register() {
+                        Some(retry) => re_register_deadline = Box::pin(time::sleep(retry)),
+                        None => break DisconnectReason::Error(anyhow::anyhow!("Re-registration failed")),
+                    }
+                }
             }
             _ = &mut session_deadline => {
                 if defer_rotation() {
@@ -1854,6 +1930,37 @@ mod rotation_tests {
         assert!(rotation_waits_for(CallState::InCall));
         assert!(rotation_waits_for(CallState::Presenting));
         assert!(!rotation_waits_for(CallState::NotInCall));
+    }
+
+    /// A registration is renewed with the stored token as it is then, not
+    /// the one the session connected with (expired by then in a session a
+    /// call held past its rotation), and a failed attempt is tried again.
+    #[tokio::test(start_paused = true)]
+    async fn re_registration_uses_the_current_token_and_tries_again() {
+        let server = crate::test_support::MockServer::start();
+        server.sign_in();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let s = seen.clone();
+        let r = super::re_register("connect-time".into(), move |t| {
+            let s = s.clone();
+            async move {
+                let mut v = s.lock().unwrap();
+                v.push(t);
+                if v.len() < 2 {
+                    anyhow::bail!("503")
+                }
+                Ok(())
+            }
+        })
+        .await;
+        assert!(r.is_ok());
+        assert_eq!(*seen.lock().unwrap(), ["test-skype", "test-skype"]);
+        // Every attempt failing ends in the last error.
+        let r = super::re_register("connect-time".into(), |_| async {
+            anyhow::bail!("refused")
+        })
+        .await;
+        assert_eq!(r.unwrap_err().to_string(), "refused");
     }
 }
 

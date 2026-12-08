@@ -11,9 +11,9 @@ use super::*;
 use crate::test_support::{MockServer, Reply, signed_in_config};
 use serde_json::json;
 
-static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-const WORK_TOKEN: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
+pub(crate) const WORK_TOKEN: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
 const WEB_TOKEN: &str = "https://login.microsoftonline.com/organizations/oauth2/v2.0/token";
 const LIVE_TOKEN: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
 const AUTHZ: &str = "https://teams.microsoft.com/api/authsvc/v1.0/authz";
@@ -26,7 +26,7 @@ fn form(r: &crate::test_support::Request) -> std::collections::HashMap<String, S
 
 /// Azure AD's token endpoint: a token named after the scope it was asked
 /// for (`at:<first scope word>`), and a rotated refresh token.
-fn token_endpoint(server: &MockServer, url: &str) {
+pub(crate) fn token_endpoint(server: &MockServer, url: &str) {
     let n = std::sync::atomic::AtomicUsize::new(0);
     server.on("POST", url, move |r| {
         let f = form(r);
@@ -44,7 +44,7 @@ fn token_endpoint(server: &MockServer, url: &str) {
     });
 }
 
-fn authz(server: &MockServer) {
+pub(crate) fn authz(server: &MockServer) {
     server.json(
         "POST",
         AUTHZ,
@@ -783,4 +783,35 @@ async fn another_tests_sign_out_keeps_this_tests_minted_tokens() {
     // This test's token is still kept.
     access_token_for(scope).await.unwrap();
     assert_eq!(server.requests().len(), 1);
+}
+
+/// Licence details fetched apart from a refresh are kept over the stored
+/// sign-in as it is when they're saved (a refresh token rotated meanwhile
+/// stays), and not at all once the account signed out or in again.
+#[tokio::test]
+async fn licence_details_are_kept_over_the_current_sign_in_only() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    server.sign_in();
+    let started = SESSION.current();
+    // A refresh rotated the refresh token after the licence fetch began.
+    let mut c = Config::load().unwrap();
+    c.set_refresh_token("rotated".into());
+    c.save().unwrap();
+    assert!(
+        save_license_details(started, json!({"isFreemium": true}))
+            .await
+            .unwrap()
+    );
+    let saved = server.saved_config().unwrap();
+    assert_eq!(saved.get_refresh_token().as_deref(), Some("rotated"));
+    assert_eq!(saved.get_license_details().unwrap()["isFreemium"], true);
+    // Another session since: nothing is written.
+    assert!(
+        !save_license_details(started.wrapping_sub(1), json!({"isFreemium": false}))
+            .await
+            .unwrap()
+    );
+    let saved = server.saved_config().unwrap();
+    assert_eq!(saved.get_license_details().unwrap()["isFreemium"], true);
 }

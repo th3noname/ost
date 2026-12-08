@@ -95,10 +95,26 @@ impl Backend {
     }
 }
 
+/// A client over the stored sign-in as it is now: its tokens renewed when
+/// they are about to expire (TeamsClient::new, over the shared config
+/// cache, so no disk or keyring read while nothing changed). `last` when
+/// that fails (its call then says why).
+async fn current_client(last: &Arc<TeamsClient>) -> Arc<TeamsClient> {
+    match TeamsClient::new().await {
+        Ok(c) => Arc::new(c),
+        Err(e) => {
+            tracing::warn!("TUI: tokens not renewed: {e:#}");
+            Arc::clone(last)
+        }
+    }
+}
+
 /// Background loop that processes commands.
 ///
-/// Creates a TeamsClient once and reuses it across all API calls.
-/// If client creation fails, sends a ClientError response and exits.
+/// Each command gets a client over the sign-in as it is then
+/// ([`current_client`]): one made at startup would keep its tokens past
+/// their expiry, and every call would fail an hour in.
+/// If the first client can't be made, sends a ClientError response and exits.
 async fn backend_loop(
     mut cmd_rx: mpsc::UnboundedReceiver<BackendCommand>,
     resp_tx: mpsc::UnboundedSender<BackendResponse>,
@@ -114,7 +130,9 @@ async fn backend_loop(
 
     start_push(&client, resp_tx.clone());
 
+    let mut client = client;
     while let Some(cmd) = cmd_rx.recv().await {
+        client = current_client(&client).await;
         let client = Arc::clone(&client);
         let resp_tx = resp_tx.clone();
 
@@ -246,6 +264,20 @@ mod tests {
                 "19:c@thread.tacv2".to_string()
             ]
         );
+    }
+
+    /// A command after the stored tokens were renewed uses the renewed
+    /// ones, not those of the client made at startup.
+    #[tokio::test]
+    async fn commands_use_the_tokens_stored_now() {
+        let server = crate::test_support::MockServer::start();
+        let first = Arc::new(server.sign_in());
+        let mut renewed = crate::test_support::signed_in_config();
+        renewed.set_skype_token("renewed-skype".into(), Some(3600));
+        server.sign_in_with(renewed);
+        let c = current_client(&first).await;
+        assert_eq!(c.skype_token_value().unwrap(), "renewed-skype");
+        assert_eq!(first.skype_token_value().unwrap(), "test-skype");
     }
 }
 

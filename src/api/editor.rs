@@ -331,8 +331,12 @@ fn visible(doc: &Doc, ignored: &[String]) -> Vec<Critique> {
         .critiques
         .values()
         .filter(|c| {
-            c.start + c.length <= text.len()
-                && String::from_utf16_lossy(&text[c.start..c.start + c.length]) == c.word
+            // The range is the service's: checked, so a huge start or length
+            // can't wrap past the bound and panic the slice.
+            c.start
+                .checked_add(c.length)
+                .and_then(|end| text.get(c.start..end))
+                .is_some_and(|w| String::from_utf16_lossy(w) == c.word)
         })
         .filter(|c| !ignored.contains(&c.word))
         .cloned()
@@ -602,6 +606,19 @@ fn iana_timezone() -> String {
 const SEND_AFTER: std::time::Duration = std::time::Duration::from_millis(250);
 const FLUSH_AFTER: std::time::Duration = std::time::Duration::from_millis(1500);
 
+/// How long a session must have lasted for its end to count as a fresh
+/// failure (backoff starts over) rather than part of a run of failures.
+const STABLE_SESSION: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The wait before reconnecting after a session that lasted `lasted`, and
+/// the backoff after that: a session the service closes soon after the
+/// handshake keeps doubling the wait (up to two minutes) instead of
+/// reconnecting every second.
+fn after_session(backoff: u64, lasted: std::time::Duration) -> (u64, u64) {
+    let wait = if lasted >= STABLE_SESSION { 1 } else { backoff };
+    (wait, (wait * 2).min(120))
+}
+
 async fn run(
     mut rx: mpsc::UnboundedReceiver<Cmd>,
     requeue: mpsc::UnboundedSender<Cmd>,
@@ -657,7 +674,7 @@ async fn run(
                 continue;
             }
         };
-        backoff = 1;
+        let opened = tokio::time::Instant::now();
         let language = languages
             .first()
             .cloned()
@@ -801,8 +818,9 @@ async fn run(
         }
         let _ = s.ws.close(None).await;
         if !reconnect_for_languages {
-            tokio::time::sleep(std::time::Duration::from_secs(backoff)).await;
-            backoff = (backoff * 2).min(120);
+            let (wait, next) = after_session(backoff, opened.elapsed());
+            backoff = next;
+            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
         }
         // Drop empty boxes; the rest are re-added on the new session.
         docs.retain(|_, d| !d.want.trim().is_empty());
@@ -863,6 +881,39 @@ mod tests {
         let del: Value = serde_json::from_str(r##"{"ops":[{"parentPath":["session","documentRoot","g","t1"],"items":[{"id":"#A2"},{"id":"#A3"}],"H_":{"T_":"AugLoop_Core_DeleteOperation"}}]}"##).unwrap();
         apply_results(&del, &mut docs);
         assert!(docs["chat"].critiques.is_empty());
+    }
+
+    #[test]
+    fn sessions_closed_after_the_handshake_back_off() {
+        let short = std::time::Duration::from_secs(2);
+        let mut b = 1;
+        let mut waits = Vec::new();
+        for _ in 0..9 {
+            let (w, next) = after_session(b, short);
+            waits.push(w);
+            b = next;
+        }
+        assert_eq!(waits, [1, 2, 4, 8, 16, 32, 64, 120, 120]);
+        // A session that held starts over.
+        assert_eq!(after_session(120, STABLE_SESSION), (1, 2));
+    }
+
+    #[test]
+    fn critique_ranges_past_the_text_are_dropped_not_panicked_on() {
+        let mut docs = HashMap::from([("chat".to_string(), doc("Thsi is a tset"))]);
+        let max = u64::MAX;
+        let add: Value = serde_json::from_str(&format!(
+            r##"{{"ops":[{{"parentPath":["session","documentRoot","g","t1"],"items":[
+            {{"id":"#W","body":{{"context":"Thsi","range":{{"start":{max},"length":1}}}}}},
+            {{"id":"#L","body":{{"context":"Thsi","range":{{"start":1,"length":{max}}}}}}},
+            {{"id":"#P","body":{{"context":"tset","range":{{"start":12,"length":4}}}}}},
+            {{"id":"#A","body":{{"context":"Thsi","range":{{"start":0,"length":4}}}}}}],
+            "H_":{{"T_":"AugLoop_Core_AddOperation"}}}}]}}"##
+        ))
+        .unwrap();
+        apply_results(&add, &mut docs);
+        let v = visible(&docs["chat"], &[]);
+        assert_eq!(v.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["#A"]);
     }
 
     #[test]

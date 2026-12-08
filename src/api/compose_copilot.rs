@@ -417,6 +417,10 @@ async fn run(
                 }
                 _ = sweep.tick() => {
                     let late: Vec<String> = pending.iter().filter(|(_, p)| p.2.elapsed() > ANSWER_WITHIN).map(|(k, _)| k.clone()).collect();
+                    // A session that let a request go unanswered may be
+                    // half-open (nothing to read, writes still buffered):
+                    // the next request opens a new one.
+                    ok = late.is_empty();
                     for k in late {
                         if let Some((request, _, _)) = pending.remove(&k) {
                             events(Event::Failed { request, error: "Copilot didn't answer".into() });

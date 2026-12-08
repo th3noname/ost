@@ -644,6 +644,20 @@ impl Bus {
     }
 }
 
+/// Log a call update one bus refused, and go on: a D-Bus timeout or a
+/// restarted bus fails that update on that bus only, not the call service
+/// for the rest of the session (start() runs it once), and the other bus
+/// still gets its updates. Whether it went through.
+fn logged(kind: BusKind, what: &str, r: zbus::Result<()>) -> bool {
+    match r {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!(bus = ?kind, "hfp: {what} failed: {e}");
+            false
+        }
+    }
+}
+
 async fn run(
     mut rx: tokio::sync::watch::Receiver<CallView>,
     on_action: OnAction,
@@ -705,8 +719,9 @@ async fn run(
             offered = true;
             check_at = None;
             tracing::info!(bus = ?bus.kind, "hfp: PipeWire's HFP gateway takes call commands from OST: a Bluetooth headset's answer and hang-up are offered");
-            if let Some((path, state)) = &current {
-                bus.announce(path).await?;
+            if let Some((path, state)) = &current
+                && logged(bus.kind, "announce", bus.announce(path).await)
+            {
                 tracing::info!(call = %path.as_str(), state, "hfp: call announced to the headset");
             }
         }
@@ -728,7 +743,10 @@ async fn run(
         match (&current, target) {
             (None, None) => {}
             (None, Some(state)) => {
-                let path = OwnedObjectPath::try_from(format!("{}{next}", mm::CALL_PREFIX))?;
+                let Ok(path) = OwnedObjectPath::try_from(format!("{}{next}", mm::CALL_PREFIX))
+                else {
+                    continue;
+                };
                 next += 1;
                 let (direction, reason) = if view.incoming {
                     (mm::CALL_DIRECTION_INCOMING, mm::REASON_INCOMING_NEW)
@@ -743,7 +761,7 @@ async fn run(
                         number: caller_id(&view.peer),
                         on_action: on_action.clone(),
                     };
-                    bus.add_call(&path, call).await?;
+                    logged(bus.kind, "add call", bus.add_call(&path, call).await);
                 }
                 tracing::info!(call = %path.as_str(), state, incoming = view.incoming, "hfp: call reported to the headset");
                 current = Some((path, state));
@@ -756,7 +774,11 @@ async fn run(
                     0
                 };
                 for bus in &buses {
-                    bus.set_state(&path, old, state, reason).await?;
+                    logged(
+                        bus.kind,
+                        "call state",
+                        bus.set_state(&path, old, state, reason).await,
+                    );
                 }
                 tracing::info!(call = %path.as_str(), old, state, "hfp: call state to the headset");
                 current = Some((path, state));
@@ -765,7 +787,7 @@ async fn run(
             (Some((path, old)), None) => {
                 let (path, old) = (path.clone(), *old);
                 for bus in &buses {
-                    bus.end_call(&path, old).await?;
+                    logged(bus.kind, "end call", bus.end_call(&path, old).await);
                 }
                 tracing::info!(call = %path.as_str(), "hfp: call ended for the headset");
                 current = None;
@@ -788,6 +810,17 @@ mod tests {
         assert!(!is_gateway(1000, "kded6", Some(1000)));
         assert!(!is_gateway(0, "NetworkManager", Some(1000)));
         assert!(!is_gateway(1000, "wireplumber", None));
+    }
+
+    /// A bus's refused update is logged and the service goes on.
+    #[test]
+    fn a_refused_update_is_logged_not_fatal() {
+        assert!(logged(BusKind::System, "add call", Ok(())));
+        assert!(!logged(
+            BusKind::Session,
+            "end call",
+            Err(zbus::Error::Failure("timed out".into()))
+        ));
     }
 
     #[test]

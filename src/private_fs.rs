@@ -152,10 +152,49 @@ pub struct FileLock {
     _file: std::fs::File,
 }
 
+/// [`FileLock::try_exclusive`]'s answer.
+pub enum TryLock {
+    /// Ours until dropped.
+    Locked(FileLock),
+    /// Another holder has it.
+    Busy,
+    /// The lock file can't be opened or locked here.
+    Unavailable,
+}
+
 impl FileLock {
-    /// Lock the file at `path` (its `.<name>.lock` sibling), waiting for
-    /// another holder; interrupted waits (EINTR) are retried.
-    pub fn exclusive(path: &Path) -> Option<Self> {
+    /// [`Self::exclusive`] without waiting: [`TryLock::Busy`] while another
+    /// open file (another process) holds it.
+    pub fn try_exclusive(path: &Path) -> TryLock {
+        let Some(file) = Self::open_lock_file(path) else {
+            return TryLock::Unavailable;
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::AsRawFd;
+            loop {
+                // SAFETY: flock on a descriptor this function owns, open
+                // for the call; the lock goes with the file when dropped.
+                if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+                    break;
+                }
+                let e = std::io::Error::last_os_error();
+                match e.kind() {
+                    std::io::ErrorKind::Interrupted => continue,
+                    std::io::ErrorKind::WouldBlock => return TryLock::Busy,
+                    _ => {
+                        tracing::warn!("Could not lock {} ({e})", path.display());
+                        return TryLock::Unavailable;
+                    }
+                }
+            }
+        }
+        TryLock::Locked(Self { _file: file })
+    }
+
+    /// The `.<name>.lock` sibling of `path`, opened (created 0600, its
+    /// folder made private when missing).
+    fn open_lock_file(path: &Path) -> Option<std::fs::File> {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
         let lock = path.with_file_name(format!(".{name}.lock"));
         if let Some(dir) = lock.parent()
@@ -171,13 +210,19 @@ impl FileLock {
             use std::os::unix::fs::OpenOptionsExt;
             opts.mode(0o600);
         }
-        let file = match opts.open(&lock) {
-            Ok(f) => f,
+        match opts.open(&lock) {
+            Ok(f) => Some(f),
             Err(e) => {
                 tracing::warn!("Could not lock {} ({e})", path.display());
-                return None;
+                None
             }
-        };
+        }
+    }
+
+    /// Lock the file at `path` (its `.<name>.lock` sibling), waiting for
+    /// another holder; interrupted waits (EINTR) are retried.
+    pub fn exclusive(path: &Path) -> Option<Self> {
+        let file = Self::open_lock_file(path)?;
         #[cfg(unix)]
         {
             use std::os::unix::io::AsRawFd;

@@ -71,6 +71,9 @@ pub struct ClipMaskRust {
     newest: Arc<Mutex<Option<Vec<f32>>>>,
     /// The worker is segmenting a frame.
     busy: Arc<AtomicBool>,
+    /// The worker is gone (its model didn't load): frames are no longer
+    /// shrunk and copied for it.
+    failed: Arc<AtomicBool>,
     /// The mask shown, eased towards each new one (as ost-vfx does).
     mask: Vec<f32>,
 }
@@ -83,6 +86,7 @@ impl Default for ClipMaskRust {
             worker: None,
             newest: Arc::new(Mutex::new(None)),
             busy: Arc::new(AtomicBool::new(false)),
+            failed: Arc::new(AtomicBool::new(false)),
             mask: vec![0.0; MASK * MASK],
         }
     }
@@ -110,7 +114,7 @@ unsafe extern "C" {
 fn submit(r: &mut ClipMaskRust, rgb: Vec<u8>) {
     if r.worker.is_none() {
         let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(1);
-        let (newest, busy) = (r.newest.clone(), r.busy.clone());
+        let (newest, busy, failed) = (r.newest.clone(), r.busy.clone(), r.failed.clone());
         let spawned = std::thread::Builder::new()
             .name("ost-clip-segment".into())
             .spawn(move || {
@@ -118,6 +122,7 @@ fn submit(r: &mut ClipMaskRust, rgb: Vec<u8>) {
                     Ok(s) => s,
                     Err(e) => {
                         tracing::warn!("clip backdrop: the segmentation model didn't load: {e}");
+                        failed.store(true, Ordering::SeqCst);
                         return;
                     }
                 };
@@ -134,10 +139,21 @@ fn submit(r: &mut ClipMaskRust, rgb: Vec<u8>) {
     }
     if let Some(tx) = &r.worker {
         r.busy.store(true, Ordering::SeqCst);
-        if tx.try_send(rgb).is_err() {
-            r.busy.store(false, Ordering::SeqCst);
+        match tx.try_send(rgb) {
+            Ok(()) => {}
+            Err(mpsc::TrySendError::Full(_)) => r.busy.store(false, Ordering::SeqCst),
+            Err(mpsc::TrySendError::Disconnected(_)) => {
+                r.busy.store(false, Ordering::SeqCst);
+                r.failed.store(true, Ordering::SeqCst);
+            }
         }
     }
+}
+
+/// Whether the camera callback should shrink a frame for the worker: the
+/// backdrop is on, the worker is free, and it hasn't failed.
+fn wants(r: &ClipMaskRust) -> bool {
+    r.active && !r.busy.load(Ordering::SeqCst) && !r.failed.load(Ordering::SeqCst)
 }
 
 impl qobject::ClipMask {
@@ -253,7 +269,7 @@ unsafe extern "C" fn ost_clip_mask_wants(p: *mut core::ffi::c_void) -> bool {
         }
         // SAFETY: the caller's contract, as for `item`.
         let it = unsafe { item(p) };
-        it.rust().active && !it.rust().busy.load(Ordering::SeqCst)
+        wants(it.rust())
     })
 }
 
@@ -275,4 +291,26 @@ unsafe extern "C" fn ost_clip_mask_frame(p: *mut core::ffi::c_void, rgb: *const 
         let mut it = unsafe { item(p) };
         submit(&mut it.as_mut().rust_mut(), data);
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A worker that's gone (its model didn't load, so it ended) takes no
+    /// more frames: the camera callback stops shrinking and copying them.
+    #[test]
+    fn frames_stop_once_the_worker_is_gone() {
+        let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(1);
+        drop(rx);
+        let mut r = ClipMaskRust {
+            active: true,
+            worker: Some(tx),
+            ..Default::default()
+        };
+        assert!(wants(&r));
+        submit(&mut r, vec![0; 3]);
+        assert!(!wants(&r));
+        assert!(!r.busy.load(Ordering::SeqCst));
+    }
 }

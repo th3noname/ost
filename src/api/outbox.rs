@@ -711,7 +711,13 @@ pub async fn post(o: &Outgoing) -> PostResult {
         };
         tokio::time::sleep(wait).await;
         if status == Some(401) {
-            // The token is refreshed before the one retry 401 gets.
+            // The chat service refused the token: the one retry 401 gets
+            // goes with a renewed one. TeamsClient::new alone renews only
+            // a token near its expiry, so a token refused early (a session
+            // rotated, the clock off) would be sent again as it was.
+            if let Err(e) = crate::auth::oauth::refresh().await {
+                tracing::warn!("token refresh after a refused send failed: {e:#}");
+            }
             if let Ok(c) = TeamsClient::new().await {
                 client = c;
             }
@@ -986,7 +992,10 @@ impl Outbox {
         let me = Arc::clone(self);
         tokio::spawn(async move {
             let result = post(&o).await;
-            me.settle(&o, result, false, false);
+            // Outside the queue, so a failure is final: back to Error,
+            // where Retry is offered again. (Retrying, the queue's state,
+            // would leave it where neither the queue nor Retry takes it.)
+            me.settle(&o, result, true, false);
         });
     }
 
@@ -1013,12 +1022,13 @@ impl Outbox {
         if cmids.is_empty() {
             return;
         }
-        let before = self.entries.lock().unwrap().len();
-        self.entries
-            .lock()
-            .unwrap()
-            .retain(|o| !cmids.contains(&o.client_message_id));
-        if self.entries.lock().unwrap().len() != before {
+        let removed = {
+            let mut entries = self.entries.lock().unwrap();
+            let before = entries.len();
+            entries.retain(|o| !cmids.contains(&o.client_message_id));
+            entries.len() != before
+        };
+        if removed {
             self.save_and_notify();
         }
     }
@@ -1080,6 +1090,14 @@ impl Outbox {
         }
         let me = Arc::clone(self);
         tokio::spawn(async move {
+            // Frees the conversation however the run ends, a panic or a
+            // cancelled task included, so its queue isn't stuck behind a
+            // run that is gone.
+            let mut guard = RunGuard {
+                outbox: Arc::clone(&me),
+                conv: conv.clone(),
+                armed: true,
+            };
             loop {
                 // The queue is found empty and the run ends under one lock
                 // on `running`: a message submitted meanwhile either is
@@ -1089,6 +1107,7 @@ impl Outbox {
                     let head = me.queue_head(&conv);
                     if head.is_none() {
                         running.remove(&conv);
+                        guard.armed = false;
                     }
                     head
                 };
@@ -1126,7 +1145,8 @@ impl Outbox {
                     break;
                 }
             }
-            me.running.lock().unwrap().remove(&conv);
+            // (The guard frees the conversation.)
+            drop(guard);
         });
     }
 
@@ -1143,6 +1163,27 @@ impl Outbox {
             })
             .min_by_key(|o| o.arrival_ms)
             .cloned()
+    }
+}
+
+/// A conversation's run in [`Outbox::running`]: removed when the run's
+/// task ends unless the run already removed it itself (then a newer run
+/// may hold the entry).
+struct RunGuard {
+    outbox: Arc<Outbox>,
+    conv: String,
+    armed: bool,
+}
+
+impl Drop for RunGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            let mut running = match self.outbox.running.lock() {
+                Ok(r) => r,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            running.remove(&self.conv);
+        }
     }
 }
 

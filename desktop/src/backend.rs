@@ -9893,6 +9893,33 @@ fn pasted_dir() -> std::path::PathBuf {
         .join("pasted")
 }
 
+/// Set status's last request, for Teams' presence manager's repeat rule.
+pub(crate) struct StatusRequest {
+    pub status: String,
+    /// The duration choice (and a custom end).
+    pub choice: String,
+    pub at: std::time::Instant,
+    /// Still in flight.
+    pub pending: bool,
+}
+
+/// Whether Set status drops this request as a repeat, as Teams' manager
+/// does: identical to one in flight, any request within 10 s of a pending
+/// one, or equal to the current one within 300 s. A request that failed
+/// isn't the current one (the caller forgets it), so choosing the status
+/// again sends it.
+pub(crate) fn status_request_dropped(
+    last: Option<&StatusRequest>,
+    status: &str,
+    choice: &str,
+    now: std::time::Instant,
+) -> bool {
+    let Some(l) = last else { return false };
+    let same = l.status == status && l.choice == choice;
+    let secs = now.saturating_duration_since(l.at).as_secs();
+    (l.pending && (same || secs < 10)) || (same && secs < 300)
+}
+
 /// A short, single-line error for the status bar. Never includes tokens:
 /// engine errors are built from endpoint error codes, not response bodies.
 fn short_error(e: &anyhow::Error) -> String {

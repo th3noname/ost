@@ -1034,6 +1034,24 @@ async fn answers_without_the_browser_sign_in_go_to_teams_calendar_service() {
         assert_eq!(last.json()["responseType"], want);
         assert_eq!(last.json()["attendance"], "None");
     }
+    // An all-day event's start (its floating local midnight) is sent as
+    // that midnight in UTC, not left empty.
+    let all_day = RsvpTarget {
+        start_utc: "2026-12-01T00:00:00".into(),
+        ..ev.clone()
+    };
+    respond(&client, &all_day, "Accept", false, "")
+        .await
+        .unwrap();
+    let sent = server.requests_to(&format!("{MT}/v2.0/me/calendars/events/"));
+    let want = crate::clock::format(
+        crate::api::calendar::event_instant("2026-12-01T00:00:00").unwrap(),
+        "%Y-%m-%dT%H:%M:%S.000Z",
+    );
+    assert_eq!(
+        sent.last().unwrap().query("eventStartDateTime").as_deref(),
+        Some(want.as_str())
+    );
     assert!(respond(&client, &ev, "Maybe", true, "").await.is_err());
     let bad = RsvpTarget {
         ical_uid: String::new(),

@@ -1325,3 +1325,30 @@ fn interpreter_state_for_the_call_window() {
             .all(|l| l["code"].is_string() && l["name"].is_string())
     );
 }
+
+/// Set status drops repeats as Teams does, but a request that failed is
+/// forgotten, so choosing the same status again sends it.
+#[test]
+fn a_failed_status_can_be_set_again() {
+    let at = std::time::Instant::now();
+    let req = |pending: bool| StatusRequest {
+        status: "DoNotDisturb".into(),
+        choice: "Today|".into(),
+        at,
+        pending,
+    };
+    let after = |secs: u64| at + std::time::Duration::from_secs(secs);
+    let dropped = |r: Option<&StatusRequest>, status: &str, secs: u64| {
+        status_request_dropped(r, status, "Today|", after(secs))
+    };
+    // In flight: the same, or anything within 10 s, is dropped.
+    assert!(dropped(Some(&req(true)), "DoNotDisturb", 0));
+    assert!(dropped(Some(&req(true)), "Away", 5));
+    assert!(!dropped(Some(&req(true)), "Away", 11));
+    // Set: the same within 300 s is dropped, another status isn't.
+    assert!(dropped(Some(&req(false)), "DoNotDisturb", 100));
+    assert!(!dropped(Some(&req(false)), "Busy", 1));
+    assert!(!dropped(Some(&req(false)), "DoNotDisturb", 301));
+    // Failed (forgotten): sent again at once.
+    assert!(!dropped(None, "DoNotDisturb", 0));
+}

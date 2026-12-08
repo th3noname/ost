@@ -473,6 +473,92 @@ async fn retry_sends_a_failed_message_again_outside_the_queue() {
     assert_eq!(server.requests_to(&messages_url(conv)).len(), 1);
 }
 
+/// A Retry that fails again (still throttled, still offline) goes back to
+/// Error, where Retry is offered again, not to the queue's Retrying, where
+/// neither the queue (it was taken out of it) nor Retry would pick it up.
+#[tokio::test]
+async fn a_retry_that_fails_again_can_be_retried() {
+    let server = MockServer::start();
+    server.sign_in();
+    let conv = "19:obmanualfail@thread.v2";
+    server.on("POST", &messages_url(conv), |_| {
+        Reply::status(429).header("retry-after", "301")
+    });
+    let ob = Outbox::open(None);
+    let mut o = outgoing(conv, "910");
+    o.state = SendState::Error;
+    o.queued = false;
+    ob.entries.lock().unwrap().push(o);
+    ob.retry("910", None);
+    until(|| ob.for_conversation(conv)[0].state == SendState::Error).await;
+    let e = &ob.for_conversation(conv)[0];
+    assert!(!e.queued);
+    // And Retry takes it again.
+    ob.retry("910", None);
+    until(|| server.requests_to(&messages_url(conv)).len() == 2).await;
+    until(|| ob.for_conversation(conv)[0].state == SendState::Error).await;
+}
+
+/// A send the chat service refuses with 401 is sent once more with a
+/// renewed token, even when the stored one wasn't near its expiry (so
+/// TeamsClient::new alone would have kept it).
+#[tokio::test]
+async fn an_unauthorized_send_goes_again_with_a_renewed_token() {
+    let _one = crate::auth::oauth::net_tests::ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    server.sign_in();
+    crate::auth::oauth::net_tests::token_endpoint(
+        &server,
+        crate::auth::oauth::net_tests::WORK_TOKEN,
+    );
+    crate::auth::oauth::net_tests::authz(&server);
+    let conv = "19:ob401renew@thread.v2";
+    server.sequence(
+        "POST",
+        &messages_url(conv),
+        vec![Reply::status(401), created("1700000000920")],
+    );
+    let r = post(&outgoing(conv, "920")).await;
+    assert!(matches!(r, PostResult::Delivered { .. }), "{r:?}");
+    let sent = server.requests_to(&messages_url(conv));
+    assert_eq!(sent.len(), 2);
+    assert_eq!(
+        sent[0].header("authentication"),
+        Some("skypetoken=test-skype")
+    );
+    assert_eq!(
+        sent[1].header("authentication"),
+        Some("skypetoken=new-skype")
+    );
+}
+
+/// A run's task that ends without reaching the end of its queue (a panic
+/// in a send) still frees the conversation; one that freed it itself
+/// leaves a newer run's entry alone.
+#[test]
+fn a_run_frees_its_conversation_however_it_ends() {
+    let ob = Outbox::open(None);
+    ob.running.lock().unwrap().insert("19:a".into());
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _guard = RunGuard {
+            outbox: Arc::clone(&ob),
+            conv: "19:a".into(),
+            armed: true,
+        };
+        panic!("a send panicked");
+    }));
+    assert!(r.is_err());
+    assert!(!ob.running.lock().unwrap().contains("19:a"));
+    // Freed by the run itself, then taken by a newer run: kept.
+    ob.running.lock().unwrap().insert("19:a".into());
+    drop(RunGuard {
+        outbox: Arc::clone(&ob),
+        conv: "19:a".into(),
+        armed: false,
+    });
+    assert!(ob.running.lock().unwrap().contains("19:a"));
+}
+
 #[test]
 fn delete_takes_only_unsent_messages() {
     let ob = Outbox::open(None);

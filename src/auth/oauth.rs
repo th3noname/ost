@@ -1197,6 +1197,22 @@ async fn store_sign_in(
     Ok(missing)
 }
 
+/// Keep licence details fetched apart from a refresh (an authz exchange of
+/// its own) in the stored sign-in, as a refresh keeps them: under the
+/// refresh lock, read from the config as it is then, and only while the
+/// session is still `started`. So a refresh that rotated the refresh token
+/// meanwhile isn't written back over with the spent one, and a sign-out
+/// isn't undone by tokens read before it. `Ok(false)` when the account
+/// signed out or in again since `started`.
+pub async fn save_license_details(started: u64, details: serde_json::Value) -> Result<bool> {
+    let _one = REFRESHING.lock().await;
+    SESSION.commit(started, || {
+        let mut config = Config::load()?;
+        config.set_license_details(details);
+        config.save()
+    })
+}
+
 /// Whether credentials are stored (they may still need a refresh).
 pub fn has_credentials() -> bool {
     Config::load()
@@ -1778,4 +1794,4 @@ mod login_tests {
 
 #[cfg(test)]
 #[path = "oauth_net_tests.rs"]
-mod net_tests;
+pub(crate) mod net_tests;

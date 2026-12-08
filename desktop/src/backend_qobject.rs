@@ -23816,9 +23816,8 @@ impl qobject::Backend {
         custom: &QString,
     ) {
         use std::sync::Mutex;
-        // (availability, duration) of the last request, when it was sent, and
-        // whether it is still pending.
-        static LAST: Mutex<Option<(String, String, std::time::Instant, bool)>> = Mutex::new(None);
+        // The last request (cleared when it failed).
+        static LAST: Mutex<Option<StatusRequest>> = Mutex::new(None);
         let status = status.to_string();
         let duration = duration.to_string();
         let custom = custom.to_string();
@@ -23826,19 +23825,17 @@ impl qobject::Backend {
         // minutes twice is two different ends).
         let choice = format!("{duration}|{custom}");
         {
-            let last = LAST.lock().unwrap();
-            if let Some((a, d, at, pending)) = last.as_ref() {
-                let same = *a == status && *d == choice;
-                // Identical while in flight, any request within 10 s of a
-                // pending one, or equal to the current one within 300 s.
-                if (*pending && (same || at.elapsed().as_secs() < 10))
-                    || (same && at.elapsed().as_secs() < 300)
-                {
-                    return;
-                }
+            let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+            if status_request_dropped(last.as_ref(), &status, &choice, std::time::Instant::now()) {
+                return;
             }
+            *last = Some(StatusRequest {
+                status: status.clone(),
+                choice,
+                at: std::time::Instant::now(),
+                pending: true,
+            });
         }
-        *LAST.lock().unwrap() = Some((status.clone(), choice, std::time::Instant::now(), true));
         let forced = (status != "Reset").then(|| status.clone());
         if let (Some(f), Some(me)) = (forced.clone(), self.rust().my_mri.clone()) {
             self.as_mut().rust_mut().presence.insert(me, f);
@@ -23863,16 +23860,25 @@ impl qobject::Backend {
             let sent =
                 teams_cli::api::presence::force_availability_until(&http, forced.as_deref(), until)
                     .await;
-            if let Err(e) = &sent {
-                tracing::warn!("set status failed: {}", short_error(e));
+            {
+                let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+                match &sent {
+                    // Not set: choosing it again sends it again.
+                    Err(e) => {
+                        tracing::warn!("set status failed: {}", short_error(e));
+                        *last = None;
+                    }
+                    Ok(_) => {
+                        if let Some(l) = last.as_mut() {
+                            l.pending = false;
+                        }
+                    }
+                }
             }
-            if let Some(l) = LAST.lock().unwrap().as_mut() {
-                l.3 = false;
-            }
-            // Reset: your status is what your activity says again, so
-            // read it back now rather than at the next refresh.
-            if sent.is_ok()
-                && forced.is_none()
+            // Reset: your status is what your activity says again; failed:
+            // it is what it was, not the one shown at once. Either way read
+            // it back now rather than at the next refresh.
+            if (sent.is_err() || forced.is_none())
                 && let Some(me) = me
                 && let Ok(list) =
                     teams_cli::api::presence::get_presences(&http, std::slice::from_ref(&me)).await

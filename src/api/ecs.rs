@@ -241,16 +241,10 @@ async fn license_as_issued(client: &TeamsClient) -> Option<serde_json::Value> {
         // config; none means none yet.)
         return None;
     }
-    let token = crate::auth::oauth::access_token_for("https://api.spaces.skype.com/.default")
-        .await
-        .ok()?;
-    let x = crate::auth::skype::exchange_skype_token(&token, false)
-        .await
-        .ok()?;
-    let l = x.license_details?;
-    if let Ok(mut c) = crate::config::Config::load() {
-        c.set_license_details(l.clone());
-        let _ = c.save();
+    let started = crate::auth::oauth::session();
+    let l = fetch_license().await?;
+    if !keep_license(started, &l).await {
+        return None;
     }
     *FETCHED.lock().ok()? = Some(l.clone());
     Some(l)
@@ -269,18 +263,35 @@ pub async fn refresh_license() -> Option<serde_json::Value> {
         crate::auth::oauth::refresh().await.ok()?;
         return crate::config::Config::load().ok()?.get_license_details();
     }
+    let started = crate::auth::oauth::session();
+    let l = fetch_license().await?;
+    keep_license(started, &l).await.then_some(l)
+}
+
+/// A work account's licence details from a fresh authz exchange.
+async fn fetch_license() -> Option<serde_json::Value> {
     let token = crate::auth::oauth::access_token_for("https://api.spaces.skype.com/.default")
         .await
         .ok()?;
     let x = crate::auth::skype::exchange_skype_token(&token, false)
         .await
         .ok()?;
-    let l = x.license_details?;
-    if let Ok(mut c) = crate::config::Config::load() {
-        c.set_license_details(l.clone());
-        let _ = c.save();
+    x.license_details
+}
+
+/// Keep fetched licence details in the stored sign-in (through the
+/// refresh lock and the sign-in session, as a refresh keeps them). False
+/// when the account signed out or in again since `started`: the details
+/// are another session's and aren't used.
+async fn keep_license(started: u64, details: &serde_json::Value) -> bool {
+    match crate::auth::oauth::save_license_details(started, details.clone()).await {
+        Ok(kept) => kept,
+        Err(e) => {
+            // Still this session's: used, just not kept for the next start.
+            tracing::warn!("Couldn't keep the licence details: {e:#}");
+            true
+        }
     }
-    Some(l)
 }
 
 /// Load the settings: the cached reply at once, then ECS (If-None-Match).

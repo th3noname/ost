@@ -102,6 +102,9 @@ pub struct TrouterSocket {
     ready: Option<Frame>,
     /// Replies are in the sink but its flush hasn't finished.
     unflushed: bool,
+    /// Sending owed replies failed while a frame was ready: the frame went
+    /// out first, the next [`Self::recv`] returns this.
+    failed: Option<anyhow::Error>,
 }
 
 impl TrouterSocket {
@@ -136,6 +139,7 @@ impl TrouterSocket {
             outbox: std::collections::VecDeque::new(),
             ready: None,
             unflushed: false,
+            failed: None,
         })
     }
 
@@ -184,10 +188,23 @@ impl TrouterSocket {
     /// sends what is left and returns the frame).
     pub async fn recv(&mut self) -> Result<Option<Frame>> {
         loop {
+            if let Some(e) = self.failed.take() {
+                return Err(e);
+            }
+            // A reply that can't go out fails the socket, so the caller
+            // reconnects at once: kept reading, it would leave deliveries
+            // unconfirmed (the sender gets 504; a call is dropped with
+            // 430/10065) and events unacked until the idle timeout. A frame
+            // already read still comes out first.
             if let Err(e) = self.send_owed().await {
-                tracing::warn!("Failed to send a Trouter reply: {:#}", e);
-                self.outbox.clear();
-                self.unflushed = false;
+                let e = e.context("Failed to send a Trouter reply");
+                match self.ready.take() {
+                    Some(frame) => {
+                        self.failed = Some(e);
+                        return Ok(Some(frame));
+                    }
+                    None => return Err(e),
+                }
             }
             if let Some(frame) = self.ready.take() {
                 return Ok(Some(frame));
@@ -406,6 +423,28 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(r, "6:3::");
         assert!(sock.outbox.is_empty() && !sock.unflushed);
+    }
+
+    /// A reply that can't be sent fails the socket (the caller
+    /// reconnects) instead of being dropped while reading goes on; a frame
+    /// already read comes out first.
+    #[tokio::test]
+    async fn a_reply_that_cant_be_sent_fails_the_socket() {
+        let url = local_server(|mut ws| async move {
+            let _ = ws.close(None).await;
+            while let Some(Ok(_)) = ws.next().await {}
+        })
+        .await;
+        let mut sock = connect_local(&url).await;
+        assert!(sock.recv().await.unwrap().is_none());
+        // Closed: owed replies can't go out.
+        sock.outbox.push_back(Message::text("6:3::"));
+        assert!(sock.recv().await.is_err());
+        sock.ready = Some(Frame::new("5:4::{}".into()));
+        sock.outbox.push_back(Message::text("6:4::"));
+        let f = sock.recv().await.unwrap().unwrap();
+        assert_eq!(f.text, "5:4::{}");
+        assert!(sock.recv().await.is_err());
     }
 
     /// Pings count as life: a socket the server keeps pinging stays up

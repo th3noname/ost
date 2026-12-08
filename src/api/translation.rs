@@ -59,7 +59,14 @@ pub fn language_code(locale: &str) -> String {
             _ => "zh-chs".into(),
         };
     }
-    let Some(first) = l[1.min(l.len())..].find('-').map(|i| i + 1) else {
+    // The first '-' after the first character (by character: a locale
+    // starting with a non-ASCII letter has no byte boundary at 1).
+    let Some(first) = l
+        .char_indices()
+        .skip(1)
+        .find(|&(_, c)| c == '-')
+        .map(|(i, _)| i)
+    else {
         return l;
     };
     let second = l[first + 1..]
@@ -67,7 +74,11 @@ pub fn language_code(locale: &str) -> String {
         .map(|i| i + first + 1)
         .unwrap_or(l.len());
     // A four-letter script subtag stays.
-    let end = if second - first == 5 { second } else { first };
+    let end = if l[first + 1..second].chars().count() == 4 {
+        second
+    } else {
+        first
+    };
     l[..end].to_string()
 }
 
@@ -238,6 +249,11 @@ mod tests {
         assert_eq!(language_code("zh-TW"), "zh-cht");
         assert_eq!(language_code("zh-CN"), "zh-chs");
         assert_eq!(language_code("pt_BR"), "pt");
+        // A non-ASCII first character doesn't panic.
+        assert_eq!(language_code("é"), "é");
+        assert_eq!(language_code("ébc-FR"), "ébc");
+        assert_eq!(language_code("ü-Latn-x"), "ü-latn");
+        assert_eq!(language_code("-abc"), "-abc");
         assert_eq!(
             default_settings("en-US"),
             Settings {

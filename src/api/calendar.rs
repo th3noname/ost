@@ -2201,7 +2201,8 @@ async fn respond_mt(
         "seriesMaster" => "RecurringMaster",
         _ => "Single",
     };
-    let start = crate::clock::parse_instant(&ev.start_utc)
+    // (An all-day event's start is its floating local midnight.)
+    let start = event_instant(&ev.start_utc)
         .map(|d| crate::clock::format(d, "%Y-%m-%dT%H:%M:%S.000Z"))
         .unwrap_or_default();
     let (base, token) = crate::api::tabs::middle_tier(client).await?;
@@ -3257,7 +3258,8 @@ pub async fn personal_meeting_create(client: &TeamsClient) -> Result<serde_json:
 /// calendar cache for that window), all-day ones first, then by start and
 /// subject; cancelled ones and ones without a Teams link left out.
 pub fn cast_meetings(events: &[CalendarEvent], now: jiff::Timestamp) -> Vec<&CalendarEvent> {
-    let at = |s: &str| crate::clock::parse_instant(s);
+    // All-day events' times are floating local midnights.
+    let at = |s: &str| event_instant(s);
     let (from, to) = (
         now - jiff::SignedDuration::from_mins(60),
         now + jiff::SignedDuration::from_mins(60),
@@ -4520,17 +4522,23 @@ fn team_event_places(ev: &mut serde_json::Value, names: &[String], online: bool)
 /// fraction digits or none), or an all-day event's floating local midnight
 /// (no offset, as `parse_events` keeps it) in your zone.
 fn mt_start(start: &str) -> Result<String> {
-    let t = start
-        .parse::<jiff::Timestamp>()
+    let t = event_instant(start).with_context(|| format!("Not a time: {start}"))?;
+    Ok(crate::clock::iso_ms(t))
+}
+
+/// An event time as `parse_events` and `parse_mt_events` keep it: a UTC
+/// instant, or an all-day event's floating local midnight (no offset) read
+/// in your zone, as Teams draws the day.
+pub fn event_instant(t: &str) -> Option<jiff::Timestamp> {
+    t.parse::<jiff::Timestamp>()
         .ok()
+        .or_else(|| crate::clock::parse_instant(t))
         .or_else(|| {
-            crate::clock::parse_naive(start, "%Y-%m-%dT%H:%M:%S%.f")
-                .or_else(|| crate::clock::parse_naive(start, "%Y-%m-%dT%H:%M:%S"))
+            crate::clock::parse_naive(t, "%Y-%m-%dT%H:%M:%S%.f")
+                .or_else(|| crate::clock::parse_naive(t, "%Y-%m-%dT%H:%M:%S"))
                 .and_then(crate::clock::local_earliest)
                 .map(|z| z.timestamp())
         })
-        .with_context(|| format!("Not a time: {start}"))?;
-    Ok(crate::clock::iso_ms(t))
 }
 
 /// The form with its start moved to `date_of`'s date (an ISO time), at
@@ -5481,6 +5489,41 @@ mod tests {
             .map(|e| e.subject.as_str())
             .collect();
         assert_eq!(got, vec!["All day", "A earlier", "B later"]);
+    }
+
+    /// An all-day event as `parse_events` keeps it (floating local
+    /// midnights, no offset) is listed on its day, and its RSVP start is
+    /// that local midnight, not empty.
+    #[test]
+    fn all_day_events_read_as_local_days() {
+        let day = |d: &str| {
+            crate::clock::local_earliest(crate::clock::parse_naive(d, "%Y-%m-%dT%H:%M:%S").unwrap())
+                .unwrap()
+                .timestamp()
+        };
+        let e = super::CalendarEvent {
+            subject: "Offsite".into(),
+            start_utc: "2026-11-20T00:00:00".into(),
+            end_utc: "2026-11-21T00:00:00".into(),
+            is_all_day: true,
+            join_url: Some("https://teams.microsoft.com/l/meetup-join/x".into()),
+            ..Default::default()
+        };
+        let list = [e];
+        assert_eq!(
+            super::cast_meetings(&list, day("2026-11-20T12:00:00")).len(),
+            1
+        );
+        assert!(super::cast_meetings(&list, day("2026-11-21T12:00:00")).is_empty());
+        assert_eq!(
+            super::event_instant("2026-11-20T00:00:00"),
+            Some(day("2026-11-20T00:00:00"))
+        );
+        assert_eq!(
+            super::event_instant("2026-11-20T18:00:00Z"),
+            crate::clock::parse_instant("2026-11-20T18:00:00Z")
+        );
+        assert_eq!(super::event_instant(""), None);
     }
 
     #[test]
