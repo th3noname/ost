@@ -727,6 +727,14 @@ impl qobject::Backend {
         crate::mem_trim::trim(&why.to_string());
     }
 
+    pub fn trim_working_set(&self, why: &QString) {
+        crate::mem_trim::trim_working_set(&why.to_string());
+    }
+
+    pub fn ms_since_input(&self) -> f64 {
+        crate::mem_trim::ms_since_input() as f64
+    }
+
     pub fn heap_in_use_mb(&self) -> f64 {
         if !cfg!(feature = "test-harness") {
             return -1.0;

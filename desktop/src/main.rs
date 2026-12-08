@@ -76,6 +76,9 @@ unsafe extern "C" {
     fn ost_install_crash_trace(engine: *mut core::ffi::c_void);
     /// FluentIcon's pictures, "image://fluent/…" (src/native.cpp).
     fn ost_add_icon_provider(engine: *mut core::ffi::c_void);
+    /// Note the time of each user input, for mem_trim's working-set trim
+    /// (src/native.cpp).
+    fn ost_install_input_watch();
     /// The QML engine's network allowlist and rich text's file guard,
     /// with OST's own folders (newline-separated; src/netguard.cpp).
     fn ost_install_net_guard(engine: *mut core::ffi::c_void, roots: *const core::ffi::c_char);
@@ -796,6 +799,9 @@ fn main() {
                 roots.as_ptr(),
             )
         };
+        // SAFETY: no arguments; on the GUI thread with the application
+        // made, as native.cpp requires; it installs a static event filter.
+        unsafe { ost_install_input_watch() };
         // SAFETY: the engine as above; it takes ownership of the provider
         // native.cpp makes, and keeps no other pointer.
         unsafe {

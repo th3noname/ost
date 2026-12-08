@@ -812,3 +812,61 @@ extern "C" void ost_install_qt_message_handler() noexcept
 {
     qInstallMessageHandler(ostQtMessageHandler);
 }
+
+#include <QtCore/QElapsedTimer>
+#include <atomic>
+#include <cstdint>
+
+// When the user last used OST: a key, a click, a turn of the wheel, a
+// touch, the pointer moving over one of its windows. The working set goes
+// back to the system once nobody has for a while (mem_trim.rs, TASK-0492).
+namespace {
+QElapsedTimer &inputClock()
+{
+    static QElapsedTimer clock;
+    return clock;
+}
+std::atomic<qint64> lastInputMs{0};
+
+class InputWatch : public QObject
+{
+public:
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        switch (event->type()) {
+        case QEvent::KeyPress:
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseMove:
+        case QEvent::Wheel:
+        case QEvent::TouchBegin:
+        case QEvent::TabletPress:
+            lastInputMs.store(inputClock().elapsed(), std::memory_order_relaxed);
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+};
+} // namespace
+
+// Start watching (once, on the GUI thread, with the application made).
+extern "C" void ost_install_input_watch() noexcept
+{
+    QCoreApplication *app = QCoreApplication::instance();
+    if (!app || !onGuiThread() || inputClock().isValid())
+        return;
+    inputClock().start();
+    static InputWatch watch;
+    app->installEventFilter(&watch);
+}
+
+// Milliseconds since the last input (since the watch started when there
+// was none yet), or -1 before it started. Any thread.
+extern "C" std::int64_t ost_ms_since_input() noexcept
+{
+    // (isValid() is set once, on the GUI thread, before any trim asks.)
+    if (!inputClock().isValid())
+        return -1;
+    return inputClock().elapsed() - lastInputMs.load(std::memory_order_relaxed);
+}

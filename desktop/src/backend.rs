@@ -937,6 +937,15 @@ pub mod qobject {
         /// the background (the app is idle or its window hidden; TASK-0492).
         #[qinvokable]
         fn trim_memory(self: &Backend, why: &QString);
+        /// The working set back to the system, in the background: the
+        /// allocator's free pages and the pages of the program's code and
+        /// constants (nobody is using the app; TASK-0492).
+        #[qinvokable]
+        fn trim_working_set(self: &Backend, why: &QString);
+        /// Milliseconds since the user last used the app (a key, a click,
+        /// the pointer moving over a window), or -1 when not known.
+        #[qinvokable]
+        fn ms_since_input(self: &Backend) -> f64;
         /// Test-harness builds: the allocator's memory in use, MB (arenas
         /// plus blocks mapped on their own), for the GIF memory check
         /// (TASK-0575); -1 otherwise.

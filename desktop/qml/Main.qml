@@ -678,7 +678,27 @@ Window {
         if (v !== Window.Hidden && v !== Window.Minimized) return
         window.releaseResources()
         gc()
-        backend.trimMemory("hidden")
+        backend.trimWorkingSet("hidden")
+    }
+    // The working set back to the system once nobody has used OST for 5
+    // minutes (no key, click or pointer movement in any of its windows)
+    // and no call is on: the allocator's free pages and the pages of the
+    // program's code and constants, which come back from the page cache
+    // as they are used again (mem_trim.rs). Once per idle stretch
+    // (TASK-0492).
+    Timer {
+        id: awayTrim
+        interval: 60000; repeat: true
+        running: backend.signedIn
+        property bool done: false
+        onTriggered: {
+            const since = backend.msSinceInput()
+            if (since >= 0 && since < 300000) { done = false; return }
+            if (done || since < 0 || backend.callState) return
+            done = true
+            gc()
+            backend.trimWorkingSet("away")
+        }
     }
     Timer {
         interval: 60000; repeat: true; triggeredOnStart: true
