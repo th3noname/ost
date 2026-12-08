@@ -7,6 +7,9 @@
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 
+mod live;
+mod map;
+
 use crate::model::*;
 
 /// Requests from the UI.
@@ -91,16 +94,3 @@ pub fn start_live() -> Channels {
     Channels { cmd: cmd_tx, events: ev_rx }
 }
 
-mod live {
-    use super::*;
-    use futures::StreamExt;
-
-    /// TODO(engine agent): the real mapping onto `teams_cli`.
-    pub async fn run(mut cmds: UnboundedReceiver<Cmd>, ev: UnboundedSender<Event>) {
-        let signed_in = teams_cli::auth::has_credentials();
-        let _ = ev.unbounded_send(Event::Session(if signed_in { Session::SignedIn } else { Session::SignedOut }));
-        while let Some(cmd) = cmds.next().await {
-            tracing::debug!("live backend: unhandled {cmd:?}");
-        }
-    }
-}
