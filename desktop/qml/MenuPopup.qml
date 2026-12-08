@@ -152,10 +152,12 @@ Popup {
     // app has ~1,400 menus and making all their rows, icons and tooltips
     // took most of start-up. Until then the menu's height comes from its
     // items (as the rows would be), so a host can place it before it
-    // opens. Rows whose height depends on their text (wrapped labels)
-    // and menus with a header are made at once.
+    // opens. Menus with a header are made at once. Rows whose height
+    // depends on their text (wrapped labels) are made as the menu is
+    // about to show too, and it takes their height then (TASK-0492: the
+    // chat list's New items menu held 840 objects at idle).
     property bool built: false
-    readonly property bool rowsMade: built || wrapLabels || !!header
+    readonly property bool rowsMade: built || !!header
     function rowHeightOf(m, labelHeight) {
         return m.separator ? separatorHeight : m.zoom ? 27.33 : m.outlined ? 33.33 : rowHeight > 0 && !m.heading ? rowHeight : m.toggle || fabric ? 36
             : wrapLabels && labelHeight !== undefined ? Math.max(32, labelHeight + 12) : 32

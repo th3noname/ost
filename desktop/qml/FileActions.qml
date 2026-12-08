@@ -107,7 +107,7 @@ Item {
         if (canWrite && sp) L.push({ label: qsTr("Move to"), icon: "folder-arrow-right-16" })
         if (sp) L.push({ label: qsTr("Copy to"), icon: "copy-16" })
         if (canWrite && sp) L.push({ label: qsTr("Duplicate"), icon: "add-square-16" })
-        // A video: Add to playlist (Stream playlists), after Duplicate.
+        // A video: Add to playlist (Stream root.playlists), after Duplicate.
         if (!it.is_folder && sp && videoKinds.indexOf(String(it.kind || "").toLowerCase()) >= 0) L.push({ label: qsTr("Add to playlist"), icon: "video-clip-multiple-16" })
         if (canWrite && sp && it.is_folder) L.push({ label: qsTr("Folder color"), icon: "paint-bucket-16", flyout: true, dot: colorFor(it.folder_color).hex })
         if (!it.is_folder && sp) { L.push({ separator: true }); L.push({ label: qsTr("Version history"), icon: "history-16" }) }
@@ -147,8 +147,8 @@ Item {
         if (label === "Delete") deleteDialog.openForMany(list)
         else if (label === "Add to favorites") list.filter(i => canFavorite(i) && !isFavorite(i)).forEach(i => favoriteItem(i, true))
         else if (label === "Download") zip(list)
-        else if (label === "Move to") { picker.shortcut = false; picker.openFor(item, true) }
-        else if (label === "Copy to") { picker.shortcut = false; picker.openFor(item, false) }
+        else if (label === "Move to") { root.needPicker().shortcut = false; root.picker.openFor(item, true) }
+        else if (label === "Copy to") { root.needPicker().shortcut = false; root.picker.openFor(item, false) }
         else if (label === "Duplicate") {
             jobCount = list.length
             notice("progress", count(jobCount, qsTr("Copying %1 item"), qsTr("Copying %1 items")))
@@ -229,16 +229,16 @@ Item {
         else if (label === "Remove from favorites") favoriteItem(it, false)
         else if (label === "Download") it.is_folder ? zip([it]) : downloadItem(it)
         else if (label === "Rename") renameDialog.openFor(it)
-        else if (label === "Move to") { picker.shortcut = false; picker.openFor(it, true) }
-        else if (label === "Copy to") { picker.shortcut = false; picker.openFor(it, false) }
+        else if (label === "Move to") { root.needPicker().shortcut = false; root.picker.openFor(it, true) }
+        else if (label === "Copy to") { root.needPicker().shortcut = false; root.picker.openFor(it, false) }
         else if (label === "Version history") versions.openFor(it)
         else if (label === "Request files") fileRequest.openFor(it)
         else if (label === "Shortcuts") addShortcut(it, "shortcuts", qsTr("Shortcuts"), {})
         else if (label === "My files") addShortcut(it, "myfiles", qsTr("My files"), {})
-        else if (label === "Other locations") { picker.shortcut = true; picker.openFor(it, false) }
+        else if (label === "Other locations") { root.needPicker().shortcut = true; root.picker.openFor(it, false) }
         else if (label === "Details") detailsItem(it)
         else if (label === "Preview") previewItem(it)
-        else if (label === "Add to playlist") playlists.openFor(it)
+        else if (label === "Add to playlist") root.needPlaylists().openFor(it)
         else if (label === "Duplicate") { jobCount = 1; notice("progress", qsTr("Copying %1 item").arg(1)); backend.driveAction(tag + "duplicate", JSON.stringify(it), "{}") }
     }
 
@@ -271,16 +271,16 @@ Item {
             if (!op.startsWith(root.tag)) return
             const kind = op.slice(root.tag.length)
             const v = result ? JSON.parse(result) : null
-            // The picker numbers its requests ("<n>:<op>"): an answer to an
+            // The root.picker numbers its requests ("<n>:<op>"): an answer to an
             // older one is dropped.
             const m = /^(\d+):(.*)$/.exec(kind)
-            if (m) { if (Number(m[1]) === picker.seq) picker.reply(m[2], v, error); return }
-            if (kind === "playlists" || kind === "playlist_create" || kind === "playlist_add") { playlists.reply(kind, v, error); return }
-            if (kind === "pic:location_picture") { if (v && v.web) { const m = Object.assign({}, picker.locationPics); m[v.web] = v; picker.locationPics = m } return }
-            if (kind === "people:picker_people") { if (v && v.query === picker.peopleQuery) { picker.peopleFound = v.people || []; picker.peopleLoading = false } else if (error) picker.peopleLoading = false; return }
+            if (m) { if (root.picker && Number(m[1]) === root.picker.seq) root.picker.reply(m[2], v, error); return }
+            if (kind === "playlists" || kind === "playlist_create" || kind === "playlist_add") { if (root.playlists) root.playlists.reply(kind, v, error); return }
+            if (kind === "pic:location_picture") { if (root.picker && v && v.web) { const m = Object.assign({}, root.picker.locationPics); m[v.web] = v; root.picker.locationPics = m } return }
+            if (kind === "people:picker_people") { if (!root.picker) return; if (v && v.query === root.picker.peopleQuery) { root.picker.peopleFound = v.people || []; root.picker.peopleLoading = false } else if (error) root.picker.peopleLoading = false; return }
             const rs = /^r(\d+):(.*)$/.exec(kind)
             if (rs) { renameDialog.suggReply(Number(rs[1]), rs[2], v, error); return }
-            if (kind === "libraries") { picker.reply(kind, v, error); return }
+            if (kind === "libraries") { if (root.picker) root.picker.reply(kind, v, error); return }
             if (kind === "quick_access") { if (!error) root.quickAccess = v || []; return }
             if (kind === "quick_pin") {
                 const p = root.pendingPin || { title: "", pin: true }
@@ -1250,8 +1250,15 @@ Item {
         }
     }
 
-    MovePicker { id: picker }
-    PlaylistPicker { id: playlists; actions: root }
+    // Move to / Copy to and Add to playlist, made the first time they
+    // open (TASK-0492): each FileActions (the conversation's, OneDrive's,
+    // search's) held ~700 objects for them at idle.
+    Component { id: pickerComponent; MovePicker {} }
+    Component { id: playlistsComponent; PlaylistPicker {} }
+    property var picker: null
+    property var playlists: null
+    function needPicker() { if (!picker) picker = pickerComponent.createObject(root); return picker }
+    function needPlaylists() { if (!playlists) playlists = playlistsComponent.createObject(root, { actions: root }); return playlists }
 
     // Move to / Copy to: OneDrive's picker over the window (1140 x 720 at
     // most, #F5F5F5): the places on the left (My files, then your teams'
@@ -2301,26 +2308,26 @@ Item {
     function menuForTest(it) { return itemsFor(it).map(i => i.separator ? "--" : i.label + (i.submenu ? " >" : "")) }
     function popupForTest(it) { popup(it, root, root.width / 2 - 108, 60) }
     function actForTest(it, label) { item = it; act(label) }
-    function stateForTest() { return { menu: menu.opened, rename: renameDialog.opened, del: deleteDialog.opened, link: copyLink.opened, url: copyLink.url, picker: picker.opened, shown: picker.shown ? (picker.shown.items || []).length : -1, toast: toast.visible ? toast.title + (toast.detail ? ": " + toast.detail : "") : "" } }
-    function pickerPlaceForTest(key) { if (key === "more" || ["shared", "favorites", "people", "meetings", "mine"].indexOf(key) >= 0) picker.openPlace(key, null) }
+    function stateForTest() { return { menu: menu.opened, rename: renameDialog.opened, del: deleteDialog.opened, link: copyLink.opened, url: copyLink.url, picker: !!picker && picker.opened, shown: picker && picker.shown ? (picker.shown.items || []).length : -1, toast: toast.visible ? toast.title + (toast.detail ? ": " + toast.detail : "") : "" } }
+    function pickerPlaceForTest(key) { if (key === "more" || ["shared", "favorites", "people", "meetings", "mine"].indexOf(key) >= 0) needPicker().openPlace(key, null) }
     function pickerStateForTest() {
-        const sh = picker.shown || {}
+        const sh = needPicker().shown || {}
         return { place: picker.place, trail: picker.trail.map(t => t.name), loading: picker.loading, searching: picker.searching, all: picker.searchAll,
                  items: (sh.items || []).map(i => i.name + (i.is_folder ? "/" : "") + (i.location ? " @" + i.location.join("›") : i.parent_name ? " @" + i.parent_name : "")),
                  dates: picker.dates, created: (sh.items || []).filter(i => i.created_by).length,
                  people: sh.people ? sh.people.map(p => p.name + ":" + p.items.length) : null, libraries: picker.libraries.length, error: sh.error || "" }
     }
-    function pickerSearchForTest(q, all) { picker.search(q, all) }
-    function pickerDatesForTest(key) { picker.dates = key; picker.search(picker.query, picker.searchAll) }
-    function pickerDatesMenuForTest(open) { picker.datesMenuForTest(open) }
-    function pickerLocationForTest(name) { const f = (picker.shown && picker.shown.items || []).find(i => i.name === name); if (f) picker.openLocation(f); return !!f }
-    function pickerViewForTest(v) { picker.view = v }
-    function pickerNavForTest(folded, browseOpen) { picker.navCollapsed = folded; picker.browseOpen = browseOpen }
-    function pickerNewFolderForTest(name) { picker.createFolder(name) }
-    function pickerIntoForTest(name) { const f = (picker.shown && picker.shown.items || []).find(i => i.name === name); if (f) picker.into(f); return !!f }
-    function pickerDoneForTest() { picker.done() }
+    function pickerSearchForTest(q, all) { needPicker(); picker.search(q, all) }
+    function pickerDatesForTest(key) { needPicker(); picker.dates = key; picker.search(picker.query, picker.searchAll) }
+    function pickerDatesMenuForTest(open) { needPicker(); picker.datesMenuForTest(open) }
+    function pickerLocationForTest(name) { needPicker(); const f = (picker.shown && picker.shown.items || []).find(i => i.name === name); if (f) picker.openLocation(f); return !!f }
+    function pickerViewForTest(v) { needPicker(); picker.view = v }
+    function pickerNavForTest(folded, browseOpen) { needPicker(); picker.navCollapsed = folded; picker.browseOpen = browseOpen }
+    function pickerNewFolderForTest(name) { needPicker(); picker.createFolder(name) }
+    function pickerIntoForTest(name) { needPicker(); const f = (picker.shown && picker.shown.items || []).find(i => i.name === name); if (f) picker.into(f); return !!f }
+    function pickerDoneForTest() { needPicker(); picker.done() }
     function renameForTest(name) { nameInput.text = name; renameDialog.accepted() }
-    function playlistsForTest() { return playlists }
+    function playlistsForTest() { return needPlaylists() }
     function pickerHookForTest() { return picker }
     function renameOpenForTest(it) { item = it; renameDialog.openFor(it) }
     function renameSuggestionsForTest() { return { offered: renameDialog.suggOffered, open: renameDialog.suggOpen, loading: renameDialog.suggLoading, confidential: renameDialog.suggConfidential, names: renameDialog.suggNames, error: renameDialog.suggError, height: renameDialog.height, name: nameInput.text } }
@@ -2332,7 +2339,7 @@ Item {
     function fileRequestStateForTest() { return { open: fileRequest.opened, step: fileRequest.step, url: fileRequest.url ? "(link)" : "", share_id: fileRequest.shareId } }
     function shortcutForTest(it, place) { addShortcut(it, place, place === "shortcuts" ? "Shortcuts" : "My files", {}) }
     function colorForTest(it, code) { item = it; backend.driveAction(tag + "folder_color", JSON.stringify(it), JSON.stringify({ code: code })) }
-    function closeAllForTest() { menu.close(); fileRequest.close(); colorPicker.close(); renameDialog.close(); deleteDialog.close(); copyLink.close(); picker.close(); versions.close(); share.close(); playlists.close() }
+    function closeAllForTest() { menu.close(); fileRequest.close(); colorPicker.close(); renameDialog.close(); deleteDialog.close(); copyLink.close(); if (picker) picker.close(); versions.close(); share.close(); if (playlists) playlists.close() }
     function shareOpenForTest() { return share.opened }
     function quickForTest() { return root.quickAccess.map(q => q.label + (q.pinned ? " (pinned)" : "") + (q.drive_id ? "" : " (no drive)")) }
     function pinForTest(label, pin) { const q = root.quickAccess.find(x => x.label === label); if (q) root.pinLibrary(q, pin); return !!q }

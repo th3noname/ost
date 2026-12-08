@@ -232,7 +232,9 @@ Rectangle {
         width: parent.width - 1; height: parent.height - y
         clip: true
         spacing: 0
-        model: root.shown
+        // (No rows while the view is hidden: they are made when it shows,
+        // TASK-0492.)
+        model: root.visible ? root.shown : []
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         delegate: Item {

@@ -37,7 +37,11 @@ Rectangle {
         width: dd.width + 1.33
         height: Math.min(300, col.implicitHeight + 8)
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        // The rows are made the first time the list opens (TASK-0492):
+        // closed lists in hidden dialogs held thousands of objects at idle.
+        property bool built: false
         onAboutToShow: {
+            built = true
             const p = dd.mapToItem(Overlay.overlay, 0, 0)
             x = p.x - 0.67
             const below = p.y + dd.height + 2.67
@@ -53,7 +57,7 @@ Rectangle {
                 id: col
                 width: parent.width
                 Repeater {
-                    model: dd.options
+                    model: list.built ? dd.options : []
                     Rectangle {
                         id: opt
                         required property var modelData

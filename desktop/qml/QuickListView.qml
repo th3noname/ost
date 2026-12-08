@@ -207,7 +207,9 @@ Rectangle {
             y: 101 + 2
             width: parent.width - 1; height: parent.height - y
             clip: true
-            model: root.shown
+            // (No rows while the list is hidden: its delegates held ~1,600
+            // objects at idle, TASK-0492.)
+            model: root.visible ? root.shown : []
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             delegate: Item {

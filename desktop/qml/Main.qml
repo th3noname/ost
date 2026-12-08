@@ -591,7 +591,7 @@ Window {
     readonly property var kCallWindow: callWindowHolder.item
     property alias kTitleBar: titleBar
     readonly property var kCalendar: calendarHolder.item
-    property alias kOneDrive: oneDrive
+    readonly property var kOneDrive: oneDriveHolder.item
     readonly property var kPreJoin: preJoinHolder.item
     Loader {
         active: Qt.application.arguments.indexOf("--flyouts-test") >= 0
@@ -987,8 +987,8 @@ Window {
             else if (step === 5) activityView.filterFieldForTest().text = arg("filter") || "test 3"
             else if (step === 6) { shot("act-filter"); console.warn("T367 filter", activityView.nameFilter, "shown", activityView.shown.length, "of", items.length) }
             else if (step === 7) { activityView.toggleFilter(); if (missed) activityView.openItem(missed); console.warn("T367 missed", !!missed, missed ? missed.title : "") }
-            else if (step === 8) { console.warn("T367 calls", window.activityCalls, callsView.visible, callsView.filter, callsView.inActivity, "conversation", conversation.visible); shot("act-missed") }
-            else if (step === 9) { if (callsView.calls.length === 0 && waited++ < 12) return; console.warn("T367 calls rows", callsView.calls.length, callsView.shown.length); shot("act-missed-later") }
+            else if (step === 8) { console.warn("T367 calls", window.activityCalls, needCalls().visible, needCalls().filter, needCalls().inActivity, "conversation", conversation.visible); shot("act-missed") }
+            else if (step === 9) { if (needCalls().calls.length === 0 && waited++ < 12) return; console.warn("T367 calls rows", needCalls().calls.length, needCalls().shown.length); shot("act-missed-later") }
             else if (step === 10) { rail.current = "calendar" }
             else if (step === 11) { console.warn("T367 scroll", JSON.stringify(needCalendar().gridScrollForTest()), new Date().toTimeString()); shot("cal-open") }
             else if (step === 12) needCalendar().monthOpen = false
@@ -2779,7 +2779,7 @@ Window {
     Loader {
         active: backend.testHarness() && Qt.application.arguments.indexOf("--drive-perf-test") >= 0
         source: "DrivePerfTest.qml"
-        onLoaded: { item.oneDrive = oneDrive; item.rail = rail; item.conversation = conversation; item.win = window }
+        onLoaded: { item.oneDrive = window.needOneDrive(); item.rail = rail; item.conversation = conversation; item.win = window }
     }
 
     // --hold-test: in a call, hold and resume, send dial-pad tones, and
@@ -3548,7 +3548,7 @@ Window {
             backend.selectChat(thread, c ? c.name : "")
             if (messageId) conversation.showFound(messageId, terms, channel && parentId && parentId !== messageId ? parentId : "")
         }
-        onSearchPerson: p => { rail.current = "search"; searchView.searchPerson(p) }
+        onSearchPerson: p => { rail.current = "search"; needSearch().searchPerson(p) }
         onSearchFeedback: (kind, q) => backend.requestFeedback(kind, "Search", "Search suggestions: “" + q + "”")
         onSearchSubmitted: (text, filters) => window.openSearch(text, filters)
         teams: { try { return JSON.parse(backend.teamsJson || "[]") } catch (e) { return [] } }
@@ -3569,7 +3569,7 @@ Window {
         }
         onOpenMeetingRecap: (thread, subject, uid, start, end) => conversation.openRecapRef({ thread_id: thread, subject: subject, ical_uid: uid, start_ms: new Date(start).getTime() || 0, end_ms: new Date(end).getTime() || 0 }, "")
         copilotSearch: !!window.copilotState.search
-        onAskCopilot: text => { window.openSearch(text); searchView.askCopilot(text) }
+        onAskCopilot: text => { window.openSearch(text); needSearch().askCopilot(text) }
         canGoBack: window.navIndex > 0 || !!conversation.channelAttendance
         canGoForward: window.navIndex < window.navStack.length - 1
         onGoBack: window.goBack()
@@ -4201,8 +4201,8 @@ Window {
     // the switch itself put it in the app (a meeting form's field, a
     // chat's message box) it stays.
     function appView(key) {
-        const views = { chat: chatList, calendar: calendarHolder, calls: callsView, meet: meetView, activity: activityView,
-                        settings: settingsHolder, search: searchView, add: storeHolder, onedrive: oneDrive, office: officeView,
+        const views = { chat: chatList, calendar: calendarHolder, calls: callsHolder, meet: meetHolder, activity: activityView,
+                        settings: settingsHolder, search: searchHolder, add: storeHolder, onedrive: oneDriveHolder, office: officeView,
                         help: helpApp, events: eventsView, recaps: recapsView, "tfl-copilot": tflCopilot, "tfl-communities": tflCommunities,
                         people: backend.personalAccount ? personalPeople : peopleApp }
         let v = views[key] || null
@@ -4454,57 +4454,67 @@ Window {
     /// Activity's open item is a missed call or voicemail: Calls beside it.
     readonly property bool activityCalls: rail.current === "activity" && activityView.selectedId.length > 0
         && (activityView.selectedKind === "missedCall" || activityView.selectedKind === "voicemail")
-    CallsView {
-        id: callsView
-        visible: rail.current === "calls" || window.activityCalls
-        inActivity: window.activityCalls
+    // The Calls app, made when first opened (TASK-0492).
+    LazyView {
+        id: callsHolder
+        shown: rail.current === "calls" || window.activityCalls
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && (rail.current === "calls" || window.activityCalls)
         anchors { top: appBanner.bottom; bottom: parent.bottom; left: window.activityCalls ? activityView.right : rail.right; right: parent.right }
-        calls: backend.callsJson ? JSON.parse(backend.callsJson) : []
-        people: backend.peopleJson ? JSON.parse(backend.peopleJson) : []
-        myMri: backend.userMri
-        presenceFor: mri => { const c = chatList.chats.find(c => c.peerMri === mri); return c ? (c.presence || "") : "" }
-        isContact: mri => (peopleApp.all || []).some(c => (c.mri || "").toLowerCase() === String(mri).toLowerCase())
-        onSearchPeople: q => backend.searchPeople(q)
-        onToast: text => window.showToast({ text: text, intent: "success" })
-        onToastError: text => window.showToast({ text: text, intent: "error" })
-        onShowOrg: mri => { profileCard.show(mri); profileCard.tab = "organization" }
-        onAddContact: p => peopleApp.addContactFor(p)
-        // A group call's chat by its thread; a person's 1:1 chat.
-        onOpenChat: (mri, name, thread, people) => {
-            if (thread) { rail.current = "chat"; window.composing = false; backend.selectChat(thread, name) }
-            else if (mri) callsView.openChatWith(mri, name)
-            else if (people && people.length) {
-                // A group call outside a chat: a new chat with its people.
-                rail.current = "chat"; window.composing = true
-                const picked = people.map(p => ({ id: p.mri.replace(/^8:orgid:/, ""), name: p.name }))
-                Qt.callLater(() => { needNewChat().picked = picked })
+        sourceComponent: Component {
+            CallsView {
+                id: callsViewSelf
+                inActivity: window.activityCalls
+                calls: backend.callsJson ? JSON.parse(backend.callsJson) : []
+                people: backend.peopleJson ? JSON.parse(backend.peopleJson) : []
+                myMri: backend.userMri
+                presenceFor: mri => { const c = chatList.chats.find(c => c.peerMri === mri); return c ? (c.presence || "") : "" }
+                isContact: mri => (peopleApp.all || []).some(c => (c.mri || "").toLowerCase() === String(mri).toLowerCase())
+                onSearchPeople: q => backend.searchPeople(q)
+                onToast: text => window.showToast({ text: text, intent: "success" })
+                onToastError: text => window.showToast({ text: text, intent: "error" })
+                onShowOrg: mri => { profileCard.show(mri); profileCard.tab = "organization" }
+                onAddContact: p => peopleApp.addContactFor(p)
+                // A group call's chat by its thread; a person's 1:1 chat.
+                onOpenChat: (mri, name, thread, people) => {
+                    if (thread) { rail.current = "chat"; window.composing = false; backend.selectChat(thread, name) }
+                    else if (mri) callsView.openChatWith(mri, name)
+                    else if (people && people.length) {
+                        // A group call outside a chat: a new chat with its people.
+                        rail.current = "chat"; window.composing = true
+                        const picked = people.map(p => ({ id: p.mri.replace(/^8:orgid:/, ""), name: p.name }))
+                        Qt.callLater(() => { needNewChat().picked = picked })
+                    }
+                }
+                onStartCall: (mri, name, thread, video) => {
+                    if (!thread) { profileCard.startCall(mri, name, video); return }
+                    rail.current = "chat"; window.composing = false
+                    if (backend.currentChatId === thread) { if (video) backend.startVideoCall(); else backend.startCall(); return }
+                    window.pendingCall = video ? "video" : "audio"
+                    backend.selectChat(thread, name)
+                }
+                // Teams sends it from Details and stays in Calls; the chat's compose
+                // box and draft are left alone.
+                onQuickMessage: (mri, name, thread, text) => backend.sendQuickMessage(thread || mri, text)
+                onOpenSettings: id => window.launchSettings(id)
+                onOpenChatWith: (mri, name) => {
+                    const c = chatList.chats.find(c => c.peerMri === mri)
+                    rail.current = "chat"
+                    if (c) backend.selectChat(c.id, c.name)
+                    else if ((mri || "").startsWith("8:orgid:")) backend.openChatWith(mri.slice(8), name)
+                }
+                // Call someone: open your 1:1 chat with them and place the call.
+                onCallPerson: (oid, name) => {
+                    if (!oid) return
+                    rail.current = "chat"
+                    window.callAfterOpen = true
+                    backend.openChatWith(oid, name)
+                }
             }
         }
-        onStartCall: (mri, name, thread, video) => {
-            if (!thread) { profileCard.startCall(mri, name, video); return }
-            rail.current = "chat"; window.composing = false
-            if (backend.currentChatId === thread) { if (video) backend.startVideoCall(); else backend.startCall(); return }
-            window.pendingCall = video ? "video" : "audio"
-            backend.selectChat(thread, name)
-        }
-        // Teams sends it from Details and stays in Calls; the chat's compose
-        // box and draft are left alone.
-        onQuickMessage: (mri, name, thread, text) => backend.sendQuickMessage(thread || mri, text)
-        onOpenSettings: id => window.launchSettings(id)
-        onOpenChatWith: (mri, name) => {
-            const c = chatList.chats.find(c => c.peerMri === mri)
-            rail.current = "chat"
-            if (c) backend.selectChat(c.id, c.name)
-            else if ((mri || "").startsWith("8:orgid:")) backend.openChatWith(mri.slice(8), name)
-        }
-        // Call someone: open your 1:1 chat with them and place the call.
-        onCallPerson: (oid, name) => {
-            if (!oid) return
-            rail.current = "chat"
-            window.callAfterOpen = true
-            backend.openChatWith(oid, name)
-        }
     }
+    readonly property var callsView: callsHolder.item
+    function needCalls() { return callsHolder.get() }
 
     Connections {
         target: backend
@@ -4523,7 +4533,7 @@ Window {
                 }
                 return
             }
-            if (op === "meetingLinks" || op === "meetLink") { meetView.actionDone(op, result, error); return }
+            if (op === "meetingLinks" || op === "meetLink") { if (meetView) meetView.actionDone(op, result, error); return }
             // The Calendar window's own actions are answered there (one from
             // a window closed since, nowhere); any other answer is the main
             // window's calendar's (calendar_place.mjs, TASK-0414).
@@ -4594,46 +4604,56 @@ Window {
         }
     }
     // Teams for personal use's Meet app (TASK-0298).
-    MeetView {
-        id: meetView
-        visible: rail.current === "meet"
+    // Teams free's Meet app, made when first opened (TASK-0492).
+    LazyView {
+        id: meetHolder
+        shown: rail.current === "meet"
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && (rail.current === "meet")
         anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
-        myName: backend.userName
-        meetingChats: chatList.chats.filter(c => c.meeting && c.isCreator).map(c => c.id)
-        onCalendarAction: (op, args) => backend.calendarAction(op, args)
-        onJoinLink: (url, title) => {
-            const m = /\/meet\/(\d+)(?:\?(?:.*&)?p=([^&#]*))?/.exec(url)
-            if (m) { window.linkJoinById = true; needCalendar().joinWithId(m[1], m[2] ? decodeURIComponent(m[2]) : "") }
-            else needCalendar().joinMeeting(url, title)
+        sourceComponent: Component {
+            MeetView {
+                id: meetViewSelf
+                myName: backend.userName
+                meetingChats: chatList.chats.filter(c => c.meeting && c.isCreator).map(c => c.id)
+                onCalendarAction: (op, args) => backend.calendarAction(op, args)
+                onJoinLink: (url, title) => {
+                    const m = /\/meet\/(\d+)(?:\?(?:.*&)?p=([^&#]*))?/.exec(url)
+                    if (m) { window.linkJoinById = true; needCalendar().joinWithId(m[1], m[2] ? decodeURIComponent(m[2]) : "") }
+                    else needCalendar().joinMeeting(url, title)
+                }
+                // (its failure is told, as a link's Join with an ID's is)
+                onJoinWithId: (id, pass) => { window.linkJoinById = true; needCalendar().joinWithId(id, pass) }
+                onScheduleMeeting: { rail.current = "calendar"; needCalendar().newMeeting() }
+                // Calls: Teams free's recent 1:1 calls (the Calls app's history).
+                calls: backend.callsJson ? JSON.parse(backend.callsJson) : []
+                onLoadCalls: backend.loadCalls()
+                onRemoveCall: id => backend.removeCall(id)
+                onBlockPerson: mri => backend.contactsOp("tflBlock", JSON.stringify({ mri: mri, on: true }))
+                // Call and Chat: the person's 1:1 chat (a personal account's is a
+                // thread), then the call from it.
+                onChatWith: (mri, name) => {
+                    const c = chatList.chats.find(c => c.peerMri === mri)
+                    rail.current = "chat"; window.composing = false
+                    if (c) backend.selectChat(c.id, c.name)
+                    // (a personal account's new chat with them, as the profile
+                    // card's Chat starts it)
+                    else profileCard.startChat(mri, name)
+                }
+                onCallPerson: (mri, name) => {
+                    const c = chatList.chats.find(c => c.peerMri === mri)
+                    if (!c) { profileCard.startCall(mri, name, false); return }
+                    rail.current = "chat"; window.composing = false
+                    if (backend.currentChatId === c.id) { backend.startCall(); return }
+                    window.pendingCall = "audio"
+                    backend.selectChat(c.id, c.name)
+                }
+                onToast: text => window.showToast({ text: text, intent: "success" })
+            }
         }
-        // (its failure is told, as a link's Join with an ID's is)
-        onJoinWithId: (id, pass) => { window.linkJoinById = true; needCalendar().joinWithId(id, pass) }
-        onScheduleMeeting: { rail.current = "calendar"; needCalendar().newMeeting() }
-        // Calls: Teams free's recent 1:1 calls (the Calls app's history).
-        calls: backend.callsJson ? JSON.parse(backend.callsJson) : []
-        onLoadCalls: backend.loadCalls()
-        onRemoveCall: id => backend.removeCall(id)
-        onBlockPerson: mri => backend.contactsOp("tflBlock", JSON.stringify({ mri: mri, on: true }))
-        // Call and Chat: the person's 1:1 chat (a personal account's is a
-        // thread), then the call from it.
-        onChatWith: (mri, name) => {
-            const c = chatList.chats.find(c => c.peerMri === mri)
-            rail.current = "chat"; window.composing = false
-            if (c) backend.selectChat(c.id, c.name)
-            // (a personal account's new chat with them, as the profile
-            // card's Chat starts it)
-            else profileCard.startChat(mri, name)
-        }
-        onCallPerson: (mri, name) => {
-            const c = chatList.chats.find(c => c.peerMri === mri)
-            if (!c) { profileCard.startCall(mri, name, false); return }
-            rail.current = "chat"; window.composing = false
-            if (backend.currentChatId === c.id) { backend.startCall(); return }
-            window.pendingCall = "audio"
-            backend.selectChat(c.id, c.name)
-        }
-        onToast: text => window.showToast({ text: text, intent: "success" })
     }
+    readonly property var meetView: meetHolder.item
+    function needMeet() { return meetHolder.get() }
     /// An agent's meeting being scheduled ({m, e}).
     property var agentMeetingPending: null
     // The Calendar app, made when it's first opened or asked for
@@ -4677,23 +4697,23 @@ Window {
     readonly property var calendarView: calendarHolder.item
     function needCalendar() { return calendarHolder.get() }
     // Views made on first use (TASK-0505; LazyView): the window opens
-    // without them. The call and pre-join windows and the calendar (whose
-    // week Teams loads at start, and which room mode and meeting links
-    // read) are made ahead of use in the background once the chat list is
-    // in and the app has had a moment, so a call, a join or Calendar
-    // opens as fast as before.
+    // without them. The calendar (whose week Teams loads at start, and
+    // which room mode and meeting links read) is made ahead of use in the
+    // background once the chat list is in and the app has had a moment,
+    // so Calendar opens as fast as before. The call and pre-join windows
+    // are made when a call or a join starts (TASK-0492): kept ready at
+    // idle they held 37 MB, and a call window made as the call starts is
+    // made while the call connects.
     readonly property var lazyViews: ({ calendar: calendarHolder, settings: settingsHolder, callWindow: callWindowHolder,
                                         preJoin: preJoinHolder, newChat: newChatHolder, followedPost: followedPostHolder,
                                         activityPost: activityPostHolder, manageTeam: manageTeamHolder,
                                         store: storeHolder, manageChannel: manageChannelHolder })
     /// The lazy views made so far (the perf harness logs them).
     function lazyViewsMade() { return Object.keys(lazyViews).filter(k => lazyViews[k].active) }
-    // The call window, the pre-join and Calendar, made ahead of use once
-    // the chat list is in: 3 s after it, then one every 400 ms, so each
-    // costs one short pause (50-300 ms) rather than all three at once, and
-    // only while the pointer has rested over the window for 1.5 s, so the
-    // pause doesn't land on a click or a scroll (TASK-0505, TASK-0518).
-    // --preload-log logs how long each took.
+    // Calendar, made ahead of use once the chat list is in: 3 s after it,
+    // as one short pause, and only while the pointer has rested over the
+    // window for 1.5 s, so the pause doesn't land on a click or a scroll
+    // (TASK-0505, TASK-0518). --preload-log logs how long it took.
     property double pointerMovedAt: 0
     Component {
         id: pointerWatch
@@ -4703,7 +4723,7 @@ Window {
         id: lazyPreload
         interval: 3000
         repeat: true
-        readonly property var views: [callWindowHolder, preJoinHolder, calendarHolder]
+        readonly property var views: [calendarHolder]
         property int next: 0
         // (--no-lazy-preload, test-harness builds: only first use makes them.)
         running: next < views.length && backend.signedIn && (chatList.chats.length > 0 || backend.roomMode) && Qt.application.arguments.indexOf("--no-lazy-preload") < 0
@@ -4839,7 +4859,7 @@ Window {
             if (kind === "settings") { window.launchSettings(d.id); return }
             // A missed call or voicemail from the Activity window: Calls,
             // its History on Missed / Voicemail.
-            if (kind === "callsHistory") { rail.current = "calls"; callsView.showFilter(d.filter); return }
+            if (kind === "callsHistory") { rail.current = "calls"; needCalls().showFilter(d.filter); return }
             if (kind === "joinEvent") { needPreJoin().openFor(d.url, d.title, d.start, d.end); return }
             if (kind === "chatWindow") { window.openChatWindow(d.id, d.name, d.photo, d.presence); return }
             if (kind === "tabPicker") { tabPicker.showTabs(d.id, d.kind, d.team); return }
@@ -5042,43 +5062,53 @@ Window {
         if (!q && !filters) return
         // (The search is asked first: the views' work for the switch then
         // overlaps the request, TASK-0496.)
-        searchView.search(q, tab, filters)
+        needSearch().search(q, tab, filters)
         rail.current = "search"
     }
     function chatsJsonList() { return chatStore.list }
-    SearchView {
-        id: searchView
-        visible: rail.current === "search"
+    // The search results page, made on the first search (TASK-0492).
+    LazyView {
+        id: searchHolder
+        shown: rail.current === "search"
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && (rail.current === "search")
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
-        chats: chatList.chats
-        teams: { try { return JSON.parse(backend.teamsJson || "[]") } catch (e) { return [] } }
-        members: { try { return JSON.parse(backend.chatMembersJson || "[]") } catch (e) { return [] } }
-        // Teams writes "is:<tab>" for each tab but Communities (measured on
-        // winpc 2026-11-13: the box keeps just the words).
-        onTabChanged2: t => titleBar.setSearchText(query + (t === "all" || !window.searchTabWords[t] ? "" : " is:" + window.searchTabWords[t]))
-        onOpenChat: (id, name, messageId, terms) => {
-            rail.current = "chat"; window.composing = false
-            backend.selectChat(id, name)
-            if (messageId) conversation.showFound(messageId, terms, "")
-        }
-        onOpenChannel: (id, name, messageId, postId, terms) => {
-            rail.current = "chat"; window.composing = false
-            backend.selectChat(id, name)
-            if (messageId) conversation.showFound(messageId, terms, postId && postId !== messageId ? postId : "")
-        }
-        onOpenPerson: (mri, name) => { rail.current = "chat"; window.composing = false; backend.openChatWith(String(mri).split(":").pop(), name) }
-        onOpenChatWindow: (id, name) => {
-            if (String(id).endsWith("@thread.tacv2")) window.openChannelWindow(id)
-            else window.openChatWindow(id, name, "", "")
-        }
-        onOpenMeeting: e => {
-            // Chat: the meeting's chat (its thread is in the join link);
-            // Edit: the calendar.
-            const t = decodeURIComponent(String(e.join_url || "")).match(/19:meeting_[^/@]+@thread\.v2/)
-            if (t && (!e.is_organizer || new Date(e.end) < new Date())) { rail.current = "chat"; backend.selectChat(t[0], e.subject) }
-            else rail.current = "calendar"
+        sourceComponent: Component {
+            SearchView {
+                id: searchViewSelf
+                chats: chatList.chats
+                teams: { try { return JSON.parse(backend.teamsJson || "[]") } catch (e) { return [] } }
+                members: { try { return JSON.parse(backend.chatMembersJson || "[]") } catch (e) { return [] } }
+                // Teams writes "is:<tab>" for each tab but Communities (measured on
+                // winpc 2026-11-13: the box keeps just the words).
+                onTabChanged2: t => titleBar.setSearchText(query + (t === "all" || !window.searchTabWords[t] ? "" : " is:" + window.searchTabWords[t]))
+                onOpenChat: (id, name, messageId, terms) => {
+                    rail.current = "chat"; window.composing = false
+                    backend.selectChat(id, name)
+                    if (messageId) conversation.showFound(messageId, terms, "")
+                }
+                onOpenChannel: (id, name, messageId, postId, terms) => {
+                    rail.current = "chat"; window.composing = false
+                    backend.selectChat(id, name)
+                    if (messageId) conversation.showFound(messageId, terms, postId && postId !== messageId ? postId : "")
+                }
+                onOpenPerson: (mri, name) => { rail.current = "chat"; window.composing = false; backend.openChatWith(String(mri).split(":").pop(), name) }
+                onOpenChatWindow: (id, name) => {
+                    if (String(id).endsWith("@thread.tacv2")) window.openChannelWindow(id)
+                    else window.openChatWindow(id, name, "", "")
+                }
+                onOpenMeeting: e => {
+                    // Chat: the meeting's chat (its thread is in the join link);
+                    // Edit: the calendar.
+                    const t = decodeURIComponent(String(e.join_url || "")).match(/19:meeting_[^/@]+@thread\.v2/)
+                    if (t && (!e.is_organizer || new Date(e.end) < new Date())) { rail.current = "chat"; backend.selectChat(t[0], e.subject) }
+                    else rail.current = "calendar"
+                }
+            }
         }
     }
+    readonly property var searchView: searchHolder.item
+    function needSearch() { return searchHolder.get() }
     // The Help app: OST's help, in place (as Teams shows its Help app).
     Loader {
         id: helpApp
@@ -5220,25 +5250,36 @@ Window {
     Connections { target: rail; function onCurrentChanged() { fileViewer.close() } }
     Connections { target: backend; function onCurrentChatIdChanged() { fileViewer.close() } }
 
-    OneDriveView {
-        id: oneDrive
-        visible: rail.current === "onedrive"
+    // OneDrive, made when first opened (TASK-0492): ~4,700 objects and 14 MB
+    // of heap while hidden.
+    LazyView {
+        id: oneDriveHolder
+        shown: rail.current === "onedrive"
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && (rail.current === "onedrive")
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
-        feed: backend.driveJson ? JSON.parse(backend.driveJson) : ({})
-        busy: backend.driveBusy
-        userName: backend.userName
-        // For you's Summarize / Recap this meeting (Copilot on for you):
-        // OneDrive's Copilot pane beside the files, as Teams.
-        copilotOn: window.copilotInstalled
-        onLoad: (v, d, i) => backend.driveLoad(v, d, i)
-        onDownload: json => backend.driveDownload(json)
-        onUpload: (d, f, paths) => backend.driveUpload(d, f, paths)
-        onNewFolder: (d, p, name) => backend.driveNewFolder(d, p, name)
-        onRemove: (d, i) => backend.driveDelete(d, i)
-        onFavorite: (d, i, on) => backend.driveFavorite(d, i, on)
-        onRestore: ids => backend.driveRestore(ids)
-        onPurge: ids => backend.drivePurge(ids)
+        sourceComponent: Component {
+            OneDriveView {
+                id: oneDriveSelf
+                feed: backend.driveJson ? JSON.parse(backend.driveJson) : ({})
+                busy: backend.driveBusy
+                userName: backend.userName
+                // For you's Summarize / Recap this meeting (Copilot on for you):
+                // OneDrive's Copilot pane beside the files, as Teams.
+                copilotOn: window.copilotInstalled
+                onLoad: (v, d, i) => backend.driveLoad(v, d, i)
+                onDownload: json => backend.driveDownload(json)
+                onUpload: (d, f, paths) => backend.driveUpload(d, f, paths)
+                onNewFolder: (d, p, name) => backend.driveNewFolder(d, p, name)
+                onRemove: (d, i) => backend.driveDelete(d, i)
+                onFavorite: (d, i, on) => backend.driveFavorite(d, i, on)
+                onRestore: ids => backend.driveRestore(ids)
+                onPurge: ids => backend.drivePurge(ids)
+            }
+        }
     }
+    readonly property var oneDrive: oneDriveHolder.item
+    function needOneDrive() { return oneDriveHolder.get() }
     // A channel in a window of its own (its menu's Open in new window), one
     // per channel: opening it again brings it forward.
     /// A meeting from a channel's Meetings pane: its page in Calendar, from
@@ -5356,27 +5397,37 @@ Window {
         window.composing = false; chatList.draftsOpen = false; chatList.mentionsOpen = false
         window.manage = null; window.manageTeamId = ""
         chatList.yourTeamsOpen = true; chatList.quickOpen = ""
-        yourTeams.tab = tab || "teams"
+        needYourTeams().tab = tab || "teams"
         window.raise(); window.requestActivate()
     }
-    YourTeams {
-        id: yourTeams
-        visible: chatList.yourTeamsOpen && !window.manageTeamId && !window.manage && rail.current === "chat" && !chatList.draftsOpen && !chatList.mentionsOpen && !window.teamPage
+    // Made when first opened (TASK-0492).
+    LazyView {
+        id: yourTeamsHolder
+        shown: chatList.yourTeamsOpen && !window.manageTeamId && !window.manage && rail.current === "chat" && !chatList.draftsOpen && !chatList.mentionsOpen && !window.teamPage
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && (chatList.yourTeamsOpen && !window.manageTeamId && !window.manage && rail.current === "chat" && !chatList.draftsOpen && !chatList.mentionsOpen && !window.teamPage)
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
-        onManageTeam: id => window.openManageTeam(id, "channels")
-        onManageTags: id => window.openManageTeam(id, "tags")
-        onOpenChannel: (id, name) => { chatList.yourTeamsOpen = false; backend.selectChat(id, name) }
-        onCreateTeam: createTeamDialog.startScratch()
-        onJoinTeam: window.openTeamPage("join")
+        sourceComponent: Component {
+            YourTeams {
+                id: yourTeamsSelf
+                onManageTeam: id => window.openManageTeam(id, "channels")
+                onManageTags: id => window.openManageTeam(id, "tags")
+                onOpenChannel: (id, name) => { chatList.yourTeamsOpen = false; backend.selectChat(id, name) }
+                onCreateTeam: createTeamDialog.startScratch()
+                onJoinTeam: window.openTeamPage("join")
+            }
+        }
     }
+    readonly property var yourTeams: yourTeamsHolder.item
+    function needYourTeams() { return yourTeamsHolder.get() }
     // Create team / Join a team: Teams' pages in the list's and the
     // conversation's place, and its Create a team dialog.
     property string teamPage: ""
     function openTeamPage(which) {
         rail.current = "chat"
         window.teamPage = which
-        if (which === "create") createTeamPage.load()
-        else joinTeamPage.load()
+        if (which === "create") needCreateTeamPage().load()
+        else needJoinTeamPage().load()
     }
     // A new or joined team: back to the chat with its first channel open
     // once the team list has it (found by thread, else group id, else
@@ -5420,21 +5471,41 @@ Window {
         onCreated: (g, t) => window.teamReady(g, t, true, createTeamDialog.lastName)
         onAddChannelAgent: (channel, thread, group, team) => channelAgentToast.start(channel, thread, group, team)
     }
-    CreateTeamPage {
-        id: createTeamPage
-        visible: window.teamPage === "create" && rail.current === "chat"
+    // Made when first opened (TASK-0492).
+    LazyView {
+        id: createTeamPageHolder
+        shown: window.teamPage === "create" && rail.current === "chat"
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && (window.teamPage === "create" && rail.current === "chat")
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
-        onBack: window.teamPage = ""
-        onTeamCreated: (g, t) => window.teamReady(g, t, true)
+        sourceComponent: Component {
+            CreateTeamPage {
+                id: createTeamPageSelf
+                onBack: window.teamPage = ""
+                onTeamCreated: (g, t) => window.teamReady(g, t, true)
+            }
+        }
     }
-    JoinTeamPage {
-        id: joinTeamPage
-        visible: window.teamPage === "join" && rail.current === "chat"
+    readonly property var createTeamPage: createTeamPageHolder.item
+    function needCreateTeamPage() { return createTeamPageHolder.get() }
+    // Made when first opened (TASK-0492).
+    LazyView {
+        id: joinTeamPageHolder
+        shown: window.teamPage === "join" && rail.current === "chat"
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && (window.teamPage === "join" && rail.current === "chat")
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
-        onBack: window.teamPage = ""
-        onCreateTeam: createTeamDialog.startScratch()
-        onJoined: (g, t) => window.teamReady(g, t)
+        sourceComponent: Component {
+            JoinTeamPage {
+                id: joinTeamPageSelf
+                onBack: window.teamPage = ""
+                onCreateTeam: createTeamDialog.startScratch()
+                onJoined: (g, t) => window.teamReady(g, t)
+            }
+        }
     }
+    readonly property var joinTeamPage: joinTeamPageHolder.item
+    function needJoinTeamPage() { return joinTeamPageHolder.get() }
     LazyView {
         id: manageTeamHolder
         shown: !!window.manageTeamId
@@ -6003,15 +6074,25 @@ Window {
         }
     }
     // Quick views ▸ Discover: Teams' suggested channel posts.
-    DiscoverView {
-        id: discoverView
-        visible: rail.current === "chat" && chatList.quickOpen === "discover"
+    // Made when first opened (TASK-0492).
+    LazyView {
+        id: discoverHolder
+        shown: rail.current === "chat" && chatList.quickOpen === "discover"
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && (rail.current === "chat" && chatList.quickOpen === "discover")
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
-        myName: backend.userName
-        onOpenChannel: (id, name) => { chatList.quickOpen = ""; backend.selectChat(id, name) }
-        onTellUsWhy: window.openFeedback("problem", "Discover", "")
-        onOpenImage: (l, i, m) => conversation.openImageViewer(l, i, m)
+        sourceComponent: Component {
+            DiscoverView {
+                id: discoverViewSelf
+                myName: backend.userName
+                onOpenChannel: (id, name) => { chatList.quickOpen = ""; backend.selectChat(id, name) }
+                onTellUsWhy: window.openFeedback("problem", "Discover", "")
+                onOpenImage: (l, i, m) => conversation.openImageViewer(l, i, m)
+            }
+        }
     }
+    readonly property var discoverView: discoverHolder.item
+    function needDiscover() { return discoverHolder.get() }
     DraftsView {
         id: draftsView
         visible: rail.current === "chat" && chatList.draftsOpen
@@ -6071,7 +6152,7 @@ Window {
             backend.markActivityItemRead(item.id)
             window.activityPost = null
             if (item.kind === "missedCall" || item.kind === "voicemail") {
-                callsView.showFilter(item.kind === "voicemail" ? "voicemail" : "missed")
+                needCalls().showFilter(item.kind === "voicemail" ? "voicemail" : "missed")
                 backend.loadCalls()
                 return
             }
@@ -6266,7 +6347,7 @@ Window {
         onManageChannel: id => window.openManageChannel(id)
         onManageTeamMembers: id => window.openManageTeam(id, "members")
         myName: backend.userName
-        visible: (rail.current === "chat" && !chatList.draftsOpen && !chatList.copilotOpen && !chatList.communityOpen && (!chatList.mentionsOpen || mentionsView.selectedId.length > 0) && (!chatList.quickOpen || (quickView.selectedKey.length > 0 && !quickView.threadPick)) && (!chatList.requestsOpen || requestsView.selectedId.length > 0) && !manageChannelHolder.visible && !manageTeamHolder.visible && !yourTeams.visible && !window.teamPage)
+        visible: (rail.current === "chat" && !chatList.draftsOpen && !chatList.copilotOpen && !chatList.communityOpen && (!chatList.mentionsOpen || mentionsView.selectedId.length > 0) && (!chatList.quickOpen || (quickView.selectedKey.length > 0 && !quickView.threadPick)) && (!chatList.requestsOpen || requestsView.selectedId.length > 0) && !manageChannelHolder.visible && !manageTeamHolder.visible && !yourTeamsHolder.visible && !window.teamPage)
             || (rail.current === "activity" && activityView.selectedId.length > 0 && !window.activityCalls && !window.activityPost)
         chatId: backend.currentChatId
         anchors { top: appBanner.bottom; bottom: statusBar.top; right: chatCopilot.left

@@ -618,11 +618,12 @@ Item {
         })
     }
 
-    function driveItems() { return (win.kOneDrive.driveData || {}).items || [] }
+    function driveItems() { return ((win.kOneDrive || {}).driveData || {}).items || [] }
     function step_onedrive(done) {
-        const od = win.kOneDrive
         const start = Date.now()
         win.kRail.pickNow("onedrive")
+        // (OneDrive is made when first opened: its making is timed too.)
+        const od = win.kOneDrive
         od.open("myfiles")
         timed(start, () => !be.driveBusy && driveItems().length > 0, 30000, (ms, ok) => {
             log("onedrive_root", ok ? ms : "timeout", "items", driveItems().length)
@@ -666,8 +667,8 @@ Item {
     }
 
     function step_seed300(done) {
-        const od = win.kOneDrive
         win.kRail.pickNow("onedrive")
+        const od = win.kOneDrive
         od.open("myfiles")
         waitFor(() => !be.driveBusy && driveItems().length > 0, 30000, () => {
             const make = () => {
@@ -704,8 +705,8 @@ Item {
     }
 
     function step_unseed300(done) {
-        const od = win.kOneDrive
         win.kRail.pickNow("onedrive")
+        const od = win.kOneDrive
         od.open("myfiles")
         waitFor(() => !be.driveBusy && driveItems().length > 0, 30000, () => {
             log("unseed300_deleted", od.deleteForTest("OST perf 300"))
