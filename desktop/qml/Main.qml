@@ -101,6 +101,7 @@ Window {
         dark: mode === "dark" || mode === "highContrast" || (mode === "system" && Qt.styleHints.colorScheme === Qt.ColorScheme.Dark)
         classic: mode === "classic"
         highContrast: mode === "highContrast"
+        zoom: window.zoom
     }
     // The app's theme (call windows keep their own, see callsDark).
     readonly property QtObject appTheme: theme

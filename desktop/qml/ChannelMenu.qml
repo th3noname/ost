@@ -292,7 +292,7 @@ Item {
                 FluentIcon { x: 24; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "options-20"; color: theme.onFill(hcFill1, customHover.hovered ? theme.text : theme.textStrong) }
                 Text { x: 48; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Customize"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, customHover.hovered ? theme.text : theme.textStrong) }
                 HoverHandler { id: customHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { notifyFlyout.close(); menu.close(); notifyDialog.start(root.channel) } }
+                TapHandler { onTapped: { notifyFlyout.close(); menu.close(); needNotifyDialog().start(root.channel) } }
                 Accessible.role: Accessible.MenuItem
                 Accessible.name: qsTr("Customize")
             }
@@ -301,7 +301,16 @@ Item {
 
     // Its "notifications settings for all channels" link: Teams'
     // launchSection(Notifications), the page at its top.
-    ChannelNotifyDialog { id: notifyDialog; teamId: root.teamId; teamName: root.teamName; newestPost: root.newestPost; onOpenNotificationSettings: window.launchSettings("notifications") }
+    // Made when first opened (TASK-0492).
+    LazyObject {
+        id: notifyDialogHolder
+        parentItem: root
+        component: Component {
+            ChannelNotifyDialog { id: notifyDialogSelf; teamId: root.teamId; teamName: root.teamName; newestPost: root.newestPost; onOpenNotificationSettings: window.launchSettings("notifications") }
+        }
+    }
+    readonly property var notifyDialog: notifyDialogHolder.item
+    function needNotifyDialog() { return notifyDialogHolder.get() }
     ChannelEditDialog { id: editDialog; teamId: root.teamId }
     ChannelEmailDialog { id: emailDialog; teamId: root.teamId; teamName: root.teamName }
 
@@ -411,10 +420,10 @@ Item {
 
     // Test hooks.
     function openNotifyForTest() { menu.open(); notifyFlyout.parent = menu.contentItem; notifyFlyout.x = -notifyFlyout.width + 4; notifyFlyout.y = 60; notifyFlyout.open() }
-    function customizeForTest() { notifyDialog.start(root.channel) }
+    function customizeForTest() { needNotifyDialog().start(root.channel) }
     function editForTest() { editDialog.start(root.channel) }
     function emailForTest() { emailDialog.start(root.channel) }
-    function closeAllForTest() { notifyFlyout.close(); menu.close(); notifyDialog.close(); editDialog.close(); emailDialog.close(); archiveDialog.close(); deleteDialog.close() }
+    function closeAllForTest() { notifyFlyout.close(); menu.close(); if (notifyDialog) notifyDialog.close(); editDialog.close(); emailDialog.close(); archiveDialog.close(); deleteDialog.close() }
     function archiveForTest() { archiveDialog.start(root.channel) }
     function deleteForTest() { deleteDialog.start(root.channel) }
 }

@@ -18,6 +18,7 @@ Window {
         classic: window.appTheme.classic
         highContrast: window.appTheme.highContrast
         hoverCard: window.appTheme.hoverCard
+        zoom: window.appTheme.zoom
     }
     property string subject
     property string joinUrl

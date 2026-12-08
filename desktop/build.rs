@@ -594,6 +594,16 @@ fn main() {
     println!("cargo::rerun-if-changed=src/vfxpicture.cpp");
     println!("cargo::rerun-if-changed=src/videonode.cpp");
     println!("cargo::rerun-if-changed=src/videonode.h");
+    // Packed relative relocations (DT_RELR, glibc 2.36 and binutils 2.38;
+    // every package targets glibc 2.43 or later): the binary's 11 MB of
+    // R_X86_64_RELATIVE entries, read at every start and then kept resident
+    // as part of its pages, become a bitmap of about 1% that size
+    // (TASK-0492).
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
+    {
+        println!("cargo::rustc-link-arg=-Wl,-z,pack-relative-relocs");
+    }
     // The clip editor renders, and video backgrounds play, with FFmpeg's
     // libraries (as Qt Multimedia does).
     for lib in ["avfilter", "avformat", "avcodec", "avutil", "swscale"] {

@@ -6200,7 +6200,7 @@ Rectangle {
         const known = root.cardItems[file.object_url]
         if (!known) { root.cardPending = { file: file, label: label }; root.lookUpCard(file); return }
         const it = known.item
-        if (label === "Share") cardShare.openFor({ site: it.sp_site, list: it.sp_list, item: it.sp_item }, file.name, file.file_type, file.object_url)
+        if (label === "Share") needCardShare().openFor({ site: it.sp_site, list: it.sp_list, item: it.sp_item }, file.name, file.file_type, file.object_url)
         else if (label === "Copy link") cardActions.copyLinkNow(it)
     }
     MenuPopup {
@@ -6208,7 +6208,16 @@ Rectangle {
         minRowWidth: 172
         onPicked: i => { if (root.cardMenuFile) root.fileCardAct(root.cardMenuFile, items[i].act) }
     }
-    ShareFileDialog { id: cardShare }
+    // Made when first opened (TASK-0492).
+    LazyObject {
+        id: cardShareHolder
+        parentItem: root
+        component: Component {
+            ShareFileDialog { id: cardShareSelf }
+        }
+    }
+    readonly property var cardShare: cardShareHolder.item
+    function needCardShare() { return cardShareHolder.get() }
     FileActions { id: cardActions; anchors.fill: parent; z: -1 }
     property var cardViewsForTest: Object.create(null)
     /// Personal chats' video cards by link (harness).
@@ -6231,7 +6240,7 @@ Rectangle {
     function closeFileCardMenuForTest() { cardMenu.close() }
     function copyLinkStateForTest() { return cardActions.copyLinkStateForTest() }
     function closeCopyLinkForTest() { cardActions.closeCopyLinkForTest() }
-    function closeCardShareForTest() { cardShare.close() }
+    function closeCardShareForTest() { if (cardShare) cardShare.close() }
     function attachMenuForTest() { return cloudAttach.attachMenuNow() }
     function cloudPickerForTest() { return cloudAttach.cloudPickerNow() }
     function cloudForTest() { return cloudAttach.stateForTest() }

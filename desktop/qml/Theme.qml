@@ -15,6 +15,14 @@ QtObject {
     /// black surfaces, white text and strokes, #1AEBFF for hover, selection
     /// and indicators with black on it, #FFFF00 links, #3FF23F disabled.
     property bool highContrast: false
+    /// The app's zoom (Settings and more ▸ Zoom, one level for the main
+    /// window and every pop-out).
+    property real zoom: 1
+    /// Pixels per point icons are drawn with (FluentIcon): the largest
+    /// screen pixel ratio times the zoom, rounded up. (They were drawn at
+    /// 2 always, four times the pixels a 1x screen shows at 100%: about
+    /// 10 MB of pictures at idle, TASK-0492.)
+    readonly property real iconScale: Math.max(1, Math.ceil(Qt.application.screens.reduce((m, s) => Math.max(m, s.devicePixelRatio || 1), 1) * zoom))
     /// High contrast's colours.
     readonly property color hcHighlight: "#1AEBFF"
     readonly property color hcLink: "#FFFF00"

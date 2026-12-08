@@ -13,7 +13,8 @@ Image {
     property color color: theme.icon
     width: size
     height: size
-    sourceSize: Qt.size(size * 2, size * 2)
+    // At the screen's pixels for the zoom (Theme.iconScale), not more.
+    sourceSize: Qt.size(size * theme.iconScale, size * theme.iconScale)
     smooth: true
     fillMode: Image.PreserveAspectFit
     // Right to left the window is mirrored (src/i18n.cpp) and its pictures

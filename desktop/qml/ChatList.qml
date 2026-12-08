@@ -765,7 +765,7 @@ Rectangle {
     function newItemPicked(key) {
         if (key === "message") root.newChat()
         else if (key === "messageWindow") root.newChatWindow()
-        else if (key === "channel") newChannelDialog.startPick()
+        else if (key === "channel") needNewChannelDialog().startPick()
         else if (key === "storyline") root.newStorylinePost()
         else if (key === "joinTeam") root.joinTeam()
         else if (key === "newTeam") root.newTeam()
@@ -773,8 +773,17 @@ Rectangle {
         else if (key === "section") sectionDialog.create("", "")
     }
     // New channel: Teams' Create a channel with its team picker.
-    CreateChannelDialog { id: newChannelDialog; onCreated: (id, name) => root.chatSelected(id, name) }
-    function newChannelDialogForTest() { return newChannelDialog }
+    // Made when first opened (TASK-0492).
+    LazyObject {
+        id: newChannelDialogHolder
+        parentItem: root
+        component: Component {
+            CreateChannelDialog { id: newChannelDialogSelf; onCreated: (id, name) => root.chatSelected(id, name) }
+        }
+    }
+    readonly property var newChannelDialog: newChannelDialogHolder.item
+    function needNewChannelDialog() { return newChannelDialogHolder.get() }
+    function newChannelDialogForTest() { return needNewChannelDialog() }
     function openNewItemsForTest() { newMenu.open() }
     function newItemsMenuForTest() { return newMenu }
 
@@ -1962,28 +1971,38 @@ Rectangle {
     // for the chat's meeting (its title, start and organizer) with the
     // chat's members to name; sent, "Your report was sent".
     function reportMeetingChat(chatId) {
-        chatReport.chatThread = chatId
-        chatReport.chatIcal = ""
-        chatReport.meeting = { title: (chatById(chatId) || {}).name || "", start: "", organizer: "" }
-        chatReport.people = []
-        chatReport.open()
+        const d = needChatReport()
+        d.chatThread = chatId
+        d.chatIcal = ""
+        d.meeting = { title: (chatById(chatId) || {}).name || "", start: "", organizer: "" }
+        d.people = []
+        d.open()
         backend.channelAction("meeting-chat-report-info", "", chatId, "")
     }
-    function chatReportForTest() { return chatReport }
-    MeetingReportDialog {
-        id: chatReport
-        person: null
-        onReported: backend.toastJson = JSON.stringify({ id: Date.now(), text: qsTr("Your report was sent"), intent: "success" })
+    function chatReportForTest() { return needChatReport() }
+    // Made when first opened (TASK-0492).
+    LazyObject {
+        id: chatReportHolder
+        parentItem: root
+        component: Component {
+            MeetingReportDialog {
+                id: chatReportSelf
+                person: null
+                onReported: backend.toastJson = JSON.stringify({ id: Date.now(), text: qsTr("Your report was sent"), intent: "success" })
+            }
+        }
     }
+    readonly property var chatReport: chatReportHolder.item
+    function needChatReport() { return chatReportHolder.get() }
     Connections {
         target: backend
         function onChannelActionResultChanged() {
             const r = JSON.parse(backend.channelActionResult || "{}")
-            if (r.op !== "meeting-chat-report-info" || !r.ok || !r.data || !chatReport.opened) return
+            if (r.op !== "meeting-chat-report-info" || !r.ok || !r.data || !root.chatReport || !root.chatReport.opened) return
             const d = r.data
-            chatReport.chatIcal = d.ical || ""
-            chatReport.meeting = { title: d.title || chatReport.meeting.title, start: d.start ? theme.fmtDate(new Date(d.start), "MMM d") + ", " + theme.time(d.start) : "", organizer: d.organizer || "" }
-            chatReport.people = d.people || []
+            root.chatReport.chatIcal = d.ical || ""
+            root.chatReport.meeting = { title: d.title || root.chatReport.meeting.title, start: d.start ? theme.fmtDate(new Date(d.start), "MMM d") + ", " + theme.time(d.start) : "", organizer: d.organizer || "" }
+            root.chatReport.people = d.people || []
         }
     }
 
