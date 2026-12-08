@@ -11,7 +11,9 @@ set -euo pipefail
 out="$1"; shift
 here="$(cd "$(dirname "$0")" && pwd)"
 main="$(cd "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)"
-bin="${OST_GPUI_BIN:-${CARGO_TARGET_DIR:-$main/target}/debug/ost-gpui}"
+top="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+if [ -x "$top/.bin/ost-gpui" ] && [ "$top" != "$main" ]; then def="$top/.bin/ost-gpui"; else def="${CARGO_TARGET_DIR:-$main/target}/debug/ost-gpui"; fi
+bin="${OST_GPUI_BIN:-$def}"
 # Serialize with builds and other shots (re-exec under the lock and limits).
 if [ -z "${OST_SHOT_LOCKED:-}" ]; then
   export OST_SHOT_LOCKED=1 OST_GPUI_BIN="$bin"
