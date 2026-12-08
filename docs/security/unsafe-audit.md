@@ -117,7 +117,8 @@ An `unsafe extern "C" { … }` block declares C++ functions. Its signatures must
 `contrib/sanitizers.sh` runs both checks; `.github/workflows/sanitizers.yml` runs it weekly (Sunday 04:41 UTC) and on demand, in CI's Ubuntu 26.04 container with a dated nightly.
 
 - **`asan`:**
-  - The engine's library tests (`--features audio,video --lib`) and the desktop's tests are built with `-Zsanitizer=address` and a matching std (`-Zbuild-std`).
+  - The engine's library tests (`--features audio,video --lib`), the video effects' tests (`ost-vfx`) and the desktop's tests are built with `-Zsanitizer=address` and a matching std (`-Zbuild-std`).
+  - A test-harness `ost-desktop` built the same way runs the offscreen checks of the C++ glue: `--video-item-test` left to right and right to left (`videonode.cpp`, Qt Quick's software renderer) and `--glue-test` (`richtext.cpp`'s RichText, `webengine.cpp`'s KeyTyper).
   - clang compiles every C and C++ file the build compiles with `-fsanitize=address,undefined`. That includes the desktop's glue, cxx and cxx-qt's bridges, and `apm.cpp`.
   - `vptr` is left out because its runtime is not in rustc's ASan runtime.
   - Leak detection is off: Qt and the system libraries keep one-time allocations, and Miri covers the Rust side's leaks. Qt itself is not instrumented.
@@ -128,6 +129,7 @@ An `unsafe extern "C" { … }` block declares C++ functions. Its signatures must
     Plain CI still runs both.
 - **`miri`:**
   - The engine's pure-Rust protocol and text modules: `calling::srtp`, `sdp_compress`, `twcc`, `rtp`, `rtcp`, `datapacket`, and `text`.
+    `calling::srtp`'s AES-GCM tests are left out (`cfg_attr(miri, ignore)`): AEAD_AES_256_GCM is OpenSSL's, foreign code Miri can't run.
   - The desktop's `link_gate`.
   - Run with `-Zmiri-strict-provenance`.
   - `ost-vfx` is left out: its tests run ONNX inference (tract), which takes hours under Miri, and it has no unsafe code of its own.
@@ -135,6 +137,19 @@ An `unsafe extern "C" { … }` block declares C++ functions. Its signatures must
 Results of the runs for TASK-0509 on linuxlt are in the task's notes.
 
 ## Coverage
+
+Where each extern "C" function of the desktop's main glue files runs in CI (TASK-0591):
+
+| File | Functions | Test |
+| --- | --- | --- |
+| `richtext.cpp` | `ost_rich_test_apply`, `ost_rich_blocks_to_html`, `ost_rich_free` | `rich_text::tests` (unit tests) |
+| `richtext.cpp` | `ost_rich_apply`, `_state`, `_export`, `_import`, `_regions`, `_dpr`, `_code_runs`, `_line_ascents`, `_chips_load`, `_chip_insert`, `_chips_raw`, `_chip_boxes` | `--glue-test` (they need a live TextEdit in a window) |
+| `webengine.cpp` | `ost_type_keys`, `ost_mouse_drag`, `ost_mouse_move` | `--glue-test` |
+| `webengine.cpp` | `ost_webengine_initialize`, `ost_quit_web_begin`, `ost_quit_web_finish` | the startup guard (`tools/perf/ci_guard.sh`): every run starts the whole app and must quit cleanly, with the quit's "web views and profiles closed" line in its log |
+| `videonode.cpp` | `ost_video_item_init`, `ost_video_item_rhi`, `ost_video_update_node` (and Rust's `ost_video_frame_release`) | `--video-item-test`, left to right and right to left, on Qt Quick's software renderer. The GPU (RHI) half of `ost_video_update_node` (YUV planes uploaded as textures, converted by the shaders) needs a GPU, which CI's hosted runners don't have; it is checked by hand with `QT_QUICK_BACKEND=rhi` (docs/desktop.md). |
+| `clipedit.cpp` | `ost_clip_render` | `clip_edit::tests` (unit test: an edit renders, a broken one fails cleanly) |
+
+All of these but the two quit steps also run under ASan and UBSan in the weekly sanitizer job (`contrib/sanitizers.sh asan`).
 
 What the unit tests can't reach is covered by the test harness and live checks:
 

@@ -10,9 +10,13 @@
 # (desktop/packaging/build-deb.sh --deps-only). SANITIZER_TOOLCHAIN picks
 # the nightly (default "nightly"); CARGO_BUILD_JOBS limits the build.
 #
-# asan: the engine's library tests (with its audio and video C++ bridges)
-# and the desktop's tests are built with -Zsanitizer=address and a std
-# rebuilt to match (-Zbuild-std); every C and C++ file the build compiles,
+# asan: the engine's library tests (with its audio and video C++ bridges),
+# the video effects' tests (ost-vfx) and the desktop's tests are built with
+# -Zsanitizer=address and a std rebuilt to match (-Zbuild-std); then a
+# test-harness ost-desktop built the same way runs its offscreen checks of
+# the C++ glue: the video tiles (--video-item-test, left to right and right
+# to left; src/videonode.cpp) and the glue's QML items (--glue-test;
+# src/richtext.cpp, src/webengine.cpp). Every C and C++ file the build compiles,
 # the desktop's Qt glue (desktop/src/*.cpp, cxx and cxx-qt's bridges) and
 # the WebRTC audio-processing bridge (src/calling/native/apm.cpp) among
 # them, is compiled by clang with -fsanitize=address,undefined. Qt and the
@@ -57,6 +61,20 @@ asan)
   # runtime can't start in it (the child aborts). It has no C++ of its own.
   cargo "+$toolchain" test -Zbuild-std --target "$host" --locked -p ost-desktop --bins -- \
     --skip ka_sandbox::
+  cargo "+$toolchain" test -Zbuild-std --target "$host" --locked -p ost-vfx --lib
+  # The offscreen checks, with Qt Quick's software renderer (no GPU), in a
+  # home of their own (they sign nothing in and reach no network).
+  cargo "+$toolchain" build -Zbuild-std --target "$host" --locked -p ost-desktop --features test-harness
+  bin="target/$host/debug/ost-desktop"
+  scratch=$(mktemp -d)
+  trap 'rm -rf "$scratch"' EXIT
+  mkdir -m 700 "$scratch/run"
+  for check in "--video-item-test=$scratch/video" "--video-item-test=$scratch/video-rtl --video-item-test-rtl" --glue-test; do
+    # shellcheck disable=SC2086  # $check is the flags, split on purpose
+    env HOME="$scratch" XDG_RUNTIME_DIR="$scratch/run" XDG_CONFIG_HOME="$scratch/config" XDG_STATE_HOME="$scratch/state" \
+      XDG_CACHE_HOME="$scratch/cache" XDG_DATA_HOME="$scratch/data" BROWSER=/bin/true QT_QUICK_BACKEND=software \
+      timeout -k 10 900 "$bin" $check
+  done
   ;;
 miri)
   # Isolation off only for the clock: a few of these tests read the time.

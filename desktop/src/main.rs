@@ -908,7 +908,10 @@ fn main() {
     // The chat list's requests start now, while the window is made (not
     // for a room, or the video tiles' test, which signs nothing in).
     if !args.iter().any(|a| {
-        a == "--room" || a.starts_with("--video-item-") || a.starts_with("--net-guard-test")
+        a == "--room"
+            || a.starts_with("--video-item-")
+            || a.starts_with("--net-guard-test")
+            || a == "--glue-test"
     }) {
         backend::prefetch_overview();
     }
@@ -923,6 +926,9 @@ fn main() {
     let video_test = video_item_test::start(&args);
     #[cfg(feature = "test-harness")]
     let guard_test = net_guard_test::start(&args);
+    // --glue-test: the C++ glue QML calls, on their own (TASK-0591).
+    #[cfg(feature = "test-harness")]
+    let glue_test = args.iter().any(|a| a == "--glue-test");
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         // OST_QML_DIR (development, test-harness builds only): QML from a
@@ -979,7 +985,8 @@ fn main() {
                 as *mut core::ffi::c_void)
         };
         // --net-guard-test: rich text against the guards above;
-        // --video-item-test / --video-item-bench: VideoFrame on its own.
+        // --video-item-test / --video-item-bench: VideoFrame on its own;
+        // --glue-test: the C++ glue's QML items.
         #[cfg(feature = "test-harness")]
         if let Some(run) = &guard_test {
             engine.load_data(
@@ -990,6 +997,11 @@ fn main() {
             engine.load(&QUrl::from(
                 "qrc:/qt/qml/com/ost/desktop/qml/VideoItemTest.qml",
             ));
+        } else if glue_test {
+            engine.load_data(
+                &cxx_qt_lib::QByteArray::from(include_str!("glue_test.qml")),
+                &QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/GlueTest.qml"),
+            );
         } else {
             engine.load(&QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/Main.qml"));
         }
@@ -1006,6 +1018,14 @@ fn main() {
         let _ = std::io::Write::flush(&mut std::io::stdout());
         // SAFETY: as exit_without_static_teardown, with the run's status.
         unsafe { libc::_exit(status) };
+    }
+    #[cfg(feature = "test-harness")]
+    if glue_test {
+        drop(engine);
+        drop(app);
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        // SAFETY: as exit_without_static_teardown, with the QML's status.
+        unsafe { libc::_exit(_qml_status) };
     }
     #[cfg(feature = "test-harness")]
     if let Some(run) = video_test {

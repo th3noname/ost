@@ -1334,6 +1334,7 @@ mod tests {
     const AEAD_SRTCP2: &str = "81c90007cafebabefaf2b8b00cf34f3ad132c6dc5163230cbcf287f657d4822a2dd8f3e2b50f121398725ff2d4f3951680000002";
 
     #[test]
+    #[cfg_attr(miri, ignore = "AES-GCM is OpenSSL's: foreign code Miri can't run")]
     fn aead_aes_256_gcm_matches_libsrtp() {
         let m = aead_material();
         let mut tx = create_aead_context(&m, &m).unwrap();
@@ -1380,6 +1381,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "AES-GCM is OpenSSL's: foreign code Miri can't run")]
     fn aead_round_trip_across_a_sequence_wrap() {
         let (a, mut b) = (aead_material(), aead_material());
         b.master_key[0] ^= 0xff;
@@ -1853,6 +1855,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "AES-GCM is OpenSSL's: foreign code Miri can't run")]
     fn an_sdes_answer_takes_aes_256_gcm_when_offered() {
         let b64 = |n: usize| base64::engine::general_purpose::STANDARD.encode(vec![7u8; n]);
         // As Teams' offers list them: AES-CM with and without an MKI, then

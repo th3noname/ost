@@ -3,7 +3,8 @@
 # test-harness ost-desktop headless (offscreen QPA, a fresh home: no
 # account, so it needs no network sign-in) with --perf-test --perf-startup,
 # three times, and fail when the median time to Main.qml created
-# (qml_ready) or to the first frame (first_frame) is over its limit.
+# (qml_ready) or to the first frame (first_frame) is over its limit, or
+# when it crashes, hangs or skips closing its web views on the way out.
 #
 #   sh tools/perf/ci_guard.sh target/debug/ost-desktop
 #
@@ -51,6 +52,13 @@ for i in 1 2 3; do
   # out (139, 134, timeout's 124) fails too, even after its timings.
   if [ "$status" -ne 0 ]; then
     echo "::error::ost-desktop --perf-test --perf-startup exited $status (run $i); its output:"
+    cat "$T/run$i.log"
+    exit 1
+  fi
+  # The way out closed the web views and profiles (src/webengine.cpp's
+  # ost_quit_web_begin and ost_quit_web_finish ran; TASK-0591).
+  if ! grep -qs "quit: web views and profiles closed" "$H/state/ost/ost-desktop.log"; then
+    echo "::error::ost-desktop's log has no \"quit: web views and profiles closed\" (run $i); its output:"
     cat "$T/run$i.log"
     exit 1
   fi

@@ -1,0 +1,84 @@
+# The fuzz corpus on every pull request that changes a fuzzed parser
+# (docs/fuzzing.md, TASK-0591): fuzz/tests/replay.rs runs each target's
+# seeds and the minimized inputs of fixed findings through it, on the
+# distribution's stable Rust, so a change that brings back a fixed crash
+# fails before it merges. Fuzzing itself (new inputs, nightly) stays in
+# the weekly Fuzz workflow.
+#
+# The paths are the parsers fuzz/src/lib.rs calls (keep them in step with
+# it) and the fuzz crate itself.
+name: Fuzz corpus
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/fuzz-replay.yml
+      - fuzz/**
+      - desktop/src/link_gate.rs
+      - desktop/src/teams_link.rs
+      - src/html_safe.rs
+      - src/redact.rs
+      - src/text.rs
+      - src/trouter/**
+      - src/api/bot_invoke.rs
+      - src/api/calendar.rs
+      - src/api/cloud_attach.rs
+      - src/api/copy_jobs.rs
+      - src/api/knowledge_agent.rs
+      - src/api/messages.rs
+      - src/api/personal_files.rs
+      - src/api/quick_access.rs
+      - src/api/reader_text.rs
+      - src/api/url_preview.rs
+      - src/calling/ice.rs
+      - src/calling/incoming.rs
+      - src/calling/meeting_info.rs
+      - src/calling/much.rs
+      - src/calling/outgoing.rs
+      - src/calling/rtcp.rs
+      - src/calling/rtp.rs
+      - src/calling/sdp.rs
+      - src/calling/sdp_compress.rs
+      - src/calling/sdp_dictionary.bin
+      - src/calling/send_bwe.rs
+      - src/calling/srtp.rs
+      - src/calling/turn.rs
+      - src/calling/twcc.rs
+      - src/calling/video.rs
+      - src/calling/webrtc_audio.rs
+      - src/calling/webrtc_video.rs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-replay-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+
+jobs:
+  replay:
+    name: Fuzz corpus replays clean
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The H.264 depacketizer's target needs the video feature's camera
+      # and codec libraries: the build dependencies, as CI installs them.
+      - name: Install build dependencies
+        run: sh desktop/packaging/build-deb.sh --deps-only
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: fuzz
+          shared-key: fuzz-replay
+      - name: Replay the seeds and regression inputs
+        run: cargo test --locked --manifest-path fuzz/Cargo.toml --features video --test replay

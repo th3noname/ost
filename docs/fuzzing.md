@@ -102,7 +102,11 @@ cargo +nightly fuzz fmt --features video <target> fuzz/artifacts/<target>/crash-
 - `fuzz/regressions/<target>/` holds the minimized input of every fixed
   finding. Every run starts from them, and
   `cargo test --manifest-path fuzz/Cargo.toml --features video --test replay`
-  runs them and the seeds on stable Rust.
+  runs them and the seeds on stable Rust. The Fuzz corpus workflow
+  (`.github/workflows/fuzz-replay.yml`) runs it on every pull request that
+  changes a fuzzed parser or the fuzz crate; its path list names the
+  files `fuzz/src/lib.rs` calls into, so a new target's parser goes there
+  too.
 - `fuzz/regressions/open/<target>/` holds findings whose fix hasn't landed
   yet; move an input up a level with its fix. A fix also gets a unit test
   in the module it fixes, so normal CI keeps it fixed.

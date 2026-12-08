@@ -310,6 +310,12 @@ jobs:
       # and only the cache's picture shows (desktop/src/netguard.cpp).
       - name: QML and rich text fetch only what the guards allow (offscreen)
         run: XDG_CACHE_HOME="$RUNNER_TEMP/net-guard-cache" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --net-guard-test="$RUNNER_TEMP/net-guard-test"
+      # The C++ glue's QML items on their own (qml: src/glue_test.qml):
+      # RichText's formatting, export, import, regions, inline code boxes,
+      # line baselines and chips (src/richtext.cpp), KeyTyper's typing,
+      # dragging and clicking (src/webengine.cpp).
+      - name: The C++ glue's QML items work (offscreen)
+        run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --glue-test
       - name: teams-cli --version names Cargo.toml's version
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
