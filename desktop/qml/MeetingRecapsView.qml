@@ -762,11 +762,10 @@ Rectangle {
                             Accessible.role: Accessible.Button; Accessible.name: modelData[1] } } } }
         }
     }
-    function esc(t) { return String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     /// A task as Teams' le writes it: "Headline: text (owner)", the headline bold.
     function taskLine(t) {
-        const head = t.actionItemTitle ? "<b>" + esc(t.actionItemTitle + ":") + "</b> " : ""
-        return head + esc(t.displayCleanContent) + (t.ownerName ? esc(" (" + t.ownerName + ")") : "")
+        const head = t.actionItemTitle ? "<b>" + theme.esc(t.actionItemTitle + ":") + "</b> " : ""
+        return head + theme.esc(t.displayCleanContent) + (t.ownerName ? theme.esc(" (" + t.ownerName + ")") : "")
     }
     /// A mention as Teams' te writes it: who · when, then the words with
     /// your name in brand.
@@ -774,8 +773,8 @@ Rectangle {
         const when = x.dateTimeUtc ? " · " + theme.time(new Date(Date.parse(x.dateTimeUtc))) : ""
         const s = String(x.utteranceContainingTheMention || "")
         const a = Number(x.mentionOffsetInUtterance), n = Number(x.nameLength)
-        const words = a >= 0 && n > 0 && a + n <= s.length ? esc(s.slice(0, a)) + "<b><font color=\"" + theme.brand + "\">" + esc(s.slice(a, a + n)) + "</font></b>" + esc(s.slice(a + n)) : esc(s)
-        return "<b>" + esc(x.mentionedByUserDisplayName) + "</b>" + esc(when) + "<br>" + words
+        const words = a >= 0 && n > 0 && a + n <= s.length ? theme.esc(s.slice(0, a)) + "<b><font color=\"" + theme.brand + "\">" + theme.esc(s.slice(a, a + n)) + "</font></b>" + theme.esc(s.slice(a + n)) : theme.esc(s)
+        return "<b>" + theme.esc(x.mentionedByUserDisplayName) + "</b>" + theme.esc(when) + "<br>" + words
     }
     // The files popover (Teams' RecapFilesPopover: 249 wide, "Attached"
     // 14/20 600 at 14, then each file 32 tall: its 20 px glyph, the name

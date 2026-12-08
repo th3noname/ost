@@ -505,7 +505,7 @@ Rectangle {
                     width: parent.width; elide: Text.ElideRight
                     // (The author's or channel's name in bold, as Teams'.)
                     textFormat: Text.StyledText
-                    readonly property string who: card.hiddenAs ? "<b>" + String(card.hiddenAs.name || "").replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</b>" : ""
+                    readonly property string who: card.hiddenAs ? "<b>" + theme.esc(card.hiddenAs.name || "") + "</b>" : ""
                     text: !card.hiddenAs ? ""
                         : card.hiddenAs.kind === "AUTHOR" ? qsTr("You won't see posts from the") + " " + who + " " + qsTr("again in Discover.")
                         : card.hiddenAs.kind === "CHANNEL" ? qsTr("You won't see posts from the") + " " + who + " " + qsTr("channel again in Discover.")
@@ -852,7 +852,7 @@ Rectangle {
                             function submit() {
                                 const t = getText(0, length).trim()
                                 if (!t) return
-                                const esc = t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>")
+                                const esc = theme.esc(t).replace(/\n/g, "<br>")
                                 // Nothing staged by another conversation's send (a link
                                 // preview, an app card, a Loop) goes with it.
                                 backend.setNextUrlPreview(""); backend.setNextAppCard(""); backend.setNextLoop("")

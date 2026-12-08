@@ -4,6 +4,39 @@
 // can't match inside a tag, an attribute or an entity, and a tag is only
 // ever rewritten whole. Tested by desktop/tests/html_text.test.mjs.
 
+const ENTITY = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }
+const SPECIAL = /[&<>"]/
+const SPECIALS = /[&<>"]/g
+
+/// Plain text as HTML text or a double-quoted attribute value: & < > "
+/// as entities, so text from anyone never becomes markup and never ends
+/// an attribute (theme.esc; the same set as Qt's toHtmlEscaped, which
+/// richtext.cpp uses, and html_safe's). Attribute values are always
+/// written in double quotes. null and undefined are "".
+export function escape(t) {
+    const s = t === undefined || t === null ? "" : String(t)
+    return SPECIAL.test(s) ? s.replace(SPECIALS, c => ENTITY[c]) : s
+}
+
+/// Plain `text` as HTML (`escape`), with each match of `re` (a global
+/// pattern, matched against the plain text) written as `replacement`,
+/// whose $1…$9 are the match's groups, escaped: a term is found in the
+/// text as typed (an "&" or a quote in it too), and markup can only come
+/// from `replacement`.
+export function escapeMarked(text, re, replacement) {
+    const s = text === undefined || text === null ? "" : String(text)
+    let out = "", from = 0, m
+    re.lastIndex = 0
+    while ((m = re.exec(s)) !== null) {
+        if (m[0] === "") { re.lastIndex++; continue }
+        const groups = m
+        out += escape(s.slice(from, m.index)) + replacement.replace(/\$([1-9])/g, (_, d) => escape(groups[d]))
+        from = m.index + m[0].length
+    }
+    re.lastIndex = 0
+    return out + escape(s.slice(from))
+}
+
 /// The HTML's tokens in order: `{tag}` for a tag ("<...>"), `{entity}` for
 /// a character reference ("&amp;"), `{text}` for the text between them.
 export function tokens(html) {

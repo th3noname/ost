@@ -890,9 +890,8 @@ Item {
         input.forceActiveFocus()
         refreshRichState()
     }
-    function escapeHtml(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>") }
+    function escapeHtml(t) { return theme.esc(t).replace(/\n/g, "<br>") }
     // A value inside a double-quoted attribute of markup built here.
-    function escapeAttr(t) { return String(t).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     function setPlain(t) { input.clear(); if (t) input.insert(0, escapeHtml(t)) }
     function setHtml(h) { input.clear(); if (h) input.insert(0, h); input.cursorPosition = input.length }
     function clear() { input.clear(); media = []; urlPreview = null; appCard = null; previewUrl = ""; loop = null }
@@ -975,7 +974,7 @@ Item {
             const s = Math.min(1, Math.max(40, input.width - 4) / Math.max(1, m.width))
             w = Math.floor(m.width * s); h = Math.round(m.height * s)
         }
-        input.insert(input.cursorPosition, "<img src=\"" + escapeAttr(m.src) + "\" width=\"" + w + "\" height=\"" + h + "\">")
+        input.insert(input.cursorPosition, "<img src=\"" + theme.esc(m.src) + "\" width=\"" + w + "\" height=\"" + h + "\">")
         input.forceActiveFocus()
     }
     // The picked items still in the text.
@@ -3413,7 +3412,7 @@ Item {
             mentionAt = -1; mentionPicker.close()
             const pick = Date.now().toString(36) + "-" + (++root.mentionPicks)
             const parts = String(person.name || "").split(/\s+/).filter(w => w)
-            const link = 'href="' + escapeAttr('mention-' + person.kind + ':' + person.mri + '#' + pick) + '" style="color:' + theme.brandForeground1 + '; text-decoration:none"'
+            const link = 'href="' + theme.esc('mention-' + person.kind + ':' + person.mri + '#' + pick) + '" style="color:' + theme.brandForeground1 + '; text-decoration:none"'
             input.remove(at1, end1)
             input.insert(at1, parts.map(w => '<a ' + link + '>' + escapeHtml(w) + '</a>').join("&nbsp;") + root.afterPick)
             input.cursorPosition = at1 + parts.join(" ").length + 1
@@ -3428,7 +3427,7 @@ Item {
             const at0 = mentionAt, end0 = input.cursorPosition
             mentionAt = -1; mentionPicker.close()
             input.remove(at0, end0)
-            input.insert(at0, root.memberCount > 2 ? '<a href="' + escapeAttr('mention-everyone:' + root.everyoneId) + '" style="color:' + theme.brandForeground1 + '; text-decoration:none">Everyone</a>' + root.afterPick : "Everyone")
+            input.insert(at0, root.memberCount > 2 ? '<a href="' + theme.esc('mention-everyone:' + root.everyoneId) + '" style="color:' + theme.brandForeground1 + '; text-decoration:none">Everyone</a>' + root.afterPick : "Everyone")
             input.cursorPosition = at0 + (root.memberCount > 2 ? 9 : 8)
             input.forceActiveFocus()
             return
@@ -3446,7 +3445,7 @@ Item {
             : "mention:" + person.mri + (isBot || person.whole ? "" : "#" + Date.now().toString(36) + "-" + (++root.mentionPicks))
         // A bot picked from the list opens its command menu (TASK-0427).
         const bot = person.kind === "bot"
-        const html = words.map(w => '<a href="' + escapeAttr(target) + '" ' + style + '>' + escapeHtml(w) + '</a>').join("&nbsp;") + root.afterPick
+        const html = words.map(w => '<a href="' + theme.esc(target) + '" ' + style + '>' + escapeHtml(w) + '</a>').join("&nbsp;") + root.afterPick
         const at = mentionAt, end = input.cursorPosition
         mentionAt = -1
         mentionPicker.close()
@@ -3686,7 +3685,7 @@ Item {
             input.remove(at, Math.max(at, Math.min(end, input.length)))
             const style = 'style="color:' + theme.brandForeground1 + '; text-decoration:none"'
             const icon = Qt.resolvedUrl("../assets/icons/contact-card-inline-" + (theme.dark ? "dark" : "light") + ".svg")
-            const html = people.map(p => '<img src="' + icon + '" width="20" height="20"><a href="' + escapeAttr('mention-contact:' + p.mri) + '" ' + style + '>' + escapeHtml(p.name) + '</a>&nbsp;').join("")
+            const html = people.map(p => '<img src="' + icon + '" width="20" height="20"><a href="' + theme.esc('mention-contact:' + p.mri) + '" ' + style + '>' + escapeHtml(p.name) + '</a>&nbsp;').join("")
             input.insert(at, html)
             input.cursorPosition = at + people.reduce((n, p) => n + 1 + p.name.length + 1, 0)
             root.shareAt = -1

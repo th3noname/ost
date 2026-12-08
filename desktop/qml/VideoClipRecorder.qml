@@ -1056,7 +1056,7 @@ Popup {
                 property bool loading: false
                 function load(t) {
                     loading = true
-                    text = t ? "<div style=\"line-height:200%\">" + t.replace(/&/g, "&amp;").replace(/</g, "&lt;").split("\n").join("</div><div style=\"line-height:200%\">") + "</div>" : "<div style=\"line-height:200%\"></div>"
+                    text = t ? "<div style=\"line-height:200%\">" + theme.esc(t).split("\n").join("</div><div style=\"line-height:200%\">") + "</div>" : "<div style=\"line-height:200%\"></div>"
                     loading = false
                 }
                 Component.onCompleted: load(rec.script)
@@ -1092,7 +1092,7 @@ Popup {
                 font.family: theme.font; font.pixelSize: promptSettings.fontSize
                 color: theme.onFill(teleprompter, theme.hc("#242424", "#FFFFFF"))
                 text: {
-                    const esc = w => w.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                    const esc = w => theme.esc(w)
                     let k = 0
                     const lines = rec.script.split("\n").map(line => line.split(" ").map(w => {
                         const html = k === teleprompter.word ? "<span style=\"background-color:#242424; color:#FFFFFF\">" + esc(w) + "</span>" : esc(w)

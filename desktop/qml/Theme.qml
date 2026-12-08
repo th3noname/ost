@@ -219,9 +219,17 @@ QtObject {
     /// #0000FF. Put it ahead of the HTML (and keep fragment markers out:
     /// Qt then imports only what lies between them).
     /// Plain text made safe to put inside rich text (StyledText or
-    /// RichText): & < > " ' as entities, so text from other people never
-    /// becomes markup (an <img> in it would load).
-    function esc(t) { return String(t === undefined || t === null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;") }
+    /// RichText) as text or a double-quoted attribute value: & < > " as
+    /// entities, so text from other people never becomes markup (an <img>
+    /// in it would load). The one escaper QML uses (html_text.mjs).
+    function esc(t) { return HtmlText.escape(t) }
+    /// Plain text as HTML (esc) with `re`'s matches (a global pattern, on
+    /// the text as typed) written as `replacement` ($1…$9: the groups,
+    /// escaped): a search term's bold, a typed name's highlight.
+    function escMarked(t, re, replacement) { return re ? HtmlText.escapeMarked(t, re, replacement) : esc(t) }
+    /// Plain text as HTML with the search terms marked (markTerms for
+    /// text that isn't HTML yet).
+    function markText(t, terms) { return escMarked(t, termPattern(terms), '$1<span style="background-color:' + findMark + '; color:#242424">$2</span>') }
     /// Markdown from a service (Copilot's notes) for Text.MarkdownText with
     /// nothing in it that loads: everywhere, code included, images become
     /// links (their text) and raw HTML shows as text (markdown_safe.mjs).

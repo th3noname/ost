@@ -737,6 +737,9 @@ QString codeLanguage(const QString &lang)
     return lang;
 }
 
+// Text and attribute values (always double-quoted) as HTML: & < > " as
+// entities, the one rule OST escapes by (theme.esc in QML, html_safe in
+// Rust). Every piece of text or attribute this file writes goes through it.
 QString escaped(const QString &s)
 {
     return s.toHtmlEscaped();

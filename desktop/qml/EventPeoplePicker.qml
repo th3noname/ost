@@ -169,7 +169,7 @@ Item {
                             Text {
                                 textFormat: Text.StyledText
                                 text: root.kind === "rooms"
-                                    ? "<font color='" + (row.modelData.availability === "Free" ? theme.greenForeground1 : theme.textSecondary) + "'>" + (row.modelData.availability === "Free" ? qsTr("Available") : row.modelData.availability === "Busy" ? qsTr("Busy") : theme.esc(row.modelData.availability || qsTr("Unknown"))) + "</font> · " + root.esc(row.modelData.email)
+                                    ? "<font color=\"" + (row.modelData.availability === "Free" ? theme.greenForeground1 : theme.textSecondary) + "\">" + (row.modelData.availability === "Free" ? qsTr("Available") : row.modelData.availability === "Busy" ? qsTr("Busy") : theme.esc(row.modelData.availability || qsTr("Unknown"))) + "</font> · " + theme.esc(row.modelData.email)
                                     : root.bolden(row.modelData.detail || row.modelData.email)
                                 font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
                             }
@@ -182,14 +182,13 @@ Item {
             }
         }
     }
-    function esc(t) { return String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;") }
     // The typed text in bold (Teams' match highlight).
     function bolden(t) {
         const q = input.text.trim(), s = String(t || "")
-        if (!q) return esc(s)
+        if (!q) return theme.esc(s)
         const i = s.toLowerCase().indexOf(q.toLowerCase())
-        if (i < 0) return esc(s)
-        return esc(s.slice(0, i)) + "<b>" + esc(s.slice(i, i + q.length)) + "</b>" + esc(s.slice(i + q.length))
+        if (i < 0) return theme.esc(s)
+        return theme.esc(s.slice(0, i)) + "<b>" + theme.esc(s.slice(i, i + q.length)) + "</b>" + theme.esc(s.slice(i + q.length))
     }
     function typeForTest(q) { input.forceActiveFocus(); input.text = q; search() }
     function pickFirstForTest() {

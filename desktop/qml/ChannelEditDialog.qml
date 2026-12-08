@@ -123,7 +123,7 @@ Popup {
         Text {
             width: parent.width
             textFormat: Text.StyledText
-            text: qsTr("Edit the <b>%1</b> channel").arg((dlg.channel.name || "").replace(/&/g, "&amp;").replace(/</g, "&lt;"))
+            text: qsTr("Edit the <b>%1</b> channel").arg(theme.esc(dlg.channel.name || ""))
             font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
             lineHeight: 28; lineHeightMode: Text.FixedHeight
             color: theme.text

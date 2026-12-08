@@ -55,7 +55,6 @@ Window {
     /// AI summary's notes and tasks ({notes, tasks}); null until loaded.
     property var aiNotes: null
     function loadAiNotes() { backend.eventsRequest("recapAINotes", tag + "ainotes", JSON.stringify({ recap: win.recap })) }
-    function escapeHtml(t) { return String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     /// Your Custom summary templates ({id, name}, newest first); null
     /// until they've come.
     property var templates: null
@@ -594,7 +593,7 @@ Window {
                                         id: l1Text
                                         x: 29; y: 6; width: parent.width - 29
                                         textFormat: Text.StyledText; wrapMode: Text.Wrap
-                                        text: (topic.modelData.title ? "<b>" + win.escapeHtml(topic.modelData.title) + ":</b> " : "") + win.escapeHtml(topic.modelData.summary)
+                                        text: (topic.modelData.title ? "<b>" + theme.esc(topic.modelData.title) + ":</b> " : "") + theme.esc(topic.modelData.summary)
                                         lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text
                                     }
                                     HoverHandler { enabled: (topic.modelData.details || []).length > 0; cursorShape: Qt.PointingHandCursor }
@@ -611,7 +610,7 @@ Window {
                                             id: l2Text
                                             x: 46.9; y: 6; width: parent.width - 46.9
                                             textFormat: Text.StyledText; wrapMode: Text.Wrap
-                                            text: "<b>" + win.escapeHtml(parent.modelData.topic) + ":</b> " + win.escapeHtml(parent.modelData.text)
+                                            text: "<b>" + theme.esc(parent.modelData.topic) + ":</b> " + theme.esc(parent.modelData.text)
                                             lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text
                                         }
                                     }
@@ -643,8 +642,8 @@ Window {
                                     id: taskText
                                     x: 31; width: parent.width - 31
                                     textFormat: Text.StyledText; wrapMode: Text.Wrap
-                                    text: (parent.modelData.title ? "<b>" + win.escapeHtml(parent.modelData.title) + ":</b> " : "") + win.escapeHtml(parent.modelData.text)
-                                          + (parent.modelData.title && parent.modelData.owner ? " (" + win.escapeHtml(parent.modelData.owner) + ")" : "")
+                                    text: (parent.modelData.title ? "<b>" + theme.esc(parent.modelData.title) + ":</b> " : "") + theme.esc(parent.modelData.text)
+                                          + (parent.modelData.title && parent.modelData.owner ? " (" + theme.esc(parent.modelData.owner) + ")" : "")
                                     lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text
                                 }
                             }
@@ -739,7 +738,7 @@ Window {
                             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "mention-16"; size: 16; color: theme.brand }
                             Text {
                                 textFormat: Text.StyledText
-                                text: "<b>" + String(modelData.speaker || "").replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</b> " + qsTr("mentioned you")
+                                text: "<b>" + theme.esc(modelData.speaker || "") + "</b> " + qsTr("mentioned you")
                                 font.family: theme.font; font.pixelSize: 14; color: theme.text
                             }
                         }
@@ -748,7 +747,7 @@ Window {
                             readonly property string raw: String(modelData.text || "")
                             text: {
                                 const t = raw, a = modelData.nameStart, n = modelData.nameLength
-                                const e = x => x.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                                const e = x => theme.esc(x)
                                 if (a >= 0 && n > 0 && a + n <= t.length) return e(t.slice(0, a)) + "<b>" + e(t.slice(a, a + n)) + "</b>" + e(t.slice(a + n))
                                 return e(t)
                             }

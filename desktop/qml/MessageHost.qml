@@ -101,7 +101,7 @@ Item {
     function insertPicked(m) {
         const box = root.emojiTarget || root.defaultBox
         if (box === root.defaultBox || box.acceptsMedia === true) box.insertMedia(m)
-        else if (m.kind === "emoji") box.insertText(String(m.unicode).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"))
+        else if (m.kind === "emoji") box.insertText(theme.esc(m.unicode))
     }
     // A GIF goes into the box as the preview the picker cached (rich text
     // fetches nothing from Giphy itself; TASK-0583). One picked before its
@@ -722,7 +722,7 @@ Item {
                 const sep = id.indexOf(";")
                 if (sep > 0) {
                     const name = id.slice(0, sep), doc = id.slice(sep + 1), file = backend.emoticonUrl(id, 20)
-                    if (!file) { const box = root.emojiTarget || root.defaultBox; if (box) box.insertText((":" + name + ":").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")); return }
+                    if (!file) { const box = root.emojiTarget || root.defaultBox; if (box) box.insertText(theme.esc(":" + name + ":")); return }
                     root.insertPicked({ src: file, kind: "custom", id: id, title: name, url: backend.customEmojiSendUrl(doc) })
                     return
                 }

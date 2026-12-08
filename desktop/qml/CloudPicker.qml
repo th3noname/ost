@@ -1392,7 +1392,7 @@ Popup {
         return ({ edit: "edit-16", comment: "comment-16", commentResponse: "arrow-reply-16", share: "share-16", mention: "mention-16" })[kind] || "edit-16"
     }
     function activityText(r) {
-        const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
+        const esc = s => theme.esc(s || "")
         const t = esc(r.activity).replace("{0}", "<b>" + esc(r.activity_user) + "</b>")
         return r.activity_time ? t + " · " + esc(r.activity_time) : t
     }

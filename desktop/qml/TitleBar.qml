@@ -344,11 +344,11 @@ Rectangle {
         if (box.scopeToken) add(box.scopeToken)
         for (const k of box.active) add(k.token)
         marks.sort((a, b) => a[0] - b[0])
-        const esc = x => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;")
+        const esc = x => theme.esc(x).replace(/ /g, "&nbsp;")
         let out = "", at = 0
         for (const [a, b] of marks) {
             if (a < at) continue
-            out += esc(t.slice(at, a)) + "<font color='" + theme.brand + "'>" + esc(t.slice(a, b)) + "</font>"
+            out += esc(t.slice(at, a)) + "<font color=\"" + theme.brand + "\">" + esc(t.slice(a, b)) + "</font>"
             at = b
         }
         return out + esc(t.slice(at))
@@ -1515,7 +1515,7 @@ Rectangle {
                             x: 12; y: 12; width: parent.width - 24 - (noteHover.hovered ? 56 : 0)
                             wrapMode: Text.Wrap
                             textFormat: Text.RichText
-                            text: "<style>.mention, .mention-me { color: " + theme.brandForeground1 + "; }</style>" + (root.statusNoteHtml || root.statusNote.replace(/&/g, "&amp;").replace(/</g, "&lt;"))
+                            text: "<style>.mention, .mention-me { color: " + theme.brandForeground1 + "; }</style>" + (root.statusNoteHtml || theme.esc(root.statusNote))
                             lineHeight: 20; lineHeightMode: Text.FixedHeight
                             font.family: theme.font; font.pixelSize: 14; color: theme.text
                         }
@@ -1787,7 +1787,7 @@ Rectangle {
                     { key: "FourHours", label: qsTr("4 hours") }, { key: "ThisWeek", label: qsTr("This week") }
                 ]
                 // Teams focuses the editor when the page opens.
-                function start() { saving = false; notePicker.asked = ({}); noteText.text = ""; noteText.insert(0, root.statusNote.replace(/&/g, "&amp;").replace(/</g, "&lt;")); pinBox.checked = root.statusNotePinned; clearPick.current = 0; noteText.mentionAt = -1; notePicker.close(); noteText.forceActiveFocus() }
+                function start() { saving = false; notePicker.asked = ({}); noteText.text = ""; noteText.insert(0, theme.esc(root.statusNote)); pinBox.checked = root.statusNotePinned; clearPick.current = 0; noteText.mentionAt = -1; notePicker.close(); noteText.forceActiveFocus() }
                 // A picked person goes in as Teams' editor puts them: one token
                 // per word of their name (sent as one mention), and no space
                 // after it, only a word joiner (TASK-0449: ComposeBox's
@@ -1798,7 +1798,7 @@ Rectangle {
                     noteText.mentionAt = -1; notePicker.close()
                     const words = String(p.name || "").split(/\s+/).filter(w => w)
                     const style = 'style="color:' + theme.brandForeground1 + '; text-decoration:none"'
-                    const html = words.map(w => '<a href="' + ('mention:' + p.mri).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;") + '" ' + style + '>' + w.replace(/&/g, "&amp;").replace(/</g, "&lt;") + '</a>').join("&nbsp;") + "&#x2060;"
+                    const html = words.map(w => '<a href="' + theme.esc('mention:' + p.mri) + '" ' + style + '>' + theme.esc(w) + '</a>').join("&nbsp;") + "&#x2060;"
                     noteText.remove(at, end)
                     noteText.insert(at, html)
                     noteText.cursorPosition = at + words.join(" ").length + 1

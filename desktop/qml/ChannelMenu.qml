@@ -445,13 +445,13 @@ Item {
         Text {
             width: parent.width; wrapMode: Text.Wrap
             textFormat: Text.StyledText
-            readonly property string esc: (deleteDialog.channel.name || "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
+            readonly property string esc: theme.esc(deleteDialog.channel.name || "")
             // A private channel has its own site, so Teams says its files go
             // too (measured 2026-11-09).
             text: deleteDialog.channel.channel_type === 1
                 ? qsTr("Are you sure you want to delete the <0>%1</0> channel? All files and conversations will be deleted.").arg(esc).replace("<0>", "<b>").replace("</0>", "</b>")
                 : deleteDialog.site ? qsTr("Are you sure you want to delete the <0>%1</0> channel? All conversations will be deleted. <1>Your files are still accessible here</1>.").arg(esc).replace("<0>", "<b>").replace("</0>", "</b>")
-                    .replace("<1>", "<a href=\"" + String(deleteDialog.site).replace(/"/g, "%22").replace(/</g, "%3C").replace(/>/g, "%3E") + "/Shared%20Documents/" + encodeURI(deleteDialog.channel.name || "") + "\">").replace("</1>", "</a>")
+                    .replace("<1>", () => "<a href=\"" + theme.esc(String(deleteDialog.site).replace(/"/g, "%22").replace(/</g, "%3C").replace(/>/g, "%3E") + "/Shared%20Documents/" + encodeURI(deleteDialog.channel.name || "")) + "\">").replace("</1>", "</a>")
                 : qsTr("Are you sure you want to delete the <0>%1</0> channel? All conversations will be deleted.").arg(esc).replace("<0>", "<b>").replace("</0>", "</b>") + " "
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
             linkColor: theme.brandForeground1

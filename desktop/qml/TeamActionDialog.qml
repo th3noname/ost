@@ -23,7 +23,7 @@ Popup {
     property string teamName: ""
     property bool checked: false
     signal confirmed(bool checked)
-    readonly property string esc: teamName.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    readonly property string esc: theme.esc(teamName)
     readonly property var spec: ({
         archive: {
             title: qsTr("Want to archive the %1 team?").arg(teamName),

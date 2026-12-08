@@ -2183,7 +2183,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.min(implicitWidth, parent.width - 11 - (mbSeries.visible ? 26 : 9))
                     elide: Text.ElideRight; textFormat: Text.StyledText
-                    text: (mb.allDay ? "" : theme.time(root.evStart(mb.ev)).replace(":00", "") + " ") + "<b>" + root.evTitle(mb.ev).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</b>"
+                    text: (mb.allDay ? "" : theme.time(root.evStart(mb.ev)).replace(":00", "") + " ") + "<b>" + theme.esc(root.evTitle(mb.ev)) + "</b>"
                     font.family: theme.font; font.pixelSize: 12; color: root.textOf(mb.ev, true)
                 }
                 FluentIcon {

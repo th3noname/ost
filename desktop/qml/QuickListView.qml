@@ -143,7 +143,6 @@ Rectangle {
     }
     // Teams' slice time: today's time, else month/day (Theme.sliceStamp).
     function stamp(t) { return theme.sliceStamp(t) }
-    function esc(t) { return (t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
 
     Rectangle {
         id: pane
@@ -445,8 +444,8 @@ Rectangle {
                     x: 80; y: row.rem ? row.remTextY : row.bodyY + 2; width: parent.width - 80 - (row.rem ? 36 : 52)
                     // The writer's picture sits at the start of the first line
                     // (the name 28 in, as in Teams web 2026-11-27).
-                    text: row.dm && !row.rem && row.modelData.sender_mri !== backend.userMri ? root.esc(row.modelData.preview)
-                        : "<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>" + root.esc(row.modelData.sender) + ": " + root.esc(row.modelData.preview)
+                    text: row.dm && !row.rem && row.modelData.sender_mri !== backend.userMri ? theme.esc(row.modelData.preview)
+                        : "<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>" + theme.esc(row.modelData.sender) + ": " + theme.esc(row.modelData.preview)
                     textFormat: Text.StyledText
                     wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                     font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight

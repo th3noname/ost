@@ -325,7 +325,7 @@ Popup {
 
     // What the query matched, in bold.
     function marked(text) {
-        const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        const esc = s => theme.esc(s)
         const q = query.toLowerCase()
         const i = q ? text.toLowerCase().indexOf(q) : -1
         if (i < 0) return esc(text)

@@ -1751,7 +1751,7 @@ Item {
                 width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
                 textFormat: Text.StyledText
-                text: (fc.modelData.actor ? "<b>" + root.esc(fc.modelData.actor) + "</b> " + root.esc(fc.modelData.rest) : root.esc(fc.modelData.reason))
+                text: (fc.modelData.actor ? "<b>" + theme.esc(fc.modelData.actor) + "</b> " + theme.esc(fc.modelData.rest) : theme.esc(fc.modelData.reason))
                 font.family: theme.font; font.pixelSize: 14; color: root.ink
             }
             Text {
@@ -1807,7 +1807,6 @@ Item {
     }
 
     /// Plain text for StyledText.
-    function esc(t) { return String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     /// Teams shows Summarize / Recap when Copilot is on for you.
     property bool copilotOn: false
     /// Summarize / Recap this meeting: OneDrive's Copilot pane with the file
@@ -2125,7 +2124,7 @@ Item {
                         lineHeight: 19.5; lineHeightMode: Text.FixedHeight
                         textFormat: Text.StyledText
                         readonly property var a: sr.modelData.activity || ({})
-                        text: (a.lead ? "<b>" + root.esc(a.lead) + "</b> " + root.esc(a.rest) : root.esc(a.rest || a.text)) + (a.time ? " " + root.esc(a.time) : "")
+                        text: (a.lead ? "<b>" + theme.esc(a.lead) + "</b> " + theme.esc(a.rest) : theme.esc(a.rest || a.text)) + (a.time ? " " + theme.esc(a.time) : "")
                         font.family: theme.font; font.pixelSize: 14; color: theme.pick("#5E5E5D", "#ADADAD", "#FFFFFF")
                     }
                 }

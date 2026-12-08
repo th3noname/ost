@@ -158,10 +158,9 @@ Popup {
     }
     function bolded(name) {
         const q = query.trim()
-        const e = String(name || "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
-        if (!q) return e
+        if (!q) return theme.esc(name || "")
         const re = new RegExp("(^|\\b)(" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi")
-        return e.replace(re, "$1<b>$2</b>")
+        return theme.escMarked(name || "", re, "$1<b>$2</b>")
     }
     function fileIcon() {
         const t = String(fileType || fileName.split(".").pop()).toLowerCase()

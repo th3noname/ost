@@ -8,7 +8,7 @@
    "unqualified": 26
   },
   "desktop/qml/ActivityView.qml": {
-   "unqualified": 103
+   "unqualified": 106
   },
   "desktop/qml/AddPeopleDialog.qml": {
    "missing-property": 1,
@@ -196,7 +196,7 @@
    "unqualified": 33
   },
   "desktop/qml/ChannelEditDialog.qml": {
-   "unqualified": 66
+   "unqualified": 67
   },
   "desktop/qml/ChannelEmailDialog.qml": {
    "unqualified": 49
@@ -206,7 +206,7 @@
    "unqualified": 96
   },
   "desktop/qml/ChannelMenu.qml": {
-   "unqualified": 66
+   "unqualified": 68
   },
   "desktop/qml/ChannelModeration.qml": {
    "unqualified": 78
@@ -219,7 +219,7 @@
    "unqualified": 41
   },
   "desktop/qml/ChannelWindow.qml": {
-   "unqualified": 44
+   "unqualified": 45
   },
   "desktop/qml/ChatBubble.qml": {
    "unqualified": 9
@@ -229,7 +229,7 @@
    "unqualified": 19
   },
   "desktop/qml/ChatRequestView.qml": {
-   "unqualified": 34
+   "unqualified": 35
   },
   "desktop/qml/ChatWindow.qml": {
    "unqualified": 11
@@ -355,7 +355,7 @@
   },
   "desktop/qml/DiscoverView.qml": {
    "missing-property": 5,
-   "unqualified": 180
+   "unqualified": 182
   },
   "desktop/qml/DownloadsFlyout.qml": {
    "unqualified": 49
@@ -389,7 +389,7 @@
    "unqualified": 10
   },
   "desktop/qml/EventPeoplePicker.qml": {
-   "unqualified": 35
+   "unqualified": 40
   },
   "desktop/qml/EventStagePreview.qml": {
    "missing-property": 5,
@@ -438,7 +438,7 @@
   },
   "desktop/qml/FindPane.qml": {
    "missing-property": 1,
-   "unqualified": 207
+   "unqualified": 209
   },
   "desktop/qml/FluentIcon.qml": {
    "unqualified": 1
@@ -455,7 +455,7 @@
   "desktop/qml/ForwardDialog.qml": {
    "import": 2,
    "missing-property": 2,
-   "unqualified": 78
+   "unqualified": 79
   },
   "desktop/qml/ForwardSelectBar.qml": {
    "unqualified": 22
@@ -512,7 +512,7 @@
    "unqualified": 95
   },
   "desktop/qml/KeyboardShortcuts.qml": {
-   "unqualified": 74
+   "unqualified": 75
   },
   "desktop/qml/LeaveChatDialog.qml": {
    "unqualified": 23
@@ -617,7 +617,7 @@
    "unqualified": 80
   },
   "desktop/qml/MentionsView.qml": {
-   "unqualified": 84
+   "unqualified": 86
   },
   "desktop/qml/MenuKeysTest.qml": {
    "unqualified": 9
@@ -647,7 +647,7 @@
   "desktop/qml/NewChat.qml": {
    "import": 2,
    "missing-property": 6,
-   "unqualified": 110
+   "unqualified": 111
   },
   "desktop/qml/NewChatWindow.qml": {
    "unqualified": 6
@@ -708,14 +708,14 @@
   "desktop/qml/PeopleTagPicker.qml": {
    "import": 2,
    "missing-property": 1,
-   "unqualified": 29
+   "unqualified": 30
   },
   "desktop/qml/PersonalCloudPicker.qml": {
    "missing-property": 4,
    "unqualified": 69
   },
   "desktop/qml/PersonalEventPage.qml": {
-   "unqualified": 165
+   "unqualified": 166
   },
   "desktop/qml/PersonalFilesTab.qml": {
    "unqualified": 111
@@ -809,7 +809,7 @@
   "desktop/qml/RecapWindow.qml": {
    "import": 2,
    "missing-property": 5,
-   "unqualified": 252
+   "unqualified": 254
   },
   "desktop/qml/RecordStartDialog.qml": {
    "unqualified": 29
@@ -863,7 +863,7 @@
    "unqualified": 49
   },
   "desktop/qml/SearchSuggest.qml": {
-   "unqualified": 158
+   "unqualified": 161
   },
   "desktop/qml/SectionDialog.qml": {
    "unqualified": 33
@@ -896,13 +896,13 @@
   "desktop/qml/ShareFileDialog.qml": {
    "import": 5,
    "missing-property": 6,
-   "unqualified": 101
+   "unqualified": 103
   },
   "desktop/qml/ShareForm.qml": {
    "unqualified": 99
   },
   "desktop/qml/ShareMeetingInviteDialog.qml": {
-   "unqualified": 31
+   "unqualified": 37
   },
   "desktop/qml/ShareToOutlookDialog.qml": {
    "unqualified": 1
@@ -959,7 +959,7 @@
    "unqualified": 29
   },
   "desktop/qml/TeamActionDialog.qml": {
-   "unqualified": 25
+   "unqualified": 26
   },
   "desktop/qml/TeamAppsView.qml": {
    "unqualified": 94
@@ -981,10 +981,6 @@
   },
   "desktop/qml/TestCallReport.qml": {
    "unqualified": 13
-  },
-  "desktop/qml/Theme.qml": {
-   "missing-property": 2,
-   "unqualified": 2
   },
   "desktop/qml/ThreadWindow.qml": {
    "unqualified": 1
@@ -1022,7 +1018,7 @@
    "import": 5,
    "incompatible-type": 1,
    "missing-property": 29,
-   "unqualified": 109
+   "unqualified": 110
   },
   "desktop/qml/VideoEffectsPane.qml": {
    "import": 3,
@@ -1057,7 +1053,7 @@
   "desktop/qml/VoicemailTransferPicker.qml": {
    "import": 2,
    "missing-property": 2,
-   "unqualified": 38
+   "unqualified": 39
   },
   "desktop/qml/WebApp.qml": {
    "import": 3

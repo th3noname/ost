@@ -5109,7 +5109,7 @@ Rectangle {
                                         wrapMode: Text.Wrap
                                         textFormat: Text.StyledText
                                         // Teams shows its [placeholders] bold in brand colour.
-                                        text: sug.modelData.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\[([^\]]*)\]/g, "<b><font color=\"" + theme.brandForeground1 + "\">[$1]</font></b>")
+                                        text: theme.esc(sug.modelData.text).replace(/\[([^\]]*)\]/g, "<b><font color=\"" + theme.brandForeground1 + "\">[$1]</font></b>")
                                         font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                                         color: theme.text
                                     }

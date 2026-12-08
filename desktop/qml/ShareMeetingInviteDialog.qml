@@ -35,13 +35,12 @@ Popup {
     readonly property string dayLine: isNaN(s) ? "" : s.toLocaleDateString(Qt.locale(), "dddd, MMMM d, yyyy")
     readonly property string timeLine: allDay || isNaN(s) ? "" : theme.time(s) + " - " + theme.time(e)
     readonly property string linkText: qsTr("%1 | Microsoft Teams | Meetup-Join").arg(subject)
-    function esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     function inviteText() {
         return [qsTr("%1 invited you to a Teams Meeting:").arg(firstName), subject, dayLine, timeLine].filter(x => !!x).join("\n") + "\n" + joinUrl
     }
     function inviteHtml() {
-        return "<b>" + esc(qsTr("%1 invited you to a Teams Meeting:").arg(firstName)) + "</b><br><br>" + esc(subject) + "<br>" + esc(dayLine)
-            + (timeLine ? "<br>" + esc(timeLine) : "") + "<br><br><a href=\"" + esc(joinUrl) + "\">" + esc(linkText) + "</a>"
+        return "<b>" + theme.esc(qsTr("%1 invited you to a Teams Meeting:").arg(firstName)) + "</b><br><br>" + theme.esc(subject) + "<br>" + theme.esc(dayLine)
+            + (timeLine ? "<br>" + theme.esc(timeLine) : "") + "<br><br><a href=\"" + theme.esc(joinUrl) + "\">" + theme.esc(linkText) + "</a>"
     }
     function copy() {
         backend.copyText(inviteText())

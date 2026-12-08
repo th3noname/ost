@@ -4063,7 +4063,7 @@ Window {
         readonly property bool wlFirstRun: !!window.wlBanner && window.wlBanner.kind === "firstRun"
         readonly property string wlRich: {
             if (!window.wlBanner) return ""
-            const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+            const esc = t => theme.esc(t)
             const title = wlFirstRun ? qsTr("Looks like you recently connected to the office network.")
                 : qsTr("Your work location was cleared because your device is no longer connected to Wi-Fi.")
             const body = !wlFirstRun ? qsTr("If this is a stationary device, set a permanent location to prevent this.")
@@ -6008,11 +6008,11 @@ Window {
         const channel = ch ? { teamId: t.id, teamName: t.name, channelId: ch.id, channelName: ch.name } : null
         // The agent's body is text: into the form's rich editor escaped, as
         // the Schedule path below sends it.
-        if (op === "edit") { rail.current = "calendar"; needCalendar().newAgentMeeting(channel, c.subject, c.start, c.duration, c.body ? "<p>" + String(c.body).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</p>" : ""); return }
+        if (op === "edit") { rail.current = "calendar"; needCalendar().newAgentMeeting(channel, c.subject, c.start, c.duration, c.body ? "<p>" + theme.esc(c.body) + "</p>" : ""); return }
         const s = new Date(c.start), end = new Date(s.getTime() + (c.duration || 30) * 60000)
         const iso = d => { const z = -d.getTimezoneOffset(), p = n => (n < 10 ? "0" : "") + n; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes()) + ":00" + (z >= 0 ? "+" : "-") + p(Math.floor(Math.abs(z) / 60)) + ":" + p(Math.abs(z) % 60) }
         window.agentMeetingPending = { m: m, e: e }
-        backend.calendarAction("schedule", JSON.stringify({ form: { subject: c.subject || "", start: iso(s), end: iso(end), allDay: false, attendees: [], location: c.location || "", bodyHtml: c.body ? "<p>" + String(c.body).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</p>" : "", online: true, channel: channel, showAs: "Busy", editingId: "", sendPersonalInvites: false, timeZone: "", templateId: "", guests: [] } }))
+        backend.calendarAction("schedule", JSON.stringify({ form: { subject: c.subject || "", start: iso(s), end: iso(end), allDay: false, attendees: [], location: c.location || "", bodyHtml: c.body ? "<p>" + theme.esc(c.body) + "</p>" : "", online: true, channel: channel, showAs: "Busy", editingId: "", sendPersonalInvites: false, timeZone: "", templateId: "", guests: [] } }))
     }
     /// The post an Activity item opens, or null (a chat's item, or a
     /// channel OST doesn't list: the conversation opens instead).
@@ -6137,9 +6137,9 @@ Window {
                         return
                     }
                     if (action.kind === "imBack") {
-                        const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                        const esc = s => theme.esc(s || "")
                         const target = m.sender_app ? "mention-bot:" + m.sender_mri + "|" + m.sender_app : "mention:" + m.sender_mri
-                        backend.sendThreadReply(channel, root, '<p><a href="' + esc(target).replace(/"/g, "&quot;") + '">' + esc(m.sender) + '</a>&nbsp;' + esc(action.text) + '</p>', "[]", "", false)
+                        backend.sendThreadReply(channel, root, '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(action.text) + '</p>', "[]", "", false)
                         return
                     }
                     if (action.kind === "botMention") Object.assign(action, { mentions: [{ mri: m.sender_mri, name: m.sender, appId: m.sender_app || "" }], quote: m })
@@ -6149,7 +6149,7 @@ Window {
                 onOpenImageViewer: (l, i, m) => window.showImages(activityChat, l, i, m)
                 onOpenFileRequested: f => fileViewer.show(f)
                 // A card's imBack (Hero / List / Adaptive): a reply in this thread.
-                onSend: text => backend.sendThreadReply(activityPostView.channelId, activityPostView.rootId, "<p>" + String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</p>", "[]", "", false)
+                onSend: text => backend.sendThreadReply(activityPostView.channelId, activityPostView.rootId, "<p>" + theme.esc(text) + "</p>", "[]", "", false)
                 // Add agent: the store for the thread's channel.
                 onOpenAgentStore: (id, isChannel) => agentStore.show(activityPostView.channelId, true)
                 // Another item's thread: nothing attached for one thread goes to
@@ -6533,9 +6533,9 @@ Window {
                 return
             }
             if (action.kind === "imBack") {
-                const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                const esc = s => theme.esc(s || "")
                 const target = m.sender_app ? "mention-bot:" + m.sender_mri + "|" + m.sender_app : "mention:" + m.sender_mri
-                const html = '<p><a href="' + esc(target).replace(/"/g, "&quot;") + '">' + esc(m.sender) + '</a>&nbsp;' + esc(action.text) + '</p>'
+                const html = '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(action.text) + '</p>'
                 if (conversation.isChannel) backend.sendThreadReply(backend.currentChatId, m.root_id || m.id, html, "[]", "", false)
                 else backend.sendRich(html)
                 return

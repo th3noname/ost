@@ -114,10 +114,9 @@ Rectangle {
     onVisibleChanged: if (visible) { keys.focusKey = ""; forceActiveFocus() }
 
     function stamp(t) { return theme.sliceStamp(t) }
-    function esc(t) { return (t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     // Your name, bold in Teams' mention colour.
     function highlighted(text) {
-        const t = esc(text), n = esc(root.myName)
+        const t = theme.esc(text), n = theme.esc(root.myName)
         if (!n) return t
         return t.split(n).join("<b><font color=\"" + theme.mentionMe + "\">" + n + "</font></b>")
     }
@@ -271,7 +270,7 @@ Rectangle {
                     id: preview
                     objectName: "mentionPreview"
                     x: 80; y: 34; width: root.paneWidth - 80 - 32
-                    text: (row.dm ? "" : "<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>" + root.esc(row.modelData.sender) + ": ")
+                    text: (row.dm ? "" : "<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>" + theme.esc(row.modelData.sender) + ": ")
                         + root.highlighted(row.modelData.preview)
                     textFormat: Text.StyledText
                     wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight

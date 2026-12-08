@@ -97,7 +97,7 @@ Item {
         // (Teams' empty lines before the separator.)
         return h.replace(/(<br\s*\/?>|\s|<div>\s*<\/div>)+$/i, "").replace(/(<div>)+$/i, "").trim()
     }
-    function plain(html) { return String(html || "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim() }
+    function plain(html) { return String(html || "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'").replace(/&amp;/g, "&").trim() }
     readonly property var attendees: (detail && detail.attendees && detail.attendees.length ? detail.attendees : (event.attendees || []))
         .filter(a => (a.kind || "") !== "organizer")
     function nameOf(a) { return a.name || a.address || "" }
@@ -155,7 +155,7 @@ Item {
     }
     function withMinutes(d, m) { const x = new Date(d); x.setHours(Math.floor(m / 60), m % 60, 0, 0); return x }
     function minutesOf(d) { return d.getHours() * 60 + d.getMinutes() }
-    function htmlOf(t) { return t.split("\n").map(l => "<p>" + l.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</p>").join("") }
+    function htmlOf(t) { return t.split("\n").map(l => "<p>" + theme.esc(l) + "</p>").join("") }
     readonly property string originalDetails: plain(ownDetails(detail.body_html))
     function formForSave() {
         // (All day: whole days, as many as the event had.)

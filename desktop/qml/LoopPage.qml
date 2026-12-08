@@ -99,7 +99,7 @@ Item {
     function pasteForTest(url) {
         web.runJavaScript("(() => { const f = document.querySelector('iframe'); const d = f && f.contentDocument; const a = d && d.activeElement;"
             + " if (!a) return 'no focus'; const t = new f.contentWindow.DataTransfer(); const u = " + JSON.stringify(url) + ";"
-            + " t.setData('text/plain', u); t.setData('text/html', '<a href=\"' + u.replace(/\"/g, '&quot;') + '\">' + u.replace(/</g, '&lt;') + '</a>');"
+            + " t.setData('text/plain', u); t.setData('text/html', " + JSON.stringify("<a href=\"" + theme.esc(url) + "\">" + theme.esc(url) + "</a>") + ");"
             + " const e = new f.contentWindow.ClipboardEvent('paste', { clipboardData: t, bubbles: true, cancelable: true }); a.dispatchEvent(e); return 'pasted ' + e.defaultPrevented })()",
             r => console.warn("LOOPHOST paste", r))
     }

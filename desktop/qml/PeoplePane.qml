@@ -509,7 +509,7 @@ Rectangle {
     /// The typed text in bold where the line starts with all of it (Teams:
     /// "OST Test 2" marks "OST Test 2", not "OST Test Room").
     function boldedPrefix(t, q) {
-        const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        const esc = s => theme.esc(String(s))
         const k = String(q || "").trim()
         return k && String(t).toLowerCase().indexOf(k.toLowerCase()) === 0 ? "<b>" + esc(String(t).slice(0, k.length)) + "</b>" + esc(String(t).slice(k.length)) : esc(t)
     }

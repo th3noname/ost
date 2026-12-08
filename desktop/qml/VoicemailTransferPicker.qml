@@ -75,7 +75,7 @@ Item {
     }
     // The typed text in bold where it matches the name (Teams' <b>).
     function marked(name) {
-        const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        const esc = s => theme.esc(s)
         const i = query ? name.toLowerCase().indexOf(query.toLowerCase()) : -1
         if (i < 0) return esc(name)
         return esc(name.slice(0, i)) + "<b>" + esc(name.slice(i, i + query.length)) + "</b>" + esc(name.slice(i + query.length))

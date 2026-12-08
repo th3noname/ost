@@ -515,6 +515,26 @@ mod tests {
             blocks_to_html(r#"[{"kind":"code","lang":"x\" onmouseover=\"alert(1)","text":"a"}]"#);
         assert!(html.contains(r#"class="language-plaintext""#), "{html}");
         assert!(!html.contains("onmouseover"), "{html}");
+        // Text, a link's address and code go out with & < > " as entities
+        // (richtext.cpp's `escaped`, the rule theme.esc follows): nothing
+        // typed becomes markup or ends an attribute.
+        let html = blocks_to_html(
+            r#"[{"kind":"p","html":"a &amp; b &lt;i&gt; &quot;q&quot; <a href=\"https://x.test/?a=1&amp;b=&quot;2&quot;\">l&lt;</a>"},
+                {"kind":"code","lang":"cpp","text":"if (a < b && c > \"d\") {}"}]"#,
+        );
+        assert!(
+            html.contains("a &amp; b &lt;i&gt; &quot;q&quot; "),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<a href="https://x.test/?a=1&amp;b=&quot;2&quot;">l&lt;</a>"#),
+            "{html}"
+        );
+        assert!(
+            html.contains("if (a &lt; b &amp;&amp; c &gt; &quot;d&quot;) {}"),
+            "{html}"
+        );
+        assert!(!html.contains("<i>"), "{html}");
         for lang in ["csharp", "objective-c", "c++", "f#", "plaintext"] {
             let html = blocks_to_html(&format!(
                 r#"[{{"kind":"code","lang":"{lang}","text":"a"}}]"#

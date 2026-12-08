@@ -4957,7 +4957,7 @@ QtObject {
                 c.focusEditor()
                 if (inChannel || file) {
                     // The text before the picture.
-                    const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                    const esc = t => theme.esc(t)
                     c.insertText(lines.slice(0, picAt + 1).map(l => esc(l.replace("[pic]", "").trim())).join("<br>") + "<br>")
                 }
                 if (file) { const sz = arg("--paste-picture-size=").split("x"); c.pictureForTest(file, parseInt(sz[0]) || 0, parseInt(sz[1]) || 0); log("pasted file", file, "media", c.mediaInUse()) }
@@ -4967,7 +4967,7 @@ QtObject {
             case 3: cap(""); if (Qt.application.arguments.indexOf("--paste-picture-send") < 0) { Qt.quit(); return } break
             case 4:
                 if (!inChannel && !file) c.insertText(text)
-                else if (picAt + 1 < lines.length) c.insertText("<br>" + lines.slice(picAt + 1).map(l => l.trim().replace(/&/g, "&amp;").replace(/</g, "&lt;")).join("<br>"))
+                else if (picAt + 1 < lines.length) c.insertText("<br>" + lines.slice(picAt + 1).map(l => theme.esc(l.trim())).join("<br>"))
                 break
             case 5: log("check", c.preSendCheck() || "fine"); conversation.sendForTest(); break
             case 10: {
@@ -7525,7 +7525,7 @@ QtObject {
         onTriggered: {
             const channel = arg[0], root = arg[1], text = arg.slice(2).join(" ")
             if (step === 0) backend.openThreadWindow(channel, root)
-            else if (step === 1) backend.sendThreadReply(channel, root, "<p>" + text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</p>", "[]", "", false)
+            else if (step === 1) backend.sendThreadReply(channel, root, "<p>" + theme.esc(text) + "</p>", "[]", "", false)
             else {
                 const all = backend.threadWindowsJson ? JSON.parse(backend.threadWindowsJson) : {}
                 const mine = (all[channel + ";messageid=" + root] || []).filter(m => m.mine && (m.text || "").indexOf(text) >= 0)
@@ -14978,7 +14978,7 @@ QtObject {
                 else if (c === "change") needPreJoin().changeAccountForTest(true)
                 else if (c === "change-close") needPreJoin().changeAccountForTest(false)
                 else if (c === "prejoin-cancel") needPreJoin().cancel()
-                else if (c === "send") conversation.adoptAndSend({ text: arg, html: "<p>" + arg.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/(https:\/\/[^\s<]+)/g, "<a href=\"$1\">$1</a>") + "</p>", media: [], importance: "", files: [], cloud: [], clip: null })
+                else if (c === "send") conversation.adoptAndSend({ text: arg, html: "<p>" + theme.esc(arg).replace(/(https:\/\/[^\s<]+)/g, "<a href=\"$1\">$1</a>") + "</p>", media: [], importance: "", files: [], cloud: [], clip: null })
                 else if (c === "people-empty") { if (personalPeople.item) personalPeople.item.data_ = { personal: true, contacts: [], blocked: [] } }
                 else if (c === "newchat") { rail.current = "chat"; window.startNewChat(); Qt.callLater(() => needNewChat().setFieldForTest(arg)) }
                 else if (c === "newchat-pick") needNewChat().pickFirstForTest()
@@ -16640,7 +16640,7 @@ QtObject {
             if (step === 0) {
                 rail.current = "chat"
                 log("existing", needNewChat().chatWith(mri))
-                window.newGroupMessage = JSON.stringify({ text: text, html: "<p>" + text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</p>", media: [], importance: "", files: [], cloud: [], clip: null })
+                window.newGroupMessage = JSON.stringify({ text: text, html: "<p>" + theme.esc(text) + "</p>", media: [], importance: "", files: [], cloud: [], clip: null })
                 backend.startExternalChat(mri, decodeURIComponent(arg("--external-start-name")))
             }
             else if (step === 6) { const c = conversation; log("chat", c.chatId, c.chatName, c.isGroup, c.externalOneOnOne, c.chatRequest, c.messages.filter(m => m.kind === "message").map(m => (m.sender || "") + ": " + m.text)); window.contentItem.grabToImage(r => r.saveToFile(dir + "external-start.png")) }

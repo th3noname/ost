@@ -1066,7 +1066,7 @@ Rectangle {
                 id: qcText
                 x: 32; y: 6; width: parent.width - 32
                 wrapMode: Text.Wrap; textFormat: Text.StyledText
-                text: qc.text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + (qc.required ? " <font color=\"#D13438\">*</font>" : "")
+                text: theme.esc(qc.text) + (qc.required ? " <font color=\"#D13438\">*</font>" : "")
                 font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -2520,7 +2520,7 @@ Rectangle {
                     }
                     Text {
                         height: 18; verticalAlignment: Text.AlignBottom; textFormat: Text.StyledText
-                        text: qsTr("They'll be invited when the event is published. Customize your invite preferences in the %1 tab.").arg("<b>" + qsTr("People & emails").replace("&", "&amp;") + "</b>")
+                        text: qsTr("They'll be invited when the event is published. Customize your invite preferences in the %1 tab.").arg("<b>" + theme.esc(qsTr("People & emails")) + "</b>")
                         font.family: theme.font; font.pixelSize: 12; color: theme.text
                     }
                     Item { width: 1; height: 28 }

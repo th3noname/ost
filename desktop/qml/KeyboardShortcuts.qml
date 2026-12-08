@@ -304,7 +304,7 @@ Popup {
                                             anchors.centerIn: parent
                                             textFormat: srow.marked ? Text.RichText : Text.PlainText
                                             text: srow.marked
-                                                ? root.keysOf(srow.modelData).split("+").map(k => "<span style=\"background-color:" + srow.markFill + "\"><b>" + k.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</b></span>").join(" + ")
+                                                ? root.keysOf(srow.modelData).split("+").map(k => "<span style=\"background-color:" + srow.markFill + "\"><b>" + theme.esc(k) + "</b></span>").join(" + ")
                                                 : root.keysOf(srow.modelData).split("+").join(" + ")
                                             font.family: theme.font; font.pixelSize: theme.base
                                             color: theme.text

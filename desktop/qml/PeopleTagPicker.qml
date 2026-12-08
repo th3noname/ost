@@ -34,7 +34,7 @@ Item {
     function bold(s, q) {
         const t = String(s || "")
         const i = q ? t.toLowerCase().indexOf(q.toLowerCase()) : -1
-        const esc = x => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        const esc = x => theme.esc(x)
         if (i < 0) return esc(t)
         return esc(t.slice(0, i)) + "<b>" + esc(t.slice(i, i + q.length)) + "</b>" + esc(t.slice(i + q.length))
     }

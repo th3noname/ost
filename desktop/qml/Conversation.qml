@@ -163,7 +163,7 @@ Rectangle {
         compose.focusEditor()
         if (action.quote) root.replyWithQuote(action.quote)
         for (const m of (action.mentions || [])) compose.insertMentionOf({ mri: m.mri, name: m.name, whole: true, appId: m.appId || "" })
-        if (action.text) compose.insertText(String(action.text).replace(/&/g, "&amp;").replace(/</g, "&lt;"))
+        if (action.text) compose.insertText(theme.esc(action.text))
     }
     // Threads layout (measured on winpc 2026-11-10): the conversation shows
     // each thread's first message as a chat bubble; under one with replies
@@ -1151,7 +1151,7 @@ Rectangle {
     }
     function forwardDialogForTest() { return msgHost.forwardDialogNow() }
     function reportDialogForTest() { return msgHost.reportDialogNow() }
-    function escapeHtml(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>") }
+    function escapeHtml(t) { return theme.esc(t).replace(/\n/g, "<br>") }
     function plainText() { return input.getText(0, input.length) }
     function setPlain(t) { input.clear(); if (t) input.insert(0, root.escapeHtml(t)) }
     function attachForTest(paths) { root.pendingFiles = paths; root.checkFileConflicts(paths) }
@@ -2957,7 +2957,7 @@ Rectangle {
                         if (msg.recordingRow) {
                             const e = msg.modelData.event
                             const t = root.escapeHtml(msg.modelData.text)
-                            return e.kind === "RecordingSaved" && e.value && e.link ? t + " <a href=\"" + e.link.replace(/"/g, "&quot;") + "\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">" + qsTr("Remove expiration", "messaging:kads6v9uz") + "</a>" : t
+                            return e.kind === "RecordingSaved" && e.value && e.link ? t + " <a href=\"" + theme.esc(e.link) + "\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">" + qsTr("Remove expiration", "messaging:kads6v9uz") + "</a>" : t
                         }
                         // "{name} added <b>{app}</b> here." (Teams bolds the app).
                         if (msg.appAdded) {
@@ -3116,7 +3116,7 @@ Rectangle {
                     readonly property bool externalTag: !msg.modelData.ai_agent && !root.compact && !msg.mine && !root.personal && Mri.isConsumer(msg.modelData.sender_mri)
                     text: agentTag || externalTag ? root.senderLabel(msg.modelData)
                         : root.compact
-                        ? "<b><font color=\"" + theme.text + "\">" + root.senderLabel(msg.modelData).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</font></b>&nbsp;&nbsp;" + root.stamp(msg.modelData.time) + (msg.modelData.edited && !msg.sendFailed ? "&nbsp;&nbsp;&nbsp;" + qsTr("Edited") : "") + (root.cardUpdated(msg.modelData.id) ? "&nbsp;&nbsp;&nbsp;" + qsTr("Updated") : "")
+                        ? "<b><font color=\"" + theme.text + "\">" + theme.esc(root.senderLabel(msg.modelData)) + "</font></b>&nbsp;&nbsp;" + root.stamp(msg.modelData.time) + (msg.modelData.edited && !msg.sendFailed ? "&nbsp;&nbsp;&nbsp;" + qsTr("Edited") : "") + (root.cardUpdated(msg.modelData.id) ? "&nbsp;&nbsp;&nbsp;" + qsTr("Updated") : "")
                         : (msg.mine ? "" : root.senderLabel(msg.modelData) + "  ") + root.stamp(msg.modelData.time)
                         + (msg.modelData.edited && !msg.sendFailed ? "   " + qsTr("Edited") : "")
                         + (root.cardUpdated(msg.modelData.id) ? "   " + qsTr("Updated") : "")
@@ -6479,7 +6479,7 @@ Rectangle {
             wrapMode: root.personal ? Text.Wrap : Text.NoWrap
             elide: root.personal ? Text.ElideNone : Text.ElideRight
             textFormat: Text.RichText
-            text: theme.linkCss(theme.brandForeground1, true) + externalBanner.text.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+            text: theme.linkCss(theme.brandForeground1, true) + theme.esc(externalBanner.text)
                 + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2167727\">" + qsTr("Learn more") + "</a>"
             font.family: theme.font; font.pixelSize: 12
             color: theme.text

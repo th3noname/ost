@@ -35,19 +35,18 @@ Rectangle {
     /// colorPaletteMarigoldBorder1 fill in NeutralForeground1 at regular
     /// weight, as rich text; plain text (with its elision) otherwise.
     readonly property color markFill: theme.pick("#F9E2AE", "#EAA300", "#000000")
-    function escaped(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     function marked(t) {
         if (!nameFilter) return t
         const low = t.toLowerCase()
         let out = "", from = 0, i = low.indexOf(nameFilter)
         while (i >= 0) {
-            out += escaped(t.substring(from, i))
+            out += theme.esc(t.substring(from, i))
                 + "<span style=\"background-color:" + markFill + ";color:" + theme.text + ";font-weight:400\">"
-                + escaped(t.substring(i, i + nameFilter.length)) + "</span>"
+                + theme.esc(t.substring(i, i + nameFilter.length)) + "</span>"
             from = i + nameFilter.length
             i = low.indexOf(nameFilter, from)
         }
-        return out + escaped(t.substring(from))
+        return out + theme.esc(t.substring(from))
     }
     function hasMark(t) { return !!nameFilter && (t || "").toLowerCase().indexOf(nameFilter) >= 0 }
     signal openItem(var item)

@@ -905,7 +905,7 @@ Item {
                             width: parent.width; wrapMode: Text.Wrap
                             bottomPadding: 16
                             textFormat: Text.RichText
-                            text: card.subjectText ? theme.markTerms(card.subjectText.replace(/&/g, "&amp;").replace(/</g, "&lt;"), root.markFor(card.post.id)) : ""
+                            text: card.subjectText ? theme.markText(card.subjectText, root.markFor(card.post.id)) : ""
                             font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
                             lineHeight: 25.7; lineHeightMode: Text.FixedHeight
                             color: theme.text
@@ -1659,7 +1659,7 @@ Item {
             onCancelled: { root.host.dropClipFor(pbox); root.host.editingId = "" }
         }
     }
-    function escapeForTest(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;") }
+    function escapeForTest(t) { return theme.esc(t) }
     function highlight(m) { return root.host ? root.host.highlight(m) : null }
     function conversationStamp(t) { return root.host ? root.host.conversationStamp(t) : "" }
 }

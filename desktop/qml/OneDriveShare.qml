@@ -890,7 +890,7 @@ Popup {
                     Avatar { x: 24; y: 129.56; size: 32; name: root.person ? root.person.name : ""; photoId: root.personPhoto(root.person) }
                     Text {
                         x: 64; y: 129.56; height: 32; verticalAlignment: Text.AlignVCenter; textFormat: Text.StyledText
-                        text: root.person ? root.escapeText(root.person.name) + " <b>" + (root.person.role === 2 ? qsTr("can edit") : qsTr("can view")) + "</b>" : ""
+                        text: root.person ? theme.esc(root.person.name || "") + " <b>" + (root.person.role === 2 ? qsTr("can edit") : qsTr("can view")) + "</b>" : ""
                         font.family: theme.font; font.pixelSize: 18; color: root.ink
                     }
                     Text { x: 24; y: 210.23; text: qsTr("Ways this person has access"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ink }
@@ -1036,7 +1036,6 @@ Popup {
         pendScope = linkScope; pendEdit = linkEdit; pendExpiration = expiration; pendPassword = password
         view = "settings"
     }
-    function escapeText(t) { return String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;") }
     function fileIconName() {
         const t = String(fileType || fileName.split(".").pop()).toLowerCase()
         return t === "txt" ? "ft-txt-20" : t === "docx" || t === "doc" ? "ft-docx-20" : t === "xlsx" ? "ft-xlsx-20" : t === "pptx" ? "ft-pptx-20" : t === "pdf" ? "ft-pdf-20" : "ft-txt-20"

@@ -160,7 +160,6 @@ Rectangle {
         const months = (n.getFullYear() - d.getFullYear()) * 12 + n.getMonth() - d.getMonth()
         return months <= 0 ? qsTr("This month") : months === 1 ? qsTr("Last month") : qsTr("Older")
     }
-    function escaped(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     // Two lines of `text` at `width`, ellipsised, with the terms marked.
     function clamped(text, width) {
         const words = String(text || "").split(/\s+/).filter(w => !!w)
@@ -186,14 +185,10 @@ Rectangle {
             while (last.length && rowMetrics.advanceWidth(last + "…") > width) last = last.slice(0, -1)
             lines[lines.length - 1] = last.replace(/\s+$/, "") + "…"
         }
-        return lines.map(l => theme.markTerms(escaped(l), terms)).join("<br>")
+        return lines.map(l => theme.markText(l, terms)).join("<br>")
     }
     // Bold the terms (a file row's second line).
-    function bolded(text) {
-        const re = theme.termPattern(terms)
-        const t = escaped(text)
-        return re ? t.replace(re, "$1<b>$2</b>") : t
-    }
+    function bolded(text) { return theme.escMarked(text, theme.termPattern(terms), "$1<b>$2</b>") }
     FontMetrics { id: rowMetrics; font.family: theme.font; font.pixelSize: 14 }
     FontMetrics { id: chipMetrics; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold }
     FontMetrics { id: plainChip; font.family: theme.font; font.pixelSize: 12 }
@@ -613,10 +608,9 @@ Rectangle {
     // The typed start of each word in bold.
     function boldPrefix(t, q) {
         q = String(q || "").trim()
-        const e = escaped(t)
-        if (!q) return e
+        if (!q) return theme.esc(t)
         const re = new RegExp("(^|[\\s.@-])(" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi")
-        return e.replace(re, "$1<b>$2</b>")
+        return theme.escMarked(t, re, "$1<b>$2</b>")
     }
 
     // Results.
@@ -695,7 +689,7 @@ Rectangle {
                         visible: hitRow.hasSubject
                         x: 41; y: 24.2; width: parent.width - 41
                         textFormat: Text.RichText
-                        text: hitRow.hasSubject ? theme.markTerms(pane.escaped(hitRow.modelData.subject), pane.terms) : ""
+                        text: hitRow.hasSubject ? theme.markText(hitRow.modelData.subject, pane.terms) : ""
                         elide: Text.ElideRight; maximumLineCount: 1
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
                         font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, theme.text)

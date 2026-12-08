@@ -143,7 +143,7 @@ Rectangle {
     // and the second line ("OST Test 2", "OST-TEST2",
     // "ostguest02@osttestlab2611…").
     function marked(t) {
-        const esc = x => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        const esc = t => theme.esc(t)
         const terms = field.text.trim().toLowerCase().split(/\s+/).filter(x => x.length > 0)
         if (!t || terms.length === 0) return esc(t || "")
         let out = "", i = 0

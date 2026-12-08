@@ -379,8 +379,8 @@ Column {
                             width: group.width; wrapMode: Text.Wrap
                             textFormat: Text.StyledText
                             readonly property string who: (modelData.from || []).map(f => root.nameOf(f) || qsTr("Unknown user", "messaging:k5wwwkm51")).join(", ")
-                            text: (index + 1) + ". " + String(modelData.question).replace(/&/g, "&amp;").replace(/</g, "&lt;")
-                                + (who ? " <font color=\"" + theme.textSecondary + "\">- " + who.replace(/</g, "&lt;") + "</font>" : "")
+                            text: (index + 1) + ". " + theme.esc(modelData.question)
+                                + (who ? " <font color=\"" + theme.textSecondary + "\">- " + theme.esc(who) + "</font>" : "")
                             lineHeight: 20; lineHeightMode: Text.FixedHeight
                             font.family: theme.font; font.pixelSize: 14
                             color: theme.text

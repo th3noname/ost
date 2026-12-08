@@ -272,7 +272,7 @@ Window {
         busy: win.messages.length === 0
         host: host
         canOpenFiles: true
-        onReply: (rootId, text) => backend.sendThreadReply(win.channelId, rootId, text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>"), "[]", "", false)
+        onReply: (rootId, text) => backend.sendThreadReply(win.channelId, rootId, theme.esc(text).replace(/\n/g, "<br>"), "[]", "", false)
         onReact: (id, key, on) => backend.toggleReaction(id, key, on)
         posting: win.posting
         onStartPost: { win.posting = true; compose.focusSubject() }

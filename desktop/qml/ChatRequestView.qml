@@ -173,8 +173,8 @@ Rectangle {
             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
             textFormat: Text.RichText
             text: theme.linkCss(theme.brandForeground1, true)
-                + qsTr("By selecting Accept, you agree to receive future communications and share some account information such as your name and status with %1 (External). To limit communications, you can block them at any time.", "messaging:k9lkmkyv7")
-                    .arg(root.personName).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                + theme.esc(qsTr("By selecting Accept, you agree to receive future communications and share some account information such as your name and status with %1 (External). To limit communications, you can block them at any time.", "messaging:k9lkmkyv7")
+                    .arg(root.personName))
                 + " <a href=\"" + root.learnMoreUrl + "\">" + qsTr("Learn more") + "</a>"
             font.family: theme.font; font.pixelSize: 12; lineHeight: 17; lineHeightMode: Text.FixedHeight
             color: theme.textStrong

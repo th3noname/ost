@@ -3063,7 +3063,7 @@ Window {
                     visible: sub.updatedBy !== ""
                     anchors.right: parent.right; y: 22.1; width: Math.min(implicitWidth, parent.width / 2 - 12)
                     elide: Text.ElideRight; textFormat: Text.StyledText
-                    text: qsTr("Last updated by <0>%1</0>").replace("<0>", "<b>").replace("</0>", "</b>").arg(sub.updatedBy.replace(/&/g, "&amp;").replace(/</g, "&lt;"))
+                    text: qsTr("Last updated by <0>%1</0>").replace("<0>", "<b>").replace("</0>", "</b>").arg(theme.esc(sub.updatedBy))
                     color: production.ink; font.family: theme.font; font.pixelSize: 13; lineHeight: 18.6; lineHeightMode: Text.FixedHeight
                 }
                 Rectangle {

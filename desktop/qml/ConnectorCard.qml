@@ -34,9 +34,8 @@ Item {
 
     // Markdown as Teams renders it in these cards: paragraphs and "- " / "* "
     // lists, inline bold, italic and links.
-    function esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     function inline(t, md) {
-        let s = esc(t)
+        let s = theme.esc(t)
         if (!md) return s
         const link = theme.brandLink
         s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (m, label, url) => "<a href=\"" + url.replace(/"/g, "%22") + "\" style=\"color:" + link + ";text-decoration:none\">" + label + "</a>")

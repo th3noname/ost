@@ -72,9 +72,6 @@ Rectangle {
         const p = person(id)
         return p ? !!p.guest : (id || "").startsWith("8:teamsvisitor:")
     }
-    function escaped(t) {
-        return (t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    }
     function timeText(ms) { return theme.time(new Date(ms)) }
 
     Item {
@@ -279,7 +276,7 @@ Rectangle {
                 textFormat: TextEdit.RichText
                 text: row.speech
                     ? "<style>p { line-height: 20px; -qt-line-height-type: fixed; margin: 0; }</style><p>"
-                      + root.escaped(root.filterProfanity ? (row.modelData.text || row.modelData.rawText || "")
+                      + theme.esc(root.filterProfanity ? (row.modelData.text || row.modelData.rawText || "")
                                                           : (row.modelData.rawText || row.modelData.text || "")) + "</p>"
                     : ""
                 font.family: theme.font; font.pixelSize: 14

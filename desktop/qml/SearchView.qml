@@ -230,9 +230,8 @@ Rectangle {
         const days = Math.round((dayStart(new Date()) - dayStart(d)) / 86400000)
         return days === 0 ? theme.time(d) : d.getFullYear() === new Date().getFullYear() ? theme.dateNoYear(d) : theme.date(d)
     }
-    function escaped(t) { return String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
-    function bold(t) { const re = theme.termPattern(terms); const e = escaped(t); return re ? e.replace(re, "$1<b>$2</b>") : e }
-    function marked(t) { return theme.markTerms(escaped(t), terms) }
+    function bold(t) { return theme.escMarked(t, theme.termPattern(terms), "$1<b>$2</b>") }
+    function marked(t) { return theme.markText(t, terms) }
     function isMe(mri) { return (mri || "").toLowerCase() === (backend.userMri || "").toLowerCase() }
     function presenceOf(mri) { const m = members.find(m => (m.mri || "").toLowerCase() === (mri || "").toLowerCase()); return m ? m.presence || "" : "" }
     function feedback(kind) {
@@ -974,7 +973,7 @@ Rectangle {
                     x: 52; y: 17; width: parent.width - 52 - 16 - (mch2.hovered ? 220 : 0); height: 17.1
                     textFormat: Text.StyledText; elide: Text.ElideRight
                     text: mc.place ? root.bold(mc.place.team.name) + " &nbsp;›&nbsp; " + root.bold(mc.place.channel.name)
-                        : mc.notes ? qsTr("%1 (You)", "messaging:kdq26mx1z").arg(root.escaped(backend.userName)) : root.bold(root.chatName(mc.h.thread) || mc.h.sender_name || "")
+                        : mc.notes ? qsTr("%1 (You)", "messaging:kdq26mx1z").arg(theme.esc(backend.userName)) : root.bold(root.chatName(mc.h.thread) || mc.h.sender_name || "")
                     font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
                 }
                 Row {

@@ -522,7 +522,7 @@ FluentSurface {
                     Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "white" }
                     TapHandler {
                         onTapped: {
-                            const alt = altInput.text.trim().replace(/"/g, "&quot;")
+                            const alt = theme.esc(altInput.text.trim())
                             if (alt && pane.form) {
                                 const html = pane.form.bodyHtml().replace(/<img\b(?![^>]*\balt\s*=\s*"[^"]+")([^>]*)>/gi, (all, rest) => "<img alt=\"" + alt + "\"" + rest.replace(/\balt\s*=\s*""/i, "") + ">")
                                 pane.form.setBody(html); pane.form.markDirty(); pane.check()

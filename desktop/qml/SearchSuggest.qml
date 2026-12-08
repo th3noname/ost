@@ -149,13 +149,10 @@ FluentSurface {
 
     // Bold the typed words where a word starts with them (Teams marks
     // "release" in "Software_release": "_" separates words too).
-    function esc(t) { return String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     function bold(t) {
         const words = root.query.trim().split(/\s+/).filter(w => !!w).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-        const e = esc(t)
-        if (!words.length) return e
-        const re = new RegExp("(^|[^A-Za-z0-9])(" + words.map(w => esc(w)).join("|") + ")", "gi")
-        return e.replace(/(&[a-z]+;)|([^&]+)/g, (m, ent, text) => ent ? ent : text.replace(re, "$1<b>$2</b>"))
+        if (!words.length) return theme.esc(t || "")
+        return theme.escMarked(t || "", new RegExp("(^|[^A-Za-z0-9])(" + words.join("|") + ")", "gi"), "$1<b>$2</b>")
     }
     function chatName(item) {
         if (item.title) return item.title
@@ -175,11 +172,11 @@ FluentSurface {
     function eventTime(e) {
         const s = new Date(e.start), en = new Date(e.end), now = new Date()
         if (isNaN(s) || isNaN(en)) return ""
-        if (s <= now && en >= now) return "<font color='" + theme.brand + "'>" + qsTr("Now") + "</font>"
+        if (s <= now && en >= now) return "<font color=\"" + theme.brand + "\">" + qsTr("Now") + "</font>"
         const mins = Math.floor((s - now) / 60000)
         if (s > now && mins <= 15)
-            return "<font color='" + theme.brand + "'>" + (mins > 1 ? qsTr("in %1 minutes").arg(mins) : qsTr("in %1 minute").arg(mins)) + "</font>"
-        return esc(qsTr("%1 %2 - %3").arg(theme.fmtDate(s, "dddd")).arg(theme.time(s)).arg(theme.time(en)))
+            return "<font color=\"" + theme.brand + "\">" + (mins > 1 ? qsTr("in %1 minutes").arg(mins) : qsTr("in %1 minute").arg(mins)) + "</font>"
+        return theme.esc(qsTr("%1 %2 - %3").arg(theme.fmtDate(s, "dddd")).arg(theme.time(s)).arg(theme.time(en)))
     }
     // A message's date: the time today, else the day (and year before this one).
     function messageDate(iso) {
@@ -426,19 +423,19 @@ FluentSurface {
                 Text {
                     width: parent.width; elide: Text.ElideRight; textFormat: Text.StyledText
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    text: pr.kind === "pcs" ? qsTr("%1 in all results").arg("<b>" + root.esc(pr.it.title) + "</b>")
-                        : pr.kind === "seemore" && pr.it.from ? (pr.it.query ? qsTr("See more messages for %1 from %2").arg("<b>" + root.esc(pr.it.query) + "</b>").arg("<b>" + root.esc(pr.it.from) + "</b>")
-                                                                          : qsTr("See more messages from %1").arg("<b>" + root.esc(pr.it.from) + "</b>"))
-                        : pr.kind === "seemore" ? root.esc(qsTr("See more messages for")) + " <b>" + root.esc(pr.it.query) + "</b>"
-                        : pr.kind === "chat" ? root.esc(pr.kql) + root.bold(root.chatName(pr.it))
-                        : root.esc(pr.kql) + root.bold(pr.it.plain_name && pr.kql ? pr.it.plain_name : (pr.it.name || pr.it.title || ""))
+                    text: pr.kind === "pcs" ? qsTr("%1 in all results").arg("<b>" + theme.esc(pr.it.title) + "</b>")
+                        : pr.kind === "seemore" && pr.it.from ? (pr.it.query ? qsTr("See more messages for %1 from %2").arg("<b>" + theme.esc(pr.it.query) + "</b>").arg("<b>" + theme.esc(pr.it.from) + "</b>")
+                                                                          : qsTr("See more messages from %1").arg("<b>" + theme.esc(pr.it.from) + "</b>"))
+                        : pr.kind === "seemore" ? theme.esc(qsTr("See more messages for")) + " <b>" + theme.esc(pr.it.query) + "</b>"
+                        : pr.kind === "chat" ? theme.esc(pr.kql) + root.bold(root.chatName(pr.it))
+                        : theme.esc(pr.kql) + root.bold(pr.it.plain_name && pr.kql ? pr.it.plain_name : (pr.it.name || pr.it.title || ""))
                     font.family: theme.font; font.pixelSize: 14; color: theme.onFill(pr, theme.text)
                 }
                 Text {
                     visible: !pr.glyph && pr.sub.length > 0
                     width: parent.width; elide: Text.ElideRight; textFormat: Text.StyledText
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
-                    text: pr.kind === "person" || (pr.kind === "chat" && root.mode === "goto") ? root.bold(pr.sub) : root.esc(pr.sub)
+                    text: pr.kind === "person" || (pr.kind === "chat" && root.mode === "goto") ? root.bold(pr.sub) : theme.esc(pr.sub)
                     font.family: theme.font; font.pixelSize: pr.kind === "person" ? 12 : 11
                     color: theme.onFill(pr, pr.kind === "person" ? theme.text : theme.textStrong)
                 }
@@ -502,7 +499,7 @@ FluentSurface {
                 x: 58; y: 7; width: parent.width - 58 - 60
                 wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                 textFormat: Text.StyledText; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                text: root.esc(mr.it.prefix) + root.bold(String(mr.it.title || "").replace(/\s+/g, " ").trim())
+                text: theme.esc(mr.it.prefix) + root.bold(String(mr.it.title || "").replace(/\s+/g, " ").trim())
                 font.family: theme.font; font.pixelSize: 14; color: theme.onFill(mr, theme.text)
             }
             Row {
@@ -558,7 +555,7 @@ FluentSurface {
             Text {
                 x: 58; width: parent.width - 74; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.StyledText; elide: Text.ElideRight
-                text: qsTr("Ask Copilot about") + " <b>" + root.esc(cr.it.title) + "</b>"
+                text: qsTr("Ask Copilot about") + " <b>" + theme.esc(cr.it.title) + "</b>"
                 font.family: theme.font; font.pixelSize: 14; color: theme.onFill(cr, theme.text)
             }
             Accessible.role: Accessible.ListItem

@@ -465,7 +465,6 @@ Item {
         return backend.safeRichHtml(r.html)
     }
     function unescapeHtml(s) { return String(s).replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&") }
-    function escapeHtml(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;") }
     /// A file link as the editor shows it: just its address, the icon 16 px
     /// (Qt draws the width attribute, Outlook its style's) and the name on
     /// the chip's #FAFAFA (Qt would turn the entity's id into a named
@@ -758,22 +757,22 @@ Item {
         // link around its icon: each part is an <a> of the same address).
         for (const href in bodyLinks) {
             const zw = "(?:\u200B|&#8203;|&#x200[bB];)?"
-            const a = "<a href=\"" + regexEscape(escapeHtml(href)) + "\"[^>]*>[\\s\\S]*?</a>"
+            const a = "<a href=\"" + regexEscape(theme.esc(href)) + "\"[^>]*>[\\s\\S]*?</a>"
             // (and any of its name Qt left outside the link, still on the
             // chip's colour)
             const rest = "(?:<span style=\"[^\"]*background-color:" + regexEscape(linkChip.toLowerCase()) + ";[^\"]*\">[^<]*</span>)*"
             html = html.replace(new RegExp(zw + "(?:" + a + ")+" + rest + zw, "i"), bodyLinks[href].replace(/\$/g, "$$$$"))
         }
         for (const href in bodyLinkIds)
-            html = html.replace(new RegExp("<a href=\"" + regexEscape(escapeHtml(href)) + "\""), m => m + " id=\"" + bodyLinkIds[href] + "\"")
+            html = html.replace(new RegExp("<a href=\"" + regexEscape(theme.esc(href)) + "\""), m => m + " id=\"" + bodyLinkIds[href] + "\"")
         for (const src in bodyPictures) {
-            const re = new RegExp("<img\\b[^>]*\\ssrc=\"" + regexEscape(escapeHtml(src)) + "\"[^>]*>", "g")
+            const re = new RegExp("<img\\b[^>]*\\ssrc=\"" + regexEscape(theme.esc(src)) + "\"[^>]*>", "g")
             html = html.replace(re, bodyPictures[src].replace(/\$/g, "$$$$"))
         }
         // The body's Loop component: Outlook's embedded Loop link.
         if (bodyLoop && bodyLoop.url && html.indexOf(bodyLoop.url) < 0)
-            html += "<a href=\"" + bodyLoop.url.replace(/&/g, "&amp;") + "\" class=\"OWAAutoLink none\" data-loopstyle=\"embedded\" style=\"display: block;\">"
-                  + String(bodyLoop.title || titleInput.text.trim()).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</a>"
+            html += "<a href=\"" + theme.esc(bodyLoop.url) + "\" class=\"OWAAutoLink none\" data-loopstyle=\"embedded\" style=\"display: block;\">"
+                  + theme.esc(bodyLoop.title || titleInput.text.trim()) + "</a>"
         return html
     }
     function form(send, audience) {
@@ -3400,7 +3399,7 @@ Item {
     function wrapSelection(open, close) {
         const s = editor.selectionStart, e = editor.selectionEnd
         if (s === e) { if (open.indexOf("<li>") >= 0) { editor.insert(s, open + close); markDirty() } return }
-        const t = escapeHtml(editor.getText(s, e))
+        const t = theme.esc(editor.getText(s, e))
         editor.remove(s, e)
         editor.insert(s, open + t + close)
         markDirty()
@@ -3411,7 +3410,7 @@ Item {
         if (!/^https?:\/\//.test(t)) return
         editor.remove(s, e)
         bodyLinkSet = bodyLink.toString()
-        editor.insert(s, "<a href=\"" + escapeHtml(t) + "\" style=\"color: " + bodyLinkSet + "\">" + escapeHtml(t) + "</a>")
+        editor.insert(s, "<a href=\"" + theme.esc(t) + "\" style=\"color: " + bodyLinkSet + "\">" + theme.esc(t) + "</a>")
         markDirty()
     }
     function pickRepeat(i) {
@@ -4477,10 +4476,10 @@ Item {
     function insertFileLink(url, name, icon) {
         editor.forceActiveFocus()
         const id = "OLK_Beautified_" + ([8, 4, 4, 4, 12].map(n => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join("")).join("-"))
-        const a = "<a href=\"" + escapeHtml(url) + "\" rel=\"noopener noreferrer\" id=\"" + id + "\" class=\"OWAAutoLink eScj0 none\" data-loopstyle=\"linkonly\""
+        const a = "<a href=\"" + theme.esc(url) + "\" rel=\"noopener noreferrer\" id=\"" + id + "\" class=\"OWAAutoLink eScj0 none\" data-loopstyle=\"linkonly\""
                 + " style=\"padding: 0px 1px; border-radius: 2px; user-select: text; background-color: rgb(250, 250, 250);\" data-ogsc=\"\">"
-                + "<img src=\"" + escapeHtml(icon) + "\" class=\"suRDx\" alt=\"\" role=\"presentation\" width=\"18\" height=\"18\" style=\"width: 16px; height: 16px; vertical-align: middle; padding: 0px 2px 2px 0px;\">"
-                + escapeHtml(name || url) + "</a>"
+                + "<img src=\"" + theme.esc(icon) + "\" class=\"suRDx\" alt=\"\" role=\"presentation\" width=\"18\" height=\"18\" style=\"width: 16px; height: 16px; vertical-align: middle; padding: 0px 2px 2px 0px;\">"
+                + theme.esc(name || url) + "</a>"
         const entity = "<span class=\"entityDelimiterBefore\">​</span><span class=\"_Entity _EType_OWALink _EId_OWALink _EReadonly_1\" style=\"display: inline-block;\"><span>"
                      + a + "</span></span><span class=\"entityDelimiterAfter\">​</span>"
         const l = Object.assign({}, bodyLinks); l[url] = entity; bodyLinks = l
@@ -4493,7 +4492,7 @@ Item {
     /// data address, a stock image as a JPEG at quality 50.
     function insertStockImage(r) {
         const local = "file://" + r.path
-        const alt = escapeHtml(r.alt || "")
+        const alt = theme.esc(r.alt || "")
         const p = Object.assign({}, bodyPictures)
         p[local] = r.sticker ? "<img src=\"" + r.dataUri + "\" alt=\"" + alt + "\" width=\"100\" height=\"100\" style=\"width: 100px; height: 100px; max-width: 729px;\">"
                              : "<img src=\"" + r.dataUri + "\" alt=\"" + alt + "\" style=\"max-width: 729px;\">"
@@ -4503,7 +4502,7 @@ Item {
         if (!r.sticker) { const k = Math.min(1, 729 / Math.max(1, r.width)); w = Math.round(r.width * k); h = Math.round(r.height * k) }
         // (The address escaped for its attribute; bodyHtml finds it again
         // by the same escaped form.)
-        editor.insert(editor.cursorPosition, "<img src=\"" + escapeHtml(local) + "\" width=\"" + w + "\" height=\"" + h + "\" />")
+        editor.insert(editor.cursorPosition, "<img src=\"" + theme.esc(local) + "\" width=\"" + w + "\" height=\"" + h + "\" />")
         markDirty()
     }
     function insertEmoji(e) {
@@ -4552,7 +4551,7 @@ Item {
         onAccepted: {
             const copied = backend.composePictureCopy(root.localPath(selectedFile))
             if (!copied) return
-            editor.insert(editor.cursorPosition, "<img src=\"" + root.escapeHtml("file://" + JSON.parse(copied).path) + "\" />")
+            editor.insert(editor.cursorPosition, "<img src=\"" + theme.esc("file://" + JSON.parse(copied).path) + "\" />")
             root.markDirty()
         }
     }

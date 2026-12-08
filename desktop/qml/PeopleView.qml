@@ -780,14 +780,14 @@ Item {
     /// The second line: the typed text in bold when the line starts with
     /// all of it (Teams: "OST" marks OST-TEST2, "OST Test 2" marks nothing).
     function boldedPrefix(t, q) {
-        const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        const esc = s => theme.esc(String(s))
         const k = String(q || "").trim()
         return k && String(t).toLowerCase().indexOf(k.toLowerCase()) === 0 ? "<b>" + esc(String(t).slice(0, k.length)) + "</b>" + esc(String(t).slice(k.length)) : esc(t)
     }
     /// The typed words in bold where a name starts with them (as Teams'
     /// picker marks them).
     function bolded(t, q) {
-        const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        const esc = s => theme.esc(String(s))
         const words = String(q || "").trim().toLowerCase().split(/\s+/).filter(w => !!w)
         if (!words.length) return esc(t)
         return String(t).split(/(\s+|-)/).map(part => {
@@ -869,7 +869,7 @@ Item {
             Text { text: qsTr("Delete contact", "jana:k7je5fz68"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
             Text {
                 width: 334; wrapMode: Text.Wrap; textFormat: Text.StyledText
-                text: qsTr("Do you want to delete the contact %1?").arg("<b>" + String(deleteDialog.contact ? deleteDialog.contact.name : "").replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</b>")
+                text: qsTr("Do you want to delete the contact %1?").arg("<b>" + theme.esc(deleteDialog.contact ? deleteDialog.contact.name : "") + "</b>")
                 font.family: theme.font; font.pixelSize: 14; color: theme.text
             }
             Row {

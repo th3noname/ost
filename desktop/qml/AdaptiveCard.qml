@@ -100,9 +100,6 @@ Item {
         else if (t === "action.togglevisibility") toggle(a.targetElements)
         else card.action(a, values)
     }
-    /// Text for an HTML attribute or element: nothing in it can close the
-    /// attribute or open a tag (issue #34).
-    function esc(v) { return String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;") }
     /// A card link's href, or "" for a link Teams wouldn't open (file:,
     /// smb:, other apps' schemes: shown as plain text, as Teams' sanitizer
     /// leaves them).
@@ -116,7 +113,7 @@ Item {
         const links = []
         let s = String(t).replace(/[\u0001-\u0003]/g, "")
             .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, url) => { const h = card.href(url); if (!h) return label; links.push(h); return "\u0001" + (links.length - 1) + "\u0002" + label + "\u0003" })
-        s = s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        s = theme.esc(s)
         s = s.replace(/\*\*([^*]+)\*\*/g, '<b style="font-weight:700">$1</b>')
         s = s.replace(/(^|[^\w*])\*([^*\n]+)\*(?!\*)/g, '$1<i>$2</i>')
         s = s.replace(/(^|[^\w])_([^_\n]+)_(?!\w)/g, '$1<i>$2</i>')
@@ -306,7 +303,7 @@ Item {
             horizontalAlignment: card.lc(e.horizontalAlignment, "left") === "center" ? Text.AlignHCenter : card.lc(e.horizontalAlignment, "left") === "right" ? Text.AlignRight : Text.AlignLeft
             text: theme.linkCss(linkColor) + (e.inlines || []).map(r => {
                 if (typeof r === "string") return card.markdown(r)
-                let t = card.esc(r.text || "")
+                let t = theme.esc(r.text || "")
                 const st = []
                 st.push("font-size:" + (card.sizePx[card.lc(r.size, "default")] || 14) + "px")
                 st.push("color:" + card.colorOf(r.color, r.isSubtle === true))

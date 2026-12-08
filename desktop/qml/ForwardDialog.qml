@@ -61,7 +61,7 @@ Popup {
     function bolded(name) {
         const q = root.query.trim()
         const i = name.toLowerCase().indexOf(q.toLowerCase())
-        const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+        const esc = t => theme.esc(t)
         return i < 0 || !q ? esc(name) : esc(name.slice(0, i)) + "<b>" + esc(name.slice(i, i + q.length)) + "</b>" + esc(name.slice(i + q.length))
     }
 

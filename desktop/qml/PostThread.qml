@@ -782,7 +782,7 @@ Item {
                         x: postItem.cx; y: 64; width: card.width - 18 - postItem.cx
                         wrapMode: Text.Wrap; bottomPadding: 16
                         textFormat: Text.RichText
-                        text: win.postSubject ? theme.markTerms(win.postSubject.replace(/&/g, "&amp;").replace(/</g, "&lt;"), win.markFor(postItem.m ? postItem.m.id : "")) : ""
+                        text: win.postSubject ? theme.markText(win.postSubject, win.markFor(postItem.m ? postItem.m.id : "")) : ""
                         font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
                         lineHeight: 25.7; lineHeightMode: Text.FixedHeight
                         color: theme.text

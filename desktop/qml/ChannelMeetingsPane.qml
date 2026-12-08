@@ -409,14 +409,12 @@ Rectangle {
                 }
         }
     }
-    function escaped(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     // The typed start of each word in bold.
     function boldPrefix(t, q) {
         q = String(q || "").trim()
-        const e = escaped(t)
-        if (!q) return e
+        if (!q) return theme.esc(t)
         const re = new RegExp("(^|[\\s.@-])(" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi")
-        return e.replace(re, "$1<b>$2</b>")
+        return theme.escMarked(t, re, "$1<b>$2</b>")
     }
     Rectangle { y: 61 + 45; width: parent.width; height: 1; color: theme.divider }
 
