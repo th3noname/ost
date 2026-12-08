@@ -1,0 +1,25 @@
+[package]
+name = "ost-gpui"
+version = "0.1.0"
+edition = "2024"
+description = "A keyboard-first GPUI front end over the OST engine"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "ost-gpui"
+path = "src/main.rs"
+
+[dependencies]
+teams-cli = { path = ".." }
+gpui-kit = "0.13"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+futures = "0.3"
+anyhow = "1"
+serde_json = "1"
+jiff = "=1.0.3"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+html5ever = "0.40"
+image = { version = "0.25", default-features = false }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

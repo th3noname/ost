@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>OST Meeting – Bildschirmfreigabe und Chat</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#0E1014}
+a{color:#8FA8FF}a:hover{color:#B7C6FF}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+</style>
+</helmet>
+<div style="min-height: 900px; display: flex; flex-direction: column; background: #0E1014; color: #E4E6EA; font-family: Inter, system-ui, sans-serif; font-size: 13px; line-height: 1.45">
+  <!-- Titelleiste -->
+  <div style="height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-bottom: 1px solid #23262D; background: #121419">
+    <span style="font-weight: 600; letter-spacing: 0.02em">OST</span>
+    <span style="display: flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 4px; background: #2A2116; color: #F0A14B; font-size: 12px; font-weight: 500"><span style="width: 7px; height: 7px; border-radius: 50%; background: #F0A14B"></span>Sprint-Review · 23:41</span>
+    <span style="color: #8A919C; font-size: 12px">Aufnahme aus · Untertitel an</span>
+    <button style="margin-left: auto; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #2A2E36; border-radius: 6px; background: #181B21; color: #A3A9B3">Suchen oder Befehl … <span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 1px 6px; border: 1px solid #2F333C; border-radius: 4px">Ctrl K</span></button>
+  </div>
+
+  <div style="flex: 1; display: flex; flex-wrap: wrap; min-height: 0">
+    <!-- Rail (eingeklappte Sidebar) -->
+    <nav aria-label="Bereiche" style="width: 52px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0; border-right: 1px solid #23262D; background: #121419">
+      <sc-for list="{{rail}}" as="r" hint-placeholder-count="6">
+        <button aria-label="{{r.label}}" style="{{r.style}}"><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 500">{{r.short}}</span></button>
+      </sc-for>
+    </nav>
+
+    <!-- Bühne -->
+    <section style="flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid #23262D">
+      <div style="height: 34px; display: flex; align-items: stretch; border-bottom: 1px solid #23262D; background: #121419; font-size: 12px">
+        <span style="display: flex; align-items: center; gap: 6px; padding: 0 12px; background: #0E1014; border-top: 2px solid #F0A14B">Sprint-Review</span>
+        <span style="display: flex; align-items: center; padding: 0 12px; color: #8A919C">Plattform-Team</span>
+        <span style="margin-left: auto; display: flex; align-items: center; gap: 4px; padding: 0 8px">
+          <button style="padding: 2px 8px; border-radius: 4px; background: #1E2129">Bühne</button>
+          <button style="padding: 2px 8px; border-radius: 4px; color: #A3A9B3">Galerie 3×3</button>
+          <button style="padding: 2px 8px; border-radius: 4px; color: #A3A9B3">Ablösen</button>
+        </span>
+      </div>
+      <div style="flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 12px">
+        <!-- Freigabe -->
+        <div style="flex: 1; min-height: 380px; position: relative; border-radius: 8px; background: #181B21; border: 1px solid #23262D; display: flex; align-items: center; justify-content: center">
+          <div style="width: 78%; display: flex; flex-direction: column; gap: 10px">
+            <div style="height: 14px; width: 40%; border-radius: 3px; background: #2A2E36"></div>
+            <div style="height: 10px; width: 85%; border-radius: 3px; background: #23262D"></div>
+            <div style="height: 10px; width: 70%; border-radius: 3px; background: #23262D"></div>
+            <div style="height: 150px; border-radius: 6px; background: #1E2129; border: 1px dashed #3A3F49; display: flex; align-items: center; justify-content: center; color: #8A919C">Bildschirmfreigabe von Mara Schulz · 1920×1080</div>
+          </div>
+          <span style="position: absolute; left: 10px; bottom: 10px; padding: 2px 8px; border-radius: 4px; background: #0E1014; font-size: 12px">Mara Schulz teilt ihren Bildschirm</span>
+          <span style="position: absolute; right: 10px; top: 10px; display: flex; gap: 6px">
+            <button style="padding: 2px 8px; border-radius: 4px; background: #0E1014; font-size: 12px">Zoom 100 %</button>
+            <button style="padding: 2px 8px; border-radius: 4px; background: #0E1014; font-size: 12px">Steuerung anfragen</button>
+          </span>
+        </div>
+        <!-- Filmstreifen -->
+        <div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px">
+          <sc-for list="{{tiles}}" as="t" hint-placeholder-count="6">
+            <div style="{{t.style}}">
+              <span style="font-size: 18px; font-weight: 600; color: {{t.color}}">{{t.initials}}</span>
+              <span style="position: absolute; left: 6px; bottom: 5px; font-size: 11px; padding: 0 5px; border-radius: 3px; background: #0E1014">{{t.name}}</span>
+              <sc-if value="{{t.muted}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; right: 6px; bottom: 5px; font-size: 10px; padding: 0 4px; border-radius: 3px; background: #3A2020; color: #F29C9C">stumm</span></sc-if>
+              <sc-if value="{{t.hand}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; right: 6px; top: 5px; font-size: 10px; padding: 0 4px; border-radius: 3px; background: #F0A14B; color: #0E1014; font-weight: 600">Hand</span></sc-if>
+            </div>
+          </sc-for>
+        </div>
+        <!-- Untertitel -->
+        <div style="padding: 6px 10px; border-radius: 6px; background: #14171C; font-size: 12px"><span style="color: #8A919C">Tim Becker:</span> … und damit ist der Reconnect nach Suspend stabil, wir haben das über Nacht getestet.</div>
+      </div>
+      <!-- Steuerleiste -->
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid #23262D; background: #121419">
+        <sc-for list="{{controls}}" as="c" hint-placeholder-count="6">
+          <button style="{{c.style}}">{{c.label}} <span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #8A919C">{{c.key}}</span></button>
+        </sc-for>
+        <button style="margin-left: auto; padding: 6px 14px; border-radius: 6px; background: #D8504D; color: #FFFFFF; font-weight: 600">Verlassen</button>
+      </div>
+    </section>
+
+    <!-- Rechte Spalte: Teilnehmende + Chat -->
+    <aside style="flex: 1 1 340px; min-width: 0; max-width: 400px; display: flex; flex-direction: column; background: #121419">
+      <div style="display: flex; border-bottom: 1px solid #23262D; font-size: 12px">
+        <button style="flex: 1; padding: 9px 0; border-bottom: 2px solid {{accent}}">Chat</button>
+        <button style="flex: 1; padding: 9px 0; color: #A3A9B3">Teilnehmende 8</button>
+        <button style="flex: 1; padding: 9px 0; color: #A3A9B3">Lobby 1</button>
+      </div>
+      <div style="margin: 10px 12px 0; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #3A3F49; border-radius: 6px; font-size: 12px">
+        <span style="flex: 1">Kai Neumann wartet in der Lobby</span>
+        <button style="padding: 2px 10px; border-radius: 4px; background: {{accent}}; color: #0E1014; font-weight: 600">Zulassen</button>
+      </div>
+      <div style="flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 12px">
+        <sc-for list="{{chat}}" as="m" hint-placeholder-count="4">
+          <div>
+            <div style="display: flex; gap: 8px; align-items: baseline"><span style="font-weight: 600">{{m.name}}</span><span style="font-size: 11px; color: #8A919C">{{m.time}}</span></div>
+            <div>{{m.text}}</div>
+          </div>
+        </sc-for>
+      </div>
+      <div style="margin: 0 12px 12px; border: 1px solid #2F333C; border-radius: 8px; background: #14171C">
+        <label for="mchat" style="position: absolute; width: 1px; height: 1px; overflow: hidden">Nachricht an das Meeting</label>
+        <textarea id="mchat" rows="2" style="width: 100%; box-sizing: border-box; resize: none; border: 0; outline: none; background: transparent; color: #E4E6EA; padding: 8px 10px; font-family: 'JetBrains Mono', monospace; font-size: 12px">Link zum PR: [#312](https://…)</textarea>
+        <div style="padding: 4px 10px; border-top: 1px solid #23262D; font-size: 11px; color: #8A919C">Markdown · Enter senden</div>
+      </div>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#7C9CFF","options":["#7C9CFF","#5FD4C4","#C39BFF","#E4E6EA"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? '#7C9CFF';
+    const railBase = 'width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; ';
+    const rail = [
+      { short: 'Ak', label: 'Aktivität' }, { short: 'Ch', label: 'Chats' }, { short: 'Te', label: 'Teams' },
+      { short: 'Ka', label: 'Kalender' }, { short: 'An', label: 'Anrufe' }, { short: 'Mt', label: 'Laufendes Meeting', on: true }
+    ].map((r) => ({ ...r, style: railBase + (r.on ? 'background: #2A2116; color: #F0A14B' : 'color: #A3A9B3') }));
+    const tileBase = 'position: relative; aspect-ratio: 16 / 9; border-radius: 6px; background: #1E2129; display: flex; align-items: center; justify-content: center; ';
+    const tiles = [
+      { name: 'Tim Becker', initials: 'TB', color: '#9FD36B', speaking: true },
+      { name: 'Mara Schulz', initials: 'MS', color: '#E58AB0' },
+      { name: 'Lea Wagner', initials: 'LW', color: '#F0A14B', muted: true, hand: true },
+      { name: 'Jonas Keller', initials: 'JK', color: '#5FD4C4', muted: true },
+      { name: 'Du', initials: 'JA', color: '#7C9CFF', muted: true },
+      { name: '+3 weitere', initials: '+3', color: '#8A919C' }
+    ].map((t) => ({ muted: false, hand: false, ...t, style: tileBase + (t.speaking ? 'box-shadow: 0 0 0 2px #4CC38A' : 'border: 1px solid #23262D') }));
+    const btn = 'padding: 6px 12px; border-radius: 6px; border: 1px solid #2A2E36; display: flex; gap: 6px; align-items: center; ';
+    const controls = [
+      { label: 'Mikro aus', key: 'Ctrl Shift M', style: btn + 'background: #3A2020; border-color: #5A3030' },
+      { label: 'Kamera', key: 'Ctrl Shift O', style: btn },
+      { label: 'Teilen', key: 'Ctrl Shift E', style: btn },
+      { label: 'Hand', key: 'Ctrl Shift K', style: btn },
+      { label: 'Untertitel', key: '', style: btn + 'background: #1E2129' },
+      { label: 'Geräte', key: '', style: btn }
+    ];
+    const chat = [
+      { name: 'Lea Wagner', time: '14:12', text: 'Kann man die Folien danach haben?' },
+      { name: 'Mara Schulz', time: '14:13', text: 'Lege ich in den Kanal.' },
+      { name: 'Jonas Keller', time: '14:20', text: 'Frage zum Rollout kommt gleich per Hand.' }
+    ];
+    return { accent, rail, tiles, controls, chat };
+  }
+}
+</script>
+</body>
+</html>

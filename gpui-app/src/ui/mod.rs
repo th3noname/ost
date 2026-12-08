@@ -1,0 +1,11 @@
+//! Views. `workspace` is the root; each pane item kind has its own view.
+
+pub mod activity;
+pub mod calendar;
+pub mod chat;
+pub mod composer;
+pub mod meeting;
+pub mod palette;
+pub mod sidebar;
+pub mod widgets;
+pub mod workspace;

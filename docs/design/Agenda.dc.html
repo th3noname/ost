@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>OST Aktivität, Kalender und Befehlspalette</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#0E1014}
+a{color:#8FA8FF}a:hover{color:#B7C6FF}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+</style>
+</helmet>
+<div style="position: relative; min-height: 900px; display: flex; flex-direction: column; background: #0E1014; color: #E4E6EA; font-family: Inter, system-ui, sans-serif; font-size: 13px; line-height: 1.45">
+  <div style="height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-bottom: 1px solid #23262D; background: #121419">
+    <span style="font-weight: 600; letter-spacing: 0.02em">OST</span>
+    <span style="margin-left: auto; display: flex; align-items: center; gap: 6px; color: #A3A9B3"><span style="width: 8px; height: 8px; border-radius: 50%; background: #4CC38A"></span>Verfügbar</span>
+  </div>
+
+  <div style="flex: 1; display: flex; flex-wrap: wrap; min-height: 0">
+    <nav aria-label="Bereiche" style="width: 52px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0; border-right: 1px solid #23262D; background: #121419">
+      <sc-for list="{{rail}}" as="r" hint-placeholder-count="5">
+        <button aria-label="{{r.label}}" style="{{r.style}}"><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 500">{{r.short}}</span></button>
+      </sc-for>
+    </nav>
+
+    <!-- Aktivität -->
+    <section style="flex: 1 1 380px; min-width: 0; max-width: 460px; display: flex; flex-direction: column; border-right: 1px solid #23262D; background: #121419">
+      <div style="display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px">
+        <span style="font-weight: 600; font-size: 14px">Aktivität</span>
+        <span style="font-size: 11px; padding: 0 6px; border-radius: 8px; background: {{accent}}; color: #0E1014; font-weight: 600">3</span>
+        <button style="margin-left: auto; font-size: 11px; color: #A3A9B3">Alle gelesen <span style="font-family: 'JetBrains Mono', monospace">Shift Esc</span></button>
+      </div>
+      <div style="display: flex; gap: 4px; padding: 0 14px 8px; font-size: 11px">
+        <button style="padding: 2px 8px; border-radius: 4px; background: #1E2129">Alle</button>
+        <button style="padding: 2px 8px; border-radius: 4px; color: #A3A9B3">@ Erwähnungen</button>
+        <button style="padding: 2px 8px; border-radius: 4px; color: #A3A9B3">Antworten</button>
+        <button style="padding: 2px 8px; border-radius: 4px; color: #A3A9B3">Anrufe</button>
+      </div>
+      <sc-for list="{{feed}}" as="f" hint-placeholder-count="6">
+        <button style="{{f.style}}">
+          <span style="width: 26px; height: 26px; flex: none; border-radius: 50%; background: {{f.color}}; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 600; color: #0E1014">{{f.initials}}</span>
+          <span style="flex: 1; min-width: 0; text-align: left">
+            <span style="display: flex; justify-content: space-between; gap: 6px"><span style="font-weight: {{f.weight}}">{{f.title}}</span><span style="font-size: 11px; color: #8A919C; white-space: nowrap">{{f.time}}</span></span>
+            <span style="display: block; font-size: 12px; color: #A3A9B3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.preview}}</span>
+            <span style="display: block; font-size: 11px; color: #8A919C">{{f.context}}</span>
+          </span>
+        </button>
+      </sc-for>
+    </section>
+
+    <!-- Kalender: Arbeitswoche -->
+    <section style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+      <div style="display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid #23262D">
+        <span style="font-weight: 600; font-size: 14px">Kalender</span>
+        <span style="color: #A3A9B3">7.–11. Dezember 2026</span>
+        <span style="margin-left: auto; display: flex; gap: 4px; font-size: 12px">
+          <button style="padding: 2px 8px; border-radius: 4px; color: #A3A9B3">Tag</button>
+          <button style="padding: 2px 8px; border-radius: 4px; background: #1E2129">Arbeitswoche</button>
+          <button style="padding: 2px 8px; border-radius: 4px; color: #A3A9B3">Agenda</button>
+        </span>
+      </div>
+      <div style="flex: 1; display: grid; grid-template-columns: 44px repeat(5, minmax(0, 1fr)); overflow: hidden">
+        <div style="display: flex; flex-direction: column; padding-top: 32px">
+          <sc-for list="{{hours}}" as="h" hint-placeholder-count="9">
+            <div style="height: 60px; font-size: 11px; color: #8A919C; text-align: right; padding-right: 6px; box-sizing: border-box">{{h}}</div>
+          </sc-for>
+        </div>
+        <sc-for list="{{days}}" as="d" hint-placeholder-count="5">
+          <div style="position: relative; border-left: 1px solid #1C1F25; background: {{d.bg}}">
+            <div style="height: 32px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; border-bottom: 1px solid #23262D; color: {{d.headColor}}">{{d.label}}</div>
+            <sc-for list="{{d.events}}" as="e" hint-placeholder-count="2">
+              <div style="{{e.style}}">
+                <div style="font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{e.title}}</div>
+                <div style="font-size: 11px; color: #C9CDD4">{{e.meta}}</div>
+              </div>
+            </sc-for>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+  </div>
+
+  <!-- Befehlspalette -->
+  <div role="dialog" aria-label="Befehlspalette" style="position: absolute; top: 90px; left: 50%; transform: translateX(-50%); width: 600px; max-width: 92%; border: 1px solid #3A3F49; border-radius: 10px; background: #181B21; box-shadow: 0 24px 60px rgba(0,0,0,0.55); overflow: hidden">
+    <label for="palette" style="position: absolute; width: 1px; height: 1px; overflow: hidden">Befehl oder Ziel</label>
+    <input id="palette" value="> beitr" style="width: 100%; box-sizing: border-box; padding: 14px 16px; border: 0; border-bottom: 1px solid #2A2E36; outline: none; background: transparent; color: #E4E6EA; font-family: 'JetBrains Mono', monospace; font-size: 14px">
+    <sc-for list="{{palette}}" as="p" hint-placeholder-count="5">
+      <div style="{{p.style}}">
+        <span style="font-size: 11px; color: #8A919C; width: 70px">{{p.kind}}</span>
+        <span style="flex: 1">{{p.label}}</span>
+        <span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #8A919C">{{p.key}}</span>
+      </div>
+    </sc-for>
+    <div style="display: flex; gap: 14px; padding: 8px 16px; border-top: 1px solid #2A2E36; font-size: 11px; color: #8A919C">
+      <span>&gt; Befehle</span><span>@ Personen</span><span># Kanäle</span><span>/ Nachrichten suchen</span><span style="margin-left: auto">Enter öffnen · Ctrl Enter im Split</span>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#7C9CFF","options":["#7C9CFF","#5FD4C4","#C39BFF","#E4E6EA"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? '#7C9CFF';
+    const railBase = 'position: relative; width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; ';
+    const rail = [
+      { short: 'Ak', label: 'Aktivität', on: true }, { short: 'Ch', label: 'Chats' }, { short: 'Te', label: 'Teams' },
+      { short: 'Ka', label: 'Kalender', on: true }, { short: 'An', label: 'Anrufe' }
+    ].map((r) => ({ ...r, style: railBase + (r.on ? 'background: #1E2129; color: ' + accent : 'color: #A3A9B3') }));
+    const feed = [
+      { title: 'Mara Schulz hat dich erwähnt', preview: '@Du kannst du die Release-Notes gegenlesen?', context: 'Backend › releases', time: '12:14', initials: 'MS', color: '#E58AB0', unread: true },
+      { title: 'Antwort von Tim Becker', preview: 'Repro gefunden, liegt am Timer nach Resume.', context: 'Thread: Hotfix 0.5.3', time: '10:45', initials: 'TB', color: '#9FD36B', unread: true },
+      { title: 'Verpasster Anruf', preview: 'Lea Wagner · 0:00', context: 'Anruf', time: '09:58', initials: 'LW', color: '#F0A14B', unread: true },
+      { title: 'Jonas Keller hat reagiert', preview: '👍 auf: Ich übernehme den Changelog.', context: 'Plattform-Team', time: 'gestern', initials: 'JK', color: '#5FD4C4' },
+      { title: 'Zu Team hinzugefügt', preview: 'Design hat dich hinzugefügt', context: 'Team Design', time: 'Mo', initials: 'DE', color: '#C39BFF' }
+    ].map((f, i) => ({ ...f, weight: f.unread ? 600 : 400, style: 'width: 100%; display: flex; gap: 10px; padding: 8px 14px; border-top: 1px solid #1C1F25; ' + (i === 0 ? 'background: #1C2029; box-shadow: inset 2px 0 0 ' + accent : '') }));
+    const hours = ['8', '9', '10', '11', '12', '13', '14', '15', '16'];
+    const ev = (start, len, title, meta, kind) => {
+      const base = 'position: absolute; left: 4px; right: 4px; top: ' + (32 + (start - 8) * 60) + 'px; height: ' + (len * 60 - 4) + 'px; box-sizing: border-box; padding: 4px 6px; border-radius: 5px; font-size: 12px; overflow: hidden; ';
+      const look = kind === 'live' ? 'background: #2A2116; border: 1px solid #F0A14B' : kind === 'tentative' ? 'background: transparent; border: 1px dashed #4A5060' : 'background: #1A2033; border-left: 3px solid ' + accent;
+      return { title, meta, style: base + look };
+    };
+    const days = [
+      { label: 'Mo 7', events: [ev(9, 0.5, 'Daily Standup', 'Online'), ev(13, 1, 'Architektur-Runde', 'Raum 2.14')] },
+      { label: 'Di 8 · heute', today: true, events: [ev(9, 0.5, 'Daily Standup', 'Online'), ev(14, 1, 'Sprint-Review', 'läuft · Beitreten', 'live'), ev(11, 1, '1:1 Lea', 'Online')] },
+      { label: 'Mi 9', events: [ev(9, 0.5, 'Daily Standup', 'Online'), ev(10, 1.5, 'Release-Planung', 'Zusage offen', 'tentative')] },
+      { label: 'Do 10', events: [ev(9, 0.5, 'Daily Standup', 'Online'), ev(15, 1, 'Ops-Übergabe', 'Kanal-Meeting')] },
+      { label: 'Fr 11', events: [ev(9, 0.5, 'Daily Standup', 'Online')] }
+    ].map((d) => ({ ...d, bg: d.today ? '#11141A' : 'transparent', headColor: d.today ? accent : '#A3A9B3' }));
+    const pal = (kind, label, key, on) => ({ kind, label, key, style: 'display: flex; align-items: center; gap: 10px; padding: 8px 16px; ' + (on ? 'background: #232835; box-shadow: inset 2px 0 0 ' + accent : '') });
+    const palette = [
+      pal('Meeting', 'Sprint-Review beitreten (läuft seit 14:00)', 'Enter', true),
+      pal('Meeting', 'Release-Planung Mi 10:00 – Zusagen', ''),
+      pal('Befehl', 'Meeting jetzt starten in Plattform-Team', 'Ctrl Shift N'),
+      pal('Kanal', 'Backend › beitrag-reviews', ''),
+      pal('Befehl', 'Status: Beschäftigt bis 16:00', '')
+    ];
+    return { accent, rail, feed, hours, days, palette };
+  }
+}
+</script>
+</body>
+</html>

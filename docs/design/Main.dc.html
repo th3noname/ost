@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>OST Workspace – Chat und Kanal im Split</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#0E1014}
+a{color:#8FA8FF}a:hover{color:#B7C6FF}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+</style>
+</helmet>
+<div style="min-height: 900px; display: flex; flex-direction: column; background: #0E1014; color: #E4E6EA; font-family: Inter, system-ui, sans-serif; font-size: 13px; line-height: 1.45">
+  <!-- Titelleiste -->
+  <div style="height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-bottom: 1px solid #23262D; background: #121419">
+    <span style="font-weight: 600; letter-spacing: 0.02em">OST</span>
+    <button style="flex: 0 1 460px; margin: 0 auto; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #2A2E36; border-radius: 6px; background: #181B21; color: #A3A9B3">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+      <span style="flex: 1; text-align: left">Suchen oder Befehl …</span>
+      <span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 1px 6px; border: 1px solid #2F333C; border-radius: 4px">Ctrl K</span>
+    </button>
+    <span style="display: flex; align-items: center; gap: 6px; color: #A3A9B3"><span style="width: 8px; height: 8px; border-radius: 50%; background: #4CC38A"></span>Verfügbar</span>
+  </div>
+
+  <div style="flex: 1; display: flex; flex-wrap: wrap; min-height: 0">
+    <!-- Rail -->
+    <nav aria-label="Bereiche" style="width: 52px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0; border-right: 1px solid #23262D; background: #121419">
+      <sc-for list="{{rail}}" as="r" hint-placeholder-count="5">
+        <button aria-label="{{r.label}}" style="{{r.style}}">
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 500">{{r.short}}</span>
+          <sc-if value="{{r.badge}}" hint-placeholder-val="{{ false }}"><span style="position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; border-radius: 8px; background: {{accent}}; color: #0E1014; font-size: 10px; font-weight: 600; display: flex; align-items: center; justify-content: center">{{r.badge}}</span></sc-if>
+        </button>
+      </sc-for>
+    </nav>
+
+    <!-- Sidebar -->
+    <aside style="width: 272px; display: flex; flex-direction: column; border-right: 1px solid #23262D; background: #121419">
+      <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 8px">
+        <span style="font-weight: 600">Chats &amp; Kanäle</span>
+        <span style="display: flex; gap: 4px">
+          <button style="font-size: 11px; padding: 2px 8px; border-radius: 4px; background: #1E2129; color: #E4E6EA">Ungelesen</button>
+          <button style="font-size: 11px; padding: 2px 8px; border-radius: 4px; color: #A3A9B3">Alle</button>
+        </span>
+      </div>
+      <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+        <div style="padding: 10px 14px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #8A919C">{{g.title}}</div>
+        <sc-for list="{{g.items}}" as="c" hint-placeholder-count="3">
+          <button style="{{c.style}}">
+            <span style="width: 28px; height: 28px; flex: none; border-radius: {{c.radius}}; background: {{c.color}}; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: #0E1014">{{c.initials}}</span>
+            <span style="flex: 1; min-width: 0; text-align: left">
+              <span style="display: flex; justify-content: space-between; gap: 6px"><span style="font-weight: {{c.weight}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.name}}</span><span style="font-size: 11px; color: #8A919C">{{c.time}}</span></span>
+              <span style="display: block; font-size: 12px; color: #A3A9B3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.preview}}</span>
+            </span>
+            <sc-if value="{{c.unread}}" hint-placeholder-val="{{ false }}"><span style="width: 7px; height: 7px; flex: none; border-radius: 50%; background: {{accent}}"></span></sc-if>
+            <sc-if value="{{c.live}}" hint-placeholder-val="{{ false }}"><span style="font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 3px; background: #F0A14B; color: #0E1014">LIVE</span></sc-if>
+          </button>
+        </sc-for>
+      </sc-for>
+    </aside>
+
+    <!-- Panes -->
+    <main style="flex: 999 1 560px; min-width: 0; display: flex; flex-wrap: wrap">
+      <!-- Pane A: Gruppenchat -->
+      <section style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid #23262D">
+        <div style="height: 34px; display: flex; align-items: stretch; border-bottom: 1px solid #23262D; background: #121419; font-size: 12px">
+          <span style="display: flex; align-items: center; gap: 6px; padding: 0 12px; background: #0E1014; border-top: 2px solid {{accent}}">Plattform-Team <span style="color: #8A919C">×</span></span>
+          <span style="display: flex; align-items: center; padding: 0 12px; color: #8A919C">Lea Wagner</span>
+          <span style="display: flex; align-items: center; padding: 0 12px; color: #8A919C">+</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid #1C1F25">
+          <span style="font-weight: 600; font-size: 14px">Plattform-Team</span>
+          <span style="color: #8A919C">7 Personen</span>
+          <span style="margin-left: auto; display: flex; gap: 6px">
+            <button style="padding: 3px 10px; border: 1px solid #2A2E36; border-radius: 5px">Anrufen</button>
+            <button style="padding: 3px 10px; border: 1px solid #2A2E36; border-radius: 5px">Dateien</button>
+          </span>
+        </div>
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; overflow: hidden">
+          <div style="display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; color: #8A919C; font-size: 11px"><span style="flex: 1; height: 1px; background: #23262D"></span>Heute<span style="flex: 1; height: 1px; background: #23262D"></span></div>
+          <sc-for list="{{messages}}" as="m" hint-placeholder-count="4">
+            <div style="display: flex; gap: 10px; padding: 6px 8px; border-radius: 6px; background: {{m.bg}}">
+              <span style="width: 28px; height: 28px; flex: none; border-radius: 50%; background: {{m.color}}; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: #0E1014">{{m.initials}}</span>
+              <div style="flex: 1; min-width: 0">
+                <div style="display: flex; gap: 8px; align-items: baseline"><span style="font-weight: 600">{{m.name}}</span><span style="font-size: 11px; color: #8A919C">{{m.time}}</span></div>
+                <div style="white-space: pre-line">{{m.text}}</div>
+                <sc-if value="{{m.code}}" hint-placeholder-val="{{ false }}"><pre style="margin: 6px 0 0; padding: 8px 10px; border-radius: 5px; background: #181B21; border: 1px solid #23262D; font-family: 'JetBrains Mono', monospace; font-size: 12px; white-space: pre-wrap">{{m.code}}</pre></sc-if>
+                <sc-if value="{{m.reactions}}" hint-placeholder-val="{{ false }}"><div style="margin-top: 4px; display: inline-flex; gap: 4px; padding: 1px 8px; border: 1px solid #2A2E36; border-radius: 10px; font-size: 11px; color: #A3A9B3">{{m.reactions}}</div></sc-if>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+        <!-- Markdown-Composer -->
+        <div style="margin: 0 16px 14px; border: 1px solid #2F333C; border-radius: 8px; background: #14171C">
+          <label for="compose" style="position: absolute; width: 1px; height: 1px; overflow: hidden">Nachricht an Plattform-Team</label>
+          <textarea id="compose" rows="3" style="width: 100%; box-sizing: border-box; resize: none; border: 0; outline: none; background: transparent; color: #E4E6EA; padding: 10px 12px; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.5">**Release 0.6** geht morgen raus. @Jonas bitte noch `cargo deny` prüfen:
+- Changelog
+- Flatpak-Build</textarea>
+          <div style="display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-top: 1px solid #23262D; font-size: 11px; color: #8A919C">
+            <span style="font-family: 'JetBrains Mono', monospace">Markdown</span>
+            <span>Ctrl Shift P Vorschau</span>
+            <span>Ctrl U Datei</span>
+            <span style="margin-left: auto">Enter senden · Shift Enter Zeile</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pane B: Kanal-Thread -->
+      <section style="flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column">
+        <div style="height: 34px; display: flex; align-items: stretch; border-bottom: 1px solid #23262D; background: #121419; font-size: 12px">
+          <span style="display: flex; align-items: center; gap: 6px; padding: 0 12px; background: #0E1014; border-top: 2px solid #3A3F49">Backend › releases <span style="color: #8A919C">×</span></span>
+        </div>
+        <div style="padding: 10px 16px; border-bottom: 1px solid #1C1F25">
+          <div style="font-weight: 600; font-size: 14px">Thread: Hotfix 0.5.3</div>
+          <div style="color: #8A919C; font-size: 12px">Team Backend · 4 Antworten · du folgst</div>
+        </div>
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; overflow: hidden">
+          <sc-for list="{{thread}}" as="t" hint-placeholder-count="3">
+            <div style="padding-left: {{t.indent}}; border-left: {{t.rule}}">
+              <div style="display: flex; gap: 8px; align-items: baseline"><span style="font-weight: 600">{{t.name}}</span><span style="font-size: 11px; color: #8A919C">{{t.time}}</span></div>
+              <div>{{t.text}}</div>
+            </div>
+          </sc-for>
+        </div>
+        <!-- angedocktes Meeting -->
+        <div style="margin: 0 16px 14px; display: flex; gap: 10px; align-items: center; padding: 8px; border: 1px solid #F0A14B; border-radius: 8px; background: #1A1712">
+          <div style="width: 120px; height: 68px; flex: none; border-radius: 5px; background: #2A2620; display: flex; align-items: center; justify-content: center; color: #C9B79E; font-size: 11px">Video: Tim</div>
+          <div style="flex: 1; min-width: 0">
+            <div style="font-weight: 600">Daily Standup · 12:04</div>
+            <div style="font-size: 12px; color: #A3A9B3">5 Teilnehmende · Mikro aus</div>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <button style="padding: 3px 10px; border-radius: 5px; background: #F0A14B; color: #0E1014; font-weight: 600">Öffnen</button>
+            <button style="padding: 3px 10px; border-radius: 5px; border: 1px solid #4A3F30">Verlassen</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Statusleiste -->
+  <div style="height: 24px; display: flex; align-items: center; gap: 16px; padding: 0 12px; border-top: 1px solid #23262D; background: #121419; font-size: 11px; color: #8A919C">
+    <span style="display: flex; align-items: center; gap: 6px"><span style="width: 6px; height: 6px; border-radius: 50%; background: #4CC38A"></span>Push verbunden</span>
+    <span>Ctrl \ Split</span><span>Ctrl 1–9 Pane</span><span>Alt ↑↓ Chat wechseln</span>
+    <span style="margin-left: auto">RAM 112 MB</span>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#7C9CFF","options":["#7C9CFF","#5FD4C4","#C39BFF","#E4E6EA"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? '#7C9CFF';
+    const railBase = 'position: relative; width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; ';
+    const rail = [
+      { short: 'Ak', label: 'Aktivität', badge: '3' },
+      { short: 'Ch', label: 'Chats', badge: '', on: true },
+      { short: 'Te', label: 'Teams', badge: '' },
+      { short: 'Ka', label: 'Kalender', badge: '' },
+      { short: 'An', label: 'Anrufe', badge: '' }
+    ].map((r) => ({ ...r, style: railBase + (r.on ? 'background: #1E2129; color: ' + accent : 'color: #A3A9B3') }));
+    const row = (c, active) => ({
+      ...c,
+      weight: c.unread ? 600 : 400,
+      radius: c.channel ? '6px' : '50%',
+      style: 'width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 14px; ' + (active ? 'background: #1C2029; box-shadow: inset 2px 0 0 ' + accent : '')
+    });
+    const groups = [
+      { title: 'Angeheftet', items: [
+        row({ name: 'Plattform-Team', initials: 'PT', color: '#7C9CFF', time: '12:10', preview: 'Jonas: Flatpak baut wieder', unread: true }, true),
+        row({ name: 'Backend › releases', initials: 'BE', color: '#5FD4C4', channel: true, time: '11:52', preview: 'Hotfix 0.5.3 – 4 Antworten', unread: true })
+      ]},
+      { title: 'Ungelesen', items: [
+        row({ name: 'Lea Wagner', initials: 'LW', color: '#F0A14B', time: '11:40', preview: 'Kannst du kurz auf den PR schauen?', unread: true }),
+        row({ name: 'Daily Standup', initials: 'DS', color: '#C39BFF', time: 'jetzt', preview: 'Meeting läuft', live: true })
+      ]},
+      { title: 'Zuletzt', items: [
+        row({ name: 'Design › allgemein', initials: 'DE', color: '#E58AB0', channel: true, time: 'Mo', preview: 'Neue Icons sind im Repo' }),
+        row({ name: 'Tim Becker', initials: 'TB', color: '#9FD36B', time: 'Mo', preview: 'Danke dir!' }),
+        row({ name: 'Ops-Bereitschaft', initials: 'OB', color: '#6BC7E8', time: 'Fr', preview: 'Übergabe an Team B' })
+      ]}
+    ];
+    const messages = [
+      { name: 'Jonas Keller', initials: 'JK', color: '#9FD36B', time: '11:58', text: 'Flatpak baut wieder, der Cache war kaputt.', reactions: '👍 3' },
+      { name: 'Lea Wagner', initials: 'LW', color: '#F0A14B', time: '12:02', text: 'Super. Für die Release-Notes:', code: 'cargo build --release -p ost-gpui\njust flatpak' },
+      { name: 'Du', initials: 'JA', color: '#7C9CFF', time: '12:06', text: 'Ich übernehme den Changelog.\nDeadline morgen 10 Uhr?', bg: '#141821' },
+      { name: 'Jonas Keller', initials: 'JK', color: '#9FD36B', time: '12:10', text: 'Passt. Ich prüfe vorher noch cargo deny.' }
+    ].map((m) => ({ bg: 'transparent', code: '', reactions: '', ...m }));
+    const thread = [
+      { name: 'Mara Schulz', time: '10:31', text: 'Hotfix 0.5.3: Trouter-Reconnect hängt nach Suspend. Wer schaut?', indent: '0', rule: '0' },
+      { name: 'Tim Becker', time: '10:45', text: 'Repro gefunden, liegt am Timer nach Resume.', indent: '12px', rule: '2px solid #2A2E36' },
+      { name: 'Du', time: '11:20', text: 'PR ist offen, bitte reviewen.', indent: '12px', rule: '2px solid #2A2E36' },
+      { name: 'Mara Schulz', time: '11:52', text: 'Approved, geht heute raus.', indent: '12px', rule: '2px solid #2A2E36' }
+    ];
+    return { accent, rail, groups, messages, thread };
+  }
+}
+</script>
+</body>
+</html>

@@ -166,7 +166,7 @@ pkg-config = "0.3"
 tokio-test = "0.4"
 
 [workspace]
-members = [".", "desktop", "vfx", "gpui-spike"]
+members = [".", "desktop", "vfx", "gpui-spike", "gpui-app"]
 # Third-party crates kept in the tree (see [patch.crates-io] below).
 exclude = ["vendor"]
 
