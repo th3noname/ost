@@ -649,7 +649,7 @@ impl Render for Workspace {
         let panes: Vec<_> = (0..self.panes.len()).map(|p| self.pane(p, window, cx).into_any_element()).collect();
         let palette = self.palette.clone();
 
-        div()
+        crate::theme::with_fallbacks(div())
             .id("workspace")
             .key_context(CONTEXT)
             .track_focus(&self.focus)

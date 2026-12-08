@@ -446,7 +446,13 @@ impl ChatView {
                 let chat = d.chat(&self.conv);
                 let name = chat.map(|c| c.name.clone()).unwrap_or_else(|| self.conv.clone());
                 let sub: Option<AnyElement> = match chat {
-                    Some(ch) if ch.is_group => Some(muted("Gruppenchat".into()).into_any_element()),
+                    Some(ch) if ch.is_group => Some(
+                        muted(match ch.member_count {
+                            Some(n) => format!("{n} Personen").into(),
+                            None => "Gruppenchat".into(),
+                        })
+                        .into_any_element(),
+                    ),
                     Some(ch) => ch.peer.as_ref().and_then(|p| d.presence.get(p)).map(|p| {
                         div()
                             .flex()

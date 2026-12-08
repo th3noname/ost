@@ -44,6 +44,8 @@ pub struct Chat {
     pub id: ConvId,
     pub name: String,
     pub is_group: bool,
+    /// Group chats: how many people (with you), when known.
+    pub member_count: Option<usize>,
     /// The other person in a 1:1 chat (for presence and avatar).
     pub peer: Option<Mri>,
     pub preview: Option<String>,

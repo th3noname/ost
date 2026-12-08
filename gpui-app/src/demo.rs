@@ -54,7 +54,7 @@ fn chats() -> Vec<Chat> {
         ..Default::default()
     };
     let mut v = vec![
-        Chat { pinned: true, ..c("19:plattform", "Plattform-Team", true, "Jonas", "Flatpak baut wieder", at(0, 12, 10), true) },
+        Chat { pinned: true, member_count: Some(7), ..c("19:plattform", "Plattform-Team", true, "Jonas", "Flatpak baut wieder", at(0, 12, 10), true) },
         c("lea", "Lea Wagner", false, "", "Kannst du kurz auf den PR schauen?", at(0, 11, 40), true),
         Chat { live_call: true, ..c("19:standup", "Daily Standup", true, "", "Meeting läuft", at(0, 12, 4), false) },
         c("tim", "Tim Becker", false, "", "Danke dir!", at(1, 16, 20), false),

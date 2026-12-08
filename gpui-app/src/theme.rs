@@ -52,6 +52,17 @@ pub mod c {
 pub const FONT: &str = "Inter";
 pub const MONO: &str = "JetBrains Mono";
 
+/// Fonts tried for glyphs Inter lacks (emoji in reactions and messages).
+pub fn with_fallbacks<E: Styled>(mut e: E) -> E {
+    e.text_style().font_fallbacks = Some(FontFallbacks::from_fonts(vec![
+        // Monochrome first: the renderer can't draw Noto Color Emoji's
+        // COLRv1 glyphs (they come out blank).
+        "Noto Emoji".into(),
+        "DejaVu Sans".into(),
+    ]));
+    e
+}
+
 /// Base text size (px) and the small sizes used for meta text.
 pub const TEXT: f32 = 13.;
 pub const TEXT_SM: f32 = 12.;

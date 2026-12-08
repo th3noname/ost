@@ -96,6 +96,7 @@ pub fn chat_from_info(c: &ChatInfo, me: &str, favorites: &HashSet<String>) -> Ch
         id: c.id.clone(),
         name: c.name.clone(),
         is_group: c.is_group,
+        member_count: (c.is_group && !c.member_names.is_empty()).then(|| c.member_names.len() + 1),
         peer,
         preview: c.last_message_preview.clone().filter(|p| !p.is_empty()),
         preview_sender: c.last_message_sender.clone().filter(|p| !p.is_empty()),
