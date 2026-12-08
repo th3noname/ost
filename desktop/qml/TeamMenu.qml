@@ -32,7 +32,7 @@ Item {
         menu.x = px; menu.y = py
         menu.open()
     }
-    function addMember() { addMembers.start(root.team.id, root.team.thread_id, root.team.name) }
+    function addMember() { needAddMembers().start(root.team.id, root.team.thread_id, root.team.name) }
     function act(op) { backend.channelAction(op, root.team.id, root.team.thread_id, "") }
 
     MenuPopup {
@@ -56,7 +56,7 @@ Item {
             const k = items[i].key
             if (k === "hide-all") hideAll.open()
             else if (k === "reorder") root.startReordering(root.team.thread_id)
-            else if (k === "add-member") addMembers.start(root.team.id, root.team.thread_id, root.team.name)
+            else if (k === "add-member") needAddMembers().start(root.team.id, root.team.thread_id, root.team.name)
             else if (k === "add-channel") needCreateChannel().start(root.team.id, root.team.name)
             else if (k === "manage") root.manageTeam(root.team.id)
             else if (k === "tags") root.manageTags(root.team.id)
@@ -78,7 +78,16 @@ Item {
         onConfirmed: root.act("hide-all")
     }
 
-    AddMembersDialog { id: addMembers }
+    // Made when first opened (TASK-0492).
+    LazyObject {
+        id: addMembersHolder
+        parentItem: root
+        component: Component {
+            AddMembersDialog { id: addMembersSelf }
+        }
+    }
+    readonly property var addMembers: addMembersHolder.item
+    function needAddMembers() { return addMembersHolder.get() }
     TeamActionDialog {
         id: teamAction
         onConfirmed: checked => {
@@ -118,7 +127,7 @@ Item {
 
     // Test hooks.
     function createChannelForTest() { return needCreateChannel() }
-    function addMembersForTest() { return addMembers }
+    function addMembersForTest() { return needAddMembers() }
     function teamActionForTest() { return teamAction }
     function hideAllForTest() { hideAll.open() }
     function closeAllForTest() { hideAll.close(); menu.close() }

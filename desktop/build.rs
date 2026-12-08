@@ -154,6 +154,7 @@ fn main() {
         "qml/RecordStartDialog.qml",
         "qml/TranscriptPane.qml",
         "qml/Dropdown.qml",
+        "qml/LazyObject.qml",
         "qml/RadioMenu.qml",
         "qml/CaptionsSettingsMenu.qml",
         "qml/CaptionsWindow.qml",
