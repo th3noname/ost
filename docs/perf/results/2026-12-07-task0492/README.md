@@ -8,7 +8,7 @@ Builds (release + `test-harness`):
 - `final`: both PRs on `1faa910e` before the call-window and lobby fixes; `final2`: with them; `final3`: `final2` plus a paced away trim that was tried and dropped (`final3-paced-trim-*`: it trimmed every minute, as each minute's timers brought the same 42 MB back). `final2` is the PRs' code; the idle numbers in the docs are its.
 
 OST runs:
-- `idle-base.jsonl`, `ab-idle1.jsonl` (another agent's OST ran meanwhile: its private and PSS are low), `ab-idle2.jsonl`, `final2-idle.jsonl`: `--suite idle` (10 minutes idle, then the RAM sample and 60 s of CPU).
+- `idle-base.jsonl` (its 02:53 UTC run had another OST running when it ended), `idle-base5.jsonl`, `ab-idle1.jsonl` (another agent's OST ran meanwhile: its private and PSS are low), `ab-idle2.jsonl`, `final2-idle.jsonl`: `--suite idle` (10 minutes idle, then the RAM sample and 60 s of CPU).
 - `final-speed-ab.jsonl`: the scoreboard's speed suite, `main` and `final` alternating, 5 launches each. Alternating builds don't share the timeline cache, so `open_chat_*`, `open_channel` and `scrollback_all` wait for the service in both.
 - `final-speed-seq.jsonl`: the same suite, `final` 3 launches in a row (its own cache).
 - `final-chats20.jsonl`: `send,chats20`, alternating, 3 launches each.
@@ -18,7 +18,7 @@ OST runs:
 Teams desktop (testpc1): `teams-idle.jsonl`, `tools/perf/teams_desktop.sh idle`.
 
 Profiles of `main 1faa910e` (2-2.5 minutes idle unless noted):
-- `base-count.probe`, `base-drill.probe`, `base-pop.probe`: `tools/perf/memprobe.cpp`'s object counts by subtree, the large subtrees' insides, and the closed popups.
+- `base-count.probe`, `base-drill.probe`, `base-pop.probe`: `tools/perf/memprobe.cpp`'s object counts by subtree, the large subtrees' insides, and the closed popups. `base-pop.probe`'s total adds up each popup's subtree, so popups inside closed popups count twice (42,215); `base-pop2.probe`, a rerun with the fixed probe, counts each object once (36,085 of 55,445).
 - `base-kill.probe`: what each subtree held (heap, RSS, anonymous), deleted one at a time.
 - `base-trim.probe`: the clean read-only file pages dropped, and RSS every 10 s after.
 - `base-tc.probe`: `trimComponentCache()`.

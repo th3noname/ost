@@ -73,7 +73,7 @@ The scoreboard's idle RAM row (above) was OST's one lost row: 652 MB working set
 
 ### Where the memory was (main `1faa910e`, 2.5 min idle)
 
-- **The QML tree:** an LD_PRELOAD probe (`tools/perf/memprobe.cpp`) walked it: 55,247 objects. 42,215 of them were inside closed popups (pickers, share dialogs, menus, dropdown lists), and whole views nobody had opened.
+- **The QML tree:** an LD_PRELOAD probe (`tools/perf/memprobe.cpp`) walked it: 55,247 objects. 36,085 of 55,445 (65%, each counted once, in a rerun: `base-pop2.probe`) were inside closed popups (pickers, share dialogs, menus, dropdown lists); more were in whole views nobody had opened.
 - **What each part really held:** the probe deleted the main window's subtrees one at a time and read the allocator's counters (mallinfo2) after a GC and `malloc_trim`:
 
 | Subtree | Objects | Heap held (MB) |
@@ -108,15 +108,15 @@ The scoreboard's idle RAM row (above) was OST's one lost row: 652 MB working set
 
 ### Result: idle after 10 minutes
 
-OST: 5 cold launches of each build, `--suite idle` (10 minutes idle from launch, then the sample and 60 s of CPU), linuxlt's load 0.00–0.16, no other `ost-desktop` running. The after build's runs: 04:43–05:59 UTC; main's five from 02:05–04:55 UTC (`ab-idle2`, `idle-base`, `final2-idle`). Teams desktop: five 60 s windows from 10 minutes idle, 02:16–02:21 UTC. MB = 2^20 bytes, median (min–max).
+OST: 5 cold launches of each build, `--suite idle` (10 minutes idle from launch, then the sample and 60 s of CPU), linuxlt's load 0.00–0.16, no other `ost-desktop` running. The after build's runs: 04:43–05:59 UTC; main's five from 02:05–07:39 UTC (`ab-idle2`, `idle-base`, `final2-idle`, `idle-base5`; `idle-base`'s 02:53 run is left out, as another OST was running when it ended). Teams desktop: five 60 s windows from 10 minutes idle, 02:16–02:21 UTC. MB = 2^20 bytes, median (min–max).
 
 | Idle, 10 min | OST main `1faa910e` | OST after (#300 + #301) | Teams desktop today | OST after against Teams |
 |---|---|---|---|---|
-| Working set (OST: RSS) | 645.8 (643.1–663.1) | **244.4** (243.5–246.1) | 359.4 (255.9–388.3) | −115 MB (−32%): **OST** |
-| Private (OST: Private_Clean + Private_Dirty; Teams: private working set) | 588.1 (585.4–605.1) | **226.0** (225.1–227.7) | 216.0 (142.6–230.1) | +10 MB (+5%): Teams |
-| PSS (the scoreboard's `idle_ram_mb`, against Teams' private working set) | 608.0 (605.2–625.2) | 231.4 (230.5–233.1) | 216.0 | +15 MB (+7%): Teams |
-| Committed (Teams: private bytes) | 615.4 (607.8–625.3) | **432.3** (429.6–438.1) | 1059.9 (1052.4–1066.4) | −628 MB (−59%): **OST** |
-| Anonymous, touched (+ swap) | 375.8 (373.6–389.7) | 200.0 (199.6–201.7) | – | |
+| Working set (OST: RSS) | 647.0 (643.1–663.1) | **244.4** (243.5–246.1) | 359.4 (255.9–388.3) | −115 MB (−32%): **OST** |
+| Private (OST: Private_Clean + Private_Dirty; Teams: private working set) | 589.3 (585.4–605.1) | **226.0** (225.1–227.7) | 216.0 (142.6–230.1) | +10 MB (+5%): Teams |
+| PSS (the scoreboard's `idle_ram_mb`, against Teams' private working set) | 609.2 (605.2–625.2) | 231.4 (230.5–233.1) | 216.0 | +15 MB (+7%): Teams |
+| Committed (Teams: private bytes) | 615.3 (607.8–625.3) | **432.3** (429.6–438.1) | 1059.9 (1052.4–1066.4) | −628 MB (−59%): **OST** |
+| Anonymous, touched (+ swap) | 376.1 (373.6–389.7) | 200.0 (199.6–201.7) | – | |
 | `idle_cpu_pct` | 0.03% (0.03–0.03) | 0.03% (0.02–0.05) | 1.77% (1.30–2.83) | **OST** |
 
 - **Working set: OST now wins**, 244 MB against Teams' 359 MB (and against 398 MB on the 2026-12-05 scoreboard).

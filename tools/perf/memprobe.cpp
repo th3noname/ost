@@ -308,10 +308,14 @@ void probe()
             if (o->inherits("QQuickPopup") && !o->property("visible").toBool())
                 pops << qMakePair(countOf(o), o);
         std::sort(pops.begin(), pops.end(), [](auto &a, auto &b) { return a.first > b.first; });
+        // The total counts each object once: closed popups inside other
+        // closed popups share their objects (each row below counts its own
+        // subtree, nested popups included).
+        QSet<QObject *> inPopups;
         int tot = 0;
         for (auto &x : pops)
-            tot += x.first;
-        say(QString("POPUPS closed=%1 objects=%2").arg(pops.size()).arg(tot));
+            walk(x.second, inPopups, tot, nullptr);
+        say(QString("POPUPS closed=%1 objects=%2 (each counted once)").arg(pops.size()).arg(tot));
         for (int i = 0; i < std::min<int>(80, pops.size()); i++) {
             QString chain;
             QObject *p = pops[i].second->parent();

@@ -1,0 +1,189 @@
+WINDOW window:Main_QMLTYPE_2893 visible=1 objects=59768
+WINDOW banners:NotificationBanners_QMLTYPE_2658 visible=0 objects=17
+WINDOW castWindow:CastWindow_QMLTYPE_95 visible=0 objects=217
+WINDOW callWindowSelf:CallWindow_QMLTYPE_1407 visible=0 objects=11837
+WINDOW captionsPopout:CaptionsPopout_QMLTYPE_1582 visible=0 objects=150
+WINDOW helpWindow:QQuickWindowQmlImpl_QML_1703 visible=0 objects=67
+WINDOW heldWindow:QQuickWindowQmlImpl_QML_1735 visible=0 objects=824
+WINDOW compactView:CompactCallWindow_QMLTYPE_1657 visible=0 objects=85
+WINDOW preJoinSelf:PreJoin_QMLTYPE_1102 visible=0 objects=1984
+WINDOW newLiveEvent:QQuickWindowQmlImpl visible=0 objects=13
+TOTAL objects=55445 firsts=191
+TOP  11840 callWindowHolder:LazyView
+TOP  10915 calendarHolder:LazyView
+TOP   7204 conversation:Conversation_QMLTYPE_107_QML_3059
+TOP   5644 chatList:ChatList_QMLTYPE_2586
+TOP   4743 oneDrive:OneDriveView_QMLTYPE_2025
+TOP   1987 preJoinHolder:LazyView
+TOP   1742 quickView:QuickListView_QMLTYPE_2429_QML_3048
+TOP   1368 searchView:SearchView_QMLTYPE_1192
+TOP   1168 callsView:CallsView_QMLTYPE_4
+TOP   1161 titleBar:TitleBar_QMLTYPE_2114_QML_2999
+TOP   1152 yourTeams:YourTeams_QMLTYPE_1982
+TOP   1056 activityView:ActivityView_QMLTYPE_1935
+TOP    833 peopleApp:PeopleView_QMLTYPE_2548
+TOP    712 rail:AppRail_QMLTYPE_1354
+TOP    599 mentionsView:MentionsView_QMLTYPE_1095
+TOP    541 mtmaHub:MtmaHub_QMLTYPE_2006
+TOP    520 createTeamPage:CreateTeamPage_QMLTYPE_2451
+TOP    349 findPane:FindPane_QMLTYPE_339_QML_3065
+TOP    237 channelMeetings:ChannelMeetingsPane_QMLTYPE_1083_QML_3066
+TOP    196 meetView:MeetView_QMLTYPE_1397
+TOP    139 joinTeamPage:JoinTeamPage_QMLTYPE_2675
+TOP    127 body:QQuickItem
+TOP    118 discoverView:DiscoverView_QMLTYPE_2437
+TOP    113 threadsPane:ThreadsPane_QMLTYPE_2579_QML_3062
+TOP     98 fileViewer:FileViewer_QMLTYPE_626
+TOP     76 draftsView:DraftsView_QMLTYPE_2424
+TOP     61 titleRow:ChildWindowTitleBar_QMLTYPE_98
+TOP     54 roomHome:RoomHome_QMLTYPE_1976
+TOP     49 imageLightbox:ImageLightbox_QMLTYPE_1242_QML_3060
+TOP     41 requestsView:RequestsView_QMLTYPE_2427
+TOP     40 appBanner:QQuickRectangle_QML_3009
+TOP     30 channelAgentToast:ChannelAgentToast_QMLTYPE_2576
+TOP     27 tabConversation:TabConversationPane_QMLTYPE_2655_QML_3067
+TOP     23 chatCopilotHistory:CopilotHistoryPane_QMLTYPE_616_QML_3064
+TOP     23 toast:QQuickItem_QML_2996
+TYPE   5061 QQuickRectangle
+TYPE   4835 QQuickText
+TYPE   4142 QQuickAccessibleAttached
+TYPE   3861 QQuickHoverHandler
+TYPE   3819 QQuickTapHandler
+TYPE   3650 QQmlComponent
+TYPE   3068 FluentIcon_QMLTYPE_6
+TYPE   2617 QQuickPen
+TYPE   1868 QQmlDelegateModelGroup
+TYPE   1606 QQuickItem
+TYPE   1598 QQuickRectangularShadow
+TYPE   1024 QQuickLoader
+TYPE    934 QQmlDelegateModel
+TYPE    840 QQuickRepeater
+TYPE    774 QQuickRow
+TYPE    772 FluentSurface_QMLTYPE_9
+TYPE    745 QQuickPopupItem
+TYPE    692 QQuickColumn
+TYPE    596 QQuickOverlayAttached
+TYPE    542 QQuickToolTipAttached
+TYPE    475 QQuickFontMetrics
+TYPE    448 QQuickKeysAttached
+TYPE    288 QQuickImage
+TYPE    281 QQuickScreenAttached
+TYPE    278 QQuickIndicatorButton
+TYPE    252 QQmlTimer
+TYPE    221 QQuickContentItem
+TYPE    205 QObject_QML_14
+TYPE    205 QQmlConnections_QML_15
+TYPE    184 QQmlConnections_QML_18
+TYPE    184 QQuickLoader_QML_24
+TYPE    184 QQmlConnections_QML_20
+TYPE    184 QQmlConnections_QML_19
+TYPE    178 Avatar_QMLTYPE_16
+TYPE    176 QQuickRectangle_QML_810
+TYPE    173 QQmlContext
+TYPE    164 QQmlComponentAttached
+TYPE    158 MenuPopup_QMLTYPE_7
+TYPE    153 QInputControl
+TYPE    151 QQuickPopupAnchors
+TYPE    145 QQuickTextInput
+TYPE    142 QQuickListViewAttached
+TYPE    140 QQuickState
+TYPE    140 QQuickTransition
+TYPE    139 ScrollBar_QMLTYPE_25
+TYPE    133 QQuickFlickableVisibleArea
+TYPE    132 QQuickScrollBarAttached
+TYPE    123 Popup_QMLTYPE_8
+TYPE    116 QTextDocument
+TYPE    111 QQuickContext2D
+TYPE    110 QQuickShaderEffect
+TYPE    105 ToolTip_QMLTYPE_11
+TYPE    104 QQuickFlickable
+TYPE    103 QQuickItem_QML_21
+TYPE    103 QQuickCanvasItem_QML_23
+TYPE    103 QQmlConnections_QML_22
+TYPE     97 DialogButton
+TYPE     93 QQuickTextMetrics
+TYPE     86 QQuickDragAxis
+TYPE     77 QQuickItem_QML_2339
+POPUPS closed=781 objects=36085 (each counted once)
+POP   839 newMenu:MenuPopup_QMLTYPE_7 < newItems:HeaderButton < header:QQuickItem < chatList:ChatList_QMLTYPE_2586 < window:Main_QMLTYPE_2893
+POP   730 picker:MovePicker < actions:FileActions_QMLTYPE_125 < oneDrive:OneDriveView_QMLTYPE_2025 < window:Main_QMLTYPE_2893
+POP   688 appDetails:AppDetailsDialog_QMLTYPE_286 < ?:QQuickRootItem < window:Main_QMLTYPE_2893
+POP   655 proposeDialog:Dialog600_QML_2378 < calendarSelf:CalendarView_QMLTYPE_2174 < calendarHolder:LazyView < window:Main_QMLTYPE_2893
+POP   631 profileCard:ProfileCard_QMLTYPE_1366 < ?:QQuickRootItem < window:Main_QMLTYPE_2893
+POP   629 cardShare:ShareFileDialog_QMLTYPE_209 < conversation:Conversation_QMLTYPE_107_QML_3059 < window:Main_QMLTYPE_2893
+POP   629 shareFile:ShareFileDialog_QMLTYPE_209 < searchView:SearchView_QMLTYPE_1192 < window:Main_QMLTYPE_2893
+POP   604 officePicker:CloudPicker_QMLTYPE_391 < ?:QQuickRootItem < callWindowSelf:CallWindow_QMLTYPE_1407 < callWindowHolder:LazyView < window:Main_QMLTYPE_2893
+POP   604 oneDrivePicker:CloudPicker_QMLTYPE_391 < form:MeetingForm_QMLTYPE_2184 < formLayer:QQuickRectangle < calendarSelf:CalendarView_QMLTYPE_2174 < calendarHolder:LazyView
+POP   597 premiumDialog:PremiumDialog_QMLTYPE_2519 < ?:QQuickRootItem < window:Main_QMLTYPE_2893
+POP   544 picker:MovePicker < cardActions:FileActions_QMLTYPE_125 < conversation:Conversation_QMLTYPE_107_QML_3059 < window:Main_QMLTYPE_2893
+POP   514 emailReminderDialog:OutlookEmailReminder_QMLTYPE_2212 < form:MeetingForm_QMLTYPE_2184 < formLayer:QQuickRectangle < calendarSelf:CalendarView_QMLTYPE_2174 < calendarHolder:LazyView
+POP   508 shortcutsDialog:KeyboardShortcuts_QMLTYPE_1078 < ?:QQuickRootItem < window:Main_QMLTYPE_2893
+POP   487 acceptPop:OutlookAcceptableTimes_QMLTYPE_2226 < acceptable:QQuickRow < rescheduleRow:QQuickItem_QML_2290 < formRows:QQuickColumn < formCard:FluentSurface_QMLTYPE_9
+POP   470 menu:TitleFlyout_QML_2158 < titleBar:TitleBar_QMLTYPE_2114_QML_2999 < window:Main_QMLTYPE_2893
+POP   461 videoFlyout:VideoFlyout_QMLTYPE_1494 < ?:QQuickRootItem < callWindowSelf:CallWindow_QMLTYPE_1407 < callWindowHolder:LazyView < window:Main_QMLTYPE_2893
+POP   422 recordStart:RecordStartDialog_QMLTYPE_1649 < ?:QQuickRootItem < callWindowSelf:CallWindow_QMLTYPE_1407 < callWindowHolder:LazyView < window:Main_QMLTYPE_2893
+POP   418 createChannel:CreateChannelDialog_QMLTYPE_1250 < teamMenu:TeamMenu_QMLTYPE_1247 < chatList:ChatList_QMLTYPE_2586 < window:Main_QMLTYPE_2893
+POP   418 newChannelDialog:CreateChannelDialog_QMLTYPE_1250 < chatList:ChatList_QMLTYPE_2586 < window:Main_QMLTYPE_2893
+POP   418 createChannel:CreateChannelDialog_QMLTYPE_1250 < rowMenu:TeamMenu_QMLTYPE_1247 < yourTeams:YourTeams_QMLTYPE_1982 < window:Main_QMLTYPE_2893
+POP   318 list:Popup_QMLTYPE_8 < langDrop:Dropdown_QMLTYPE_809 < content:QQuickColumn < recordStart:RecordStartDialog_QMLTYPE_1649 < ?:QQuickRootItem
+POP   310 shareTray:ShareTray_QMLTYPE_1470 < ?:QQuickRootItem < callWindowSelf:CallWindow_QMLTYPE_1407 < callWindowHolder:LazyView < window:Main_QMLTYPE_2893
+POP   305 newCategoryDialog:OutlookNewCategory_QMLTYPE_2247 < form:MeetingForm_QMLTYPE_2184 < formLayer:QQuickRectangle < calendarSelf:CalendarView_QMLTYPE_2174 < calendarHolder:LazyView
+POP   303 createDialog:CreateTeamDialog_QMLTYPE_2403 < createTeamPage:CreateTeamPage_QMLTYPE_2451 < window:Main_QMLTYPE_2893
+POP   303 createTeamDialog:CreateTeamDialog_QMLTYPE_2403 < ?:QQuickRootItem < window:Main_QMLTYPE_2893
+POP   298 channelPicker:Popup_QMLTYPE_8_QML_2306 < form:MeetingForm_QMLTYPE_2184 < formLayer:QQuickRectangle < calendarSelf:CalendarView_QMLTYPE_2174 < calendarHolder:LazyView
+POP   297 datePop:Popup_QMLTYPE_8_QML_2218 < ?:QQuickItem < editRow:QQuickItem_QML_2215 < ?:QQuickColumn < emailReminderDialog:OutlookEmailReminder_QMLTYPE_2212
+POP   291 details:Popup_QMLTYPE_8_QML_2370 < calendarSelf:CalendarView_QMLTYPE_2174 < calendarHolder:LazyView < window:Main_QMLTYPE_2893
+POP   287 flyout:Popup_QMLTYPE_8_QML_2017 < mtmaHub:MtmaHub_QMLTYPE_2006 < window:Main_QMLTYPE_2893
+POP   268 list:Popup_QMLTYPE_8 < ?:Dropdown_QMLTYPE_809 < ?:QQuickRow < ?:QQuickColumn < proposeDialog:Dialog600_QML_2378
+POP   263 list:Popup_QMLTYPE_8 < ?:Dropdown_QMLTYPE_809 < ?:QQuickRow < ?:QQuickColumn < proposeDialog:Dialog600_QML_2378
+POP   250 attachMenu:MenuPopup_QMLTYPE_7 < attachBtn:OutlookToolButton < ?:QQuickRow < strip:QQuickRectangle < edBox:QQuickRectangle_QML_2292
+POP   244 optionsDialog:MeetingOptionsDialog_QMLTYPE_1633 < ?:QQuickRootItem < callWindowSelf:CallWindow_QMLTYPE_1407 < callWindowHolder:LazyView < window:Main_QMLTYPE_2893
+POP   244 meetingOptions:MeetingOptionsDialog_QMLTYPE_1633 < form:MeetingForm_QMLTYPE_2184 < formLayer:QQuickRectangle < calendarSelf:CalendarView_QMLTYPE_2174 < calendarHolder:LazyView
+POP   244 optionsDialog:MeetingOptionsDialog_QMLTYPE_1633 < personalPage:PersonalEventPage_QMLTYPE_2317 < personalLayer:QQuickRectangle < calendarSelf:CalendarView_QMLTYPE_2174 < calendarHolder:LazyView
+POP   236 saveViewDialog:Popup_QMLTYPE_8_QML_2389 < calendarSelf:CalendarView_QMLTYPE_2174 < calendarHolder:LazyView < window:Main_QMLTYPE_2893
+POP   234 simpleFlyout:Popup_QMLTYPE_8_QML_2014 < mtmaHub:MtmaHub_QMLTYPE_2006 < window:Main_QMLTYPE_2893
+POP   215 moreApps:Popup_QMLTYPE_8_QML_1361 < rail:AppRail_QMLTYPE_1354 < window:Main_QMLTYPE_2893
+POP   207 contentCameraDialog:ContentCameraDialog_QMLTYPE_1178 < ?:QQuickRootItem < callWindowSelf:CallWindow_QMLTYPE_1407 < callWindowHolder:LazyView < window:Main_QMLTYPE_2893
+POP   202 moreMenu:TitleFlyout_QML_2152 < titleBar:TitleBar_QMLTYPE_2114_QML_2999 < window:Main_QMLTYPE_2893
+POP   199 notifyDialog:ChannelNotifyDialog_QMLTYPE_808 < channelMenu:ChannelMenu_QMLTYPE_797 < conversation:Conversation_QMLTYPE_107_QML_3059 < window:Main_QMLTYPE_2893
+POP   199 notifyDialog:ChannelNotifyDialog_QMLTYPE_808 < channelMenu:ChannelMenu_QMLTYPE_797 < chatList:ChatList_QMLTYPE_2586 < window:Main_QMLTYPE_2893
+POP   196 charmPicker:Popup_QMLTYPE_8 < charmBtn:QQuickRectangle < ?:QQuickItem < saveViewDialog:Popup_QMLTYPE_8_QML_2389 < calendarSelf:CalendarView_QMLTYPE_2174
+POP   196 charmPop:Popup_QMLTYPE_8 < charmBtn:QQuickRectangle_QML_2286 < ?:QQuickItem < formRows:QQuickColumn < formCard:FluentSurface_QMLTYPE_9
+POP   196 interpreterDialog:AiInterpreterDialog_QMLTYPE_1488 < ?:QQuickRootItem < callWindowSelf:CallWindow_QMLTYPE_1407 < callWindowHolder:LazyView < window:Main_QMLTYPE_2893
+POP   196 tileCharms:Popup_QMLTYPE_8 < calendarSelf:CalendarView_QMLTYPE_2174 < calendarHolder:LazyView < window:Main_QMLTYPE_2893
+POP   191 assignRooms:AssignRoomsDialog_QMLTYPE_678 < ?:QQuickRootItem < callWindowSelf:CallWindow_QMLTYPE_1407 < callWindowHolder:LazyView < window:Main_QMLTYPE_2893
+POP   177 playlists:PlaylistPicker_QMLTYPE_163 < actions:FileActions_QMLTYPE_125 < oneDrive:OneDriveView_QMLTYPE_2025 < window:Main_QMLTYPE_2893
+POP   174 editorSettings:OutlookEditorSettings_QMLTYPE_2202 < form:MeetingForm_QMLTYPE_2184 < formLayer:QQuickRectangle < calendarSelf:CalendarView_QMLTYPE_2174 < calendarHolder:LazyView
+POP   171 reportDialog:ReportUserDialog_QMLTYPE_1367 < contentItem:QQuickItem < profileCard:ProfileCard_QMLTYPE_1366 < ?:QQuickRootItem < window:Main_QMLTYPE_2893
+POP   169 recDialog:Popup_QMLTYPE_8_QML_2310 < form:MeetingForm_QMLTYPE_2184 < formLayer:QQuickRectangle < calendarSelf:CalendarView_QMLTYPE_2174 < calendarHolder:LazyView
+POP   166 newFolderDialog:Popup_QMLTYPE_8 < QQuickPopupItem:QQuickContentItem < CloudPicker:QQuickPopupItem < oneDrivePicker:CloudPicker_QMLTYPE_391 < form:MeetingForm_QMLTYPE_2184
+POP   166 newFolderDialog:Popup_QMLTYPE_8 < QQuickPopupItem:QQuickContentItem < CloudPicker:QQuickPopupItem < officePicker:CloudPicker_QMLTYPE_391 < ?:QQuickRootItem
+POP   156 playlists:PlaylistPicker_QMLTYPE_163 < cardActions:FileActions_QMLTYPE_125 < conversation:Conversation_QMLTYPE_107_QML_3059 < window:Main_QMLTYPE_2893
+POP   154 hoverCard:HoverCard_QMLTYPE_1333 < ?:QQuickRootItem < window:Main_QMLTYPE_2893
+POP   154 copilotPopover:CopilotPopover_QMLTYPE_495 < compose:ComposeBox_QMLTYPE_493_QML_1076 < conversation:Conversation_QMLTYPE_107_QML_3059 < window:Main_QMLTYPE_2893
+POP   151 appShare:ShareForm_QMLTYPE_245 < ?:QQuickRootItem < window:Main_QMLTYPE_2893
+POP   142 audioFlyout:AudioFlyout_QMLTYPE_1112 < ?:QQuickRootItem < callWindowSelf:CallWindow_QMLTYPE_1407 < callWindowHolder:LazyView < window:Main_QMLTYPE_2893
+POP   142 deviceFlyout:AudioFlyout_QMLTYPE_1112 < ?:QQuickRootItem < preJoinSelf:PreJoin_QMLTYPE_1102 < preJoinHolder:LazyView < window:Main_QMLTYPE_2893
+POP   133 audioTest:AudioTestDialog_QMLTYPE_1123 < ?:QQuickRootItem < preJoinSelf:PreJoin_QMLTYPE_1102 < preJoinHolder:LazyView < window:Main_QMLTYPE_2893
+POP   130 embed:Popup_QMLTYPE_8_QML_2068 < viewer:FilePreview_QMLTYPE_2057 < oneDrive:OneDriveView_QMLTYPE_2025 < window:Main_QMLTYPE_2893
+POP   130 allMenu:PillMenu < allPill:Pill < pillRow:QQuickRow < spartanHead:SpartanHeader < content:QQuickItem
+POP   129 uploadTo:OutlookUploadTo_QMLTYPE_2193 < form:MeetingForm_QMLTYPE_2184 < formLayer:QQuickRectangle < calendarSelf:CalendarView_QMLTYPE_2174 < calendarHolder:LazyView
+POP   127 interpreterMode:AiInterpreterModeDialog_QMLTYPE_1669 < ?:QQuickRootItem < callWindowSelf:CallWindow_QMLTYPE_1407 < callWindowHolder:LazyView < window:Main_QMLTYPE_2893
+POP   125 chooseChannels:CrossPostDialog_QMLTYPE_557 < compose:ComposeBox_QMLTYPE_493_QML_1076 < conversation:Conversation_QMLTYPE_107_QML_3059 < window:Main_QMLTYPE_2893
+POP   115 meetingReport:MeetingReportDialog_QMLTYPE_1608_QML_1702 < ?:QQuickRootItem < callWindowSelf:CallWindow_QMLTYPE_1407 < callWindowHolder:LazyView < window:Main_QMLTYPE_2893
+POP   115 personalPeek:Popup_QMLTYPE_8_QML_2394 < calendarSelf:CalendarView_QMLTYPE_2174 < calendarHolder:LazyView < window:Main_QMLTYPE_2893
+POP   115 chatReport:MeetingReportDialog_QMLTYPE_1608 < chatList:ChatList_QMLTYPE_2586 < window:Main_QMLTYPE_2893
+POP   115 captionSettings:CaptionsSettingsMenu_QMLTYPE_1479 < ?:QQuickRootItem < callWindowSelf:CallWindow_QMLTYPE_1407 < callWindowHolder:LazyView < window:Main_QMLTYPE_2893
+POP   112 downloadsFlyout:DownloadsFlyout_QMLTYPE_2399 < ?:QQuickRootItem < window:Main_QMLTYPE_2893
+POP   112 colorPicker:Popup_QMLTYPE_8 < actions:FileActions_QMLTYPE_125 < oneDrive:OneDriveView_QMLTYPE_2025 < window:Main_QMLTYPE_2893
+POP   112 colorPicker:Popup_QMLTYPE_8 < cardActions:FileActions_QMLTYPE_125 < conversation:Conversation_QMLTYPE_107_QML_3059 < window:Main_QMLTYPE_2893
+POP   104 fileRequest:Popup_QMLTYPE_8_QML_196 < cardActions:FileActions_QMLTYPE_125 < conversation:Conversation_QMLTYPE_107_QML_3059 < window:Main_QMLTYPE_2893
+POP   104 fileRequest:Popup_QMLTYPE_8_QML_196 < actions:FileActions_QMLTYPE_125 < oneDrive:OneDriveView_QMLTYPE_2025 < window:Main_QMLTYPE_2893
+POP   104 dialPad:Popup_QMLTYPE_8_QML_1752 < ?:QQuickRootItem < callWindowSelf:CallWindow_QMLTYPE_1407 < callWindowHolder:LazyView < window:Main_QMLTYPE_2893
+POP   104 reportDialog:Popup_QMLTYPE_8_QML_92 < callsView:CallsView_QMLTYPE_4 < window:Main_QMLTYPE_2893
+POP   104 chatOptions:MeetingChatOptions_QMLTYPE_1594 < ?:QQuickRootItem < callWindowSelf:CallWindow_QMLTYPE_1407 < callWindowHolder:LazyView < window:Main_QMLTYPE_2893
+POP   103 agentStore:AgentStore_QMLTYPE_2415 < ?:QQuickRootItem < window:Main_QMLTYPE_2893
+POP   103 tabPicker:AgentStore_QMLTYPE_2415_QML_3056 < ?:QQuickRootItem < window:Main_QMLTYPE_2893
+POP   102 memberStep:AddMembersDialog_QMLTYPE_815_QML_1258 < contentItem:QQuickItem < createChannel:CreateChannelDialog_QMLTYPE_1250 < rowMenu:TeamMenu_QMLTYPE_1247 < yourTeams:YourTeams_QMLTYPE_1982
+MALLOC_STATS (stderr)
+DONE
