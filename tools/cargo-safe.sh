@@ -12,12 +12,12 @@ main="$(cd "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)/
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$main/target}"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
 lock="${XDG_RUNTIME_DIR:-/tmp}/ost-gpui-build.lock"
-# In a git worktree, a successful build's binary is copied (still under
+# A successful build's binary is copied (still under
 # the lock) to <worktree>/.bin/ost-gpui, so worktrees sharing the target
 # dir never run each other's binary (gpui-shot.sh prefers that copy).
 top="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 copy=""
-if [ "$top" != "$main" ] && [ "${1:-}" = build ]; then copy="$top/.bin"; fi
+if [ "${1:-}" = build ]; then copy="$top/.bin"; fi
 exec flock "$lock" bash -c '
   systemd-run --user --scope --quiet -p MemoryMax=6G -p MemorySwapMax=512M -p CPUQuota=400% \
     nice -n 15 cargo "$@" || exit $?
