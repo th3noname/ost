@@ -207,7 +207,7 @@ fn meeting() -> Meeting {
         id: "review".into(),
         title: "Sprint-Review".into(),
         conv: Some("19:standup".into()),
-        started_ms: at(0, 14, 0),
+        started_ms: Timestamp::now().as_millisecond() - 23 * 60_000 - 41_000,
         participants: vec![
             Participant { speaking: true, ..p("tim", "Tim Becker", false, true) },
             p("mara", "Mara Schulz", false, true),

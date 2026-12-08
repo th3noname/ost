@@ -649,7 +649,7 @@ impl MeetingView {
                 if let Some(conv) = m.conv.clone() {
                     if self.chat.as_ref().map(|(c, _)| c) != Some(&conv) {
                         let (store, ws, cv) = (self.store.clone(), self.ws.clone(), conv.clone());
-                        let e = cx.new(|cx| ChatView::new(PaneItem::Chat(cv), store, ws, window, cx));
+                        let e = cx.new(|cx| ChatView::new(PaneItem::Chat(cv), store, ws, window, cx).embedded());
                         self.chat = Some((conv, e));
                     }
                     if let Some((_, e)) = &self.chat {
@@ -811,7 +811,6 @@ impl Render for MeetingView {
         let controls = div()
             .flex_none()
             .flex()
-            .flex_wrap()
             .items_center()
             .gap(px(6.))
             .px(px(12.))
@@ -819,10 +818,10 @@ impl Render for MeetingView {
             .border_t_1()
             .border_color(c::border())
             .bg(c::chrome())
-            .child(self.control("c-mic", mic_label.into(), "Ctrl Shift M", mic_bg, mic_border, ToggleKind::Mic, cx))
-            .child(self.control("c-cam", "Kamera".into(), "Ctrl Shift O", on_bg(m.camera_on), plain, ToggleKind::Camera, cx))
-            .child(self.control("c-share", "Teilen".into(), "Ctrl Shift E", on_bg(m.sharing), plain, ToggleKind::Share, cx))
-            .child(self.control("c-hand", "Hand".into(), "Ctrl Shift K", on_bg(m.hand_raised), plain, ToggleKind::Hand, cx))
+            .child(self.control("c-mic", mic_label.into(), "⌃⇧M", mic_bg, mic_border, ToggleKind::Mic, cx))
+            .child(self.control("c-cam", "Kamera".into(), "⌃⇧O", on_bg(m.camera_on), plain, ToggleKind::Camera, cx))
+            .child(self.control("c-share", "Teilen".into(), "⌃⇧E", on_bg(m.sharing), plain, ToggleKind::Share, cx))
+            .child(self.control("c-hand", "Hand".into(), "⌃⇧K", on_bg(m.hand_raised), plain, ToggleKind::Hand, cx))
             .child(self.control("c-cc", "Untertitel".into(), "", on_bg(m.captions_on), plain, ToggleKind::Captions, cx))
             .child(div().id("c-dev").flex().items_center().px(px(10.)).py(px(6.)).rounded(px(6.)).border_1().border_color(plain).child("Geräte"))
             .child(

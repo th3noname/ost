@@ -179,9 +179,11 @@ impl Render for Composer {
                     .border_color(c::border())
                     .text_size(px(theme::TEXT_XS))
                     .text_color(c::text_faint())
-                    .child(div().font_family(theme::MONO).child("Markdown"))
-                    .child(div().child("Ctrl Shift P Vorschau"))
-                    .child(div().ml_auto().child("Enter senden · Shift Enter Zeile")),
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(div().flex_none().font_family(theme::MONO).child("Markdown"))
+                    .child(div().min_w_0().truncate().child("Ctrl Shift P Vorschau"))
+                    .child(div().flex_none().ml_auto().child("Enter senden · Shift Enter Zeile")),
             )
     }
 }

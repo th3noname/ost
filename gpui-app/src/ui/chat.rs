@@ -136,6 +136,8 @@ fn plural_replies(n: u32) -> String {
 }
 
 pub struct ChatView {
+    /// Inside another view (meeting side panel): no header.
+    embedded: bool,
     /// The conversation id (chat thread or channel).
     conv: ConvId,
     team: Option<String>,
@@ -154,6 +156,12 @@ pub struct ChatView {
 }
 
 impl ChatView {
+    /// Hides the header, for use inside another view.
+    pub fn embedded(mut self) -> Self {
+        self.embedded = true;
+        self
+    }
+
     pub fn new(item: PaneItem, store: Entity<Store>, ws: WeakEntity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (conv, team, mode) = match &item {
             PaneItem::Chat(id) => (id.clone(), None, Mode::Chat),
@@ -221,6 +229,7 @@ impl ChatView {
         let (composer, composer_sub) = Self::make_composer(&conv, &mode, &store, &list, window, cx);
         composer.update(cx, |c, cx| c.focus(window, cx));
         let mut this = Self {
+            embedded: false,
             conv,
             team,
             mode,
@@ -838,7 +847,7 @@ impl Render for ChatView {
                 cx.stop_propagation();
                 cx.notify();
             }))
-            .child(self.header(cx))
+            .when(!self.embedded, |d| d.child(self.header(cx)))
             .child(div().flex_1().min_h_0().pt(px(12.)).child(body))
             .child(self.composer.clone())
     }
