@@ -3,11 +3,22 @@
 # software Vulkan). Usage:
 #   tools/gpui-shot.sh <out.png> [app args...]     e.g.
 #   tools/gpui-shot.sh /tmp/x.png --demo --open chat:19:plattform
-# Uses target/debug/ost-gpui (build it first) unless OST_GPUI_BIN is set.
+# Uses the shared target/debug/ost-gpui (build it first with
+# tools/cargo-safe.sh) unless OST_GPUI_BIN is set. Runs under the same
+# machine-wide lock as builds, capped at 2 CPUs and 2 GiB.
 # OST_SHOT_DELAY (seconds, default 4) is how long to wait before capturing.
 set -euo pipefail
 out="$1"; shift
-bin="${OST_GPUI_BIN:-$(dirname "$0")/../target/debug/ost-gpui}"
+here="$(cd "$(dirname "$0")" && pwd)"
+main="$(cd "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)"
+bin="${OST_GPUI_BIN:-${CARGO_TARGET_DIR:-$main/target}/debug/ost-gpui}"
+# Serialize with builds and other shots (re-exec under the lock and limits).
+if [ -z "${OST_SHOT_LOCKED:-}" ]; then
+  export OST_SHOT_LOCKED=1 OST_GPUI_BIN="$bin"
+  exec flock "${XDG_RUNTIME_DIR:-/tmp}/ost-gpui-build.lock" systemd-run --user --scope --quiet \
+    -p MemoryMax=2G -p CPUQuota=200% \
+    nice -n 10 "$0" "$out" "$@"
+fi
 delay="${OST_SHOT_DELAY:-4}"
 # A display number per call so parallel shots don't collide.
 dnum=$(( 100 + RANDOM % 800 ))
