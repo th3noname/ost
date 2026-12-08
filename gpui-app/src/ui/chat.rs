@@ -565,7 +565,7 @@ impl ChatView {
                     .border_1()
                     .text_size(px(theme::TEXT_XS))
                     .cursor_pointer()
-                    .child(r.emoji.clone())
+                    .child(div().font_family(theme::EMOJI).child(r.emoji.clone()))
                     .child(r.count.to_string())
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_reaction(id.clone(), emoji.clone(), cx)));
                 if r.mine {

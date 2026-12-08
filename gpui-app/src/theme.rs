@@ -51,6 +51,9 @@ pub mod c {
 
 pub const FONT: &str = "Inter";
 pub const MONO: &str = "JetBrains Mono";
+/// Explicit emoji face for reaction chips (automatic fallback picks the
+/// COLRv1 colour font, which renders blank).
+pub const EMOJI: &str = "Noto Emoji";
 
 /// Fonts tried for glyphs Inter lacks (emoji in reactions and messages).
 pub fn with_fallbacks<E: Styled>(mut e: E) -> E {
