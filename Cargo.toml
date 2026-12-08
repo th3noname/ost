@@ -129,6 +129,11 @@ fuzzing = []
 
 # openh264's YUV to RGB conversion runs per pixel; keep it fast in debug
 # builds too.
+# The GPUI front end converts every video frame on the UI thread: an
+# unoptimized build manages ~10 fps for a 720p screen share.
+[profile.dev.package.ost-gpui]
+opt-level = 2
+
 [profile.dev.package.openh264]
 opt-level = 3
 

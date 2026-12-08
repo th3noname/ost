@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::{Icon, IconName};
+use gpui_kit::component::{Icon, IconName, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -361,16 +361,14 @@ impl Workspace {
 
     fn title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let me = &self.store.read(cx).data.me.presence;
-        div()
-            .h(px(theme::TITLE_BAR_H))
-            .flex_none()
+        // gpui-component's TitleBar: drag to move, double click to maximize,
+        // and (client-side decorations, e.g. GNOME Wayland) the window buttons.
+        let content = div()
+            .size_full()
             .flex()
             .items_center()
             .gap(px(12.))
-            .px(px(12.))
-            .border_b_1()
-            .border_color(c::border())
-            .bg(c::chrome())
+            .pr(px(12.))
             .child(div().font_weight(FontWeight::SEMIBOLD).child("OST"))
             .child(
                 div()
@@ -402,7 +400,14 @@ impl Workspace {
                     .text_color(c::text_muted())
                     .child(widgets::dot(widgets::presence_color(me.availability), 8.))
                     .child(widgets::presence_label(me.availability)),
-            )
+            );
+        TitleBar::new()
+            .h(px(theme::TITLE_BAR_H))
+            .pl(px(12.))
+            .bg(c::chrome())
+            .border_color(c::border())
+            .on_close_window(|_, _, cx| cx.quit())
+            .child(content)
     }
 
     fn rail_button(
@@ -489,8 +494,12 @@ impl Workspace {
             .enumerate()
             .map(|(t, item)| {
                 let active = t == pane.active;
+                // A running meeting's tab stays recognisable: live colour and dot.
+                let live = matches!(item, PaneItem::Meeting(id) if d.meeting.as_ref().is_some_and(|m| &m.id == id));
                 let top = if !active {
                     gpui_kit::transparent_black()
+                } else if live {
+                    c::live()
                 } else if focused {
                     c::accent()
                 } else {
@@ -507,6 +516,7 @@ impl Workspace {
                     .cursor_pointer()
                     .when(active, |d| d.bg(c::bg()).text_color(c::text()))
                     .when(!active, |d| d.text_color(c::text_faint()).hover(|s| s.text_color(c::text())))
+                    .when(live, |d| d.bg(c::live_bg()).text_color(c::live()).child(widgets::dot(c::live(), 7.)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(pane) = this.panes.get_mut(p) {
                             pane.active = t;

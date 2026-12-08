@@ -9,6 +9,8 @@
 //!   --palette           show the command palette at start
 //!   --quit-after <s>    quit after s seconds (screenshots, tests)
 //!   --size <W>x<H>      window size (default 1440x900)
+//!   --csd               draw our own window decorations even where the
+//!                       window manager offers its own
 
 mod demo;
 mod engine;
@@ -21,6 +23,7 @@ mod ui;
 
 use std::time::Duration;
 
+use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
 use model::PaneItem;
@@ -33,6 +36,7 @@ struct Args {
     palette: bool,
     quit_after: Option<u64>,
     size: (f32, f32),
+    csd: bool,
 }
 
 fn parse_target(s: &str) -> Option<PaneItem> {
@@ -55,7 +59,7 @@ fn parse_target(s: &str) -> Option<PaneItem> {
 }
 
 fn args() -> Args {
-    let mut a = Args { demo: false, opens: vec![], palette: false, quit_after: None, size: (1440., 900.) };
+    let mut a = Args { demo: false, opens: vec![], palette: false, quit_after: None, size: (1440., 900.), csd: false };
     let mut it = std::env::args().skip(1);
     let mut split = false;
     while let Some(x) = it.next() {
@@ -69,6 +73,7 @@ fn args() -> Args {
                     split = false;
                 }
             }
+            "--csd" => a.csd = true,
             "--quit-after" => a.quit_after = it.next().and_then(|s| s.parse().ok()),
             "--size" => {
                 if let Some((w, h)) = it.next().as_deref().and_then(|s| s.split_once('x').map(|(w, h)| (w.to_string(), h.to_string()))) {
@@ -83,7 +88,12 @@ fn args() -> Args {
 
 fn main() {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("OST_LOG").unwrap_or_else(|_| "warn".into()))
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("OST_LOG").unwrap_or_else(|_| {
+            // gpui-component's init probes for its own default mono font
+            // (DejaVu Sans Mono) before our theme names JetBrains Mono, and
+            // logs when it isn't installed: noise for this app.
+            "warn,gpui::text_system=error,gpui_component::theme::mono_font=error".into()
+        }))
         .init();
     let args = args();
     let channels = if args.demo { demo::start() } else { engine::start_live() };
@@ -96,7 +106,9 @@ fn main() {
 
         let store = cx.new(|cx| Store::new(channels, cx));
         let opts = WindowOptions {
-            titlebar: Some(TitlebarOptions { title: Some("OST".into()), ..Default::default() }),
+            titlebar: Some(TitlebarOptions { title: Some("OST".into()), ..TitleBar::title_bar_options() }),
+            app_owns_titlebar_drag: true,
+            window_decorations: args.csd.then_some(WindowDecorations::Client),
             app_id: Some("ost-gpui".into()),
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(args.size.0), px(args.size.1)), cx))),
             ..Default::default()
@@ -133,6 +145,6 @@ fn main() {
 
 impl Clone for Args {
     fn clone(&self) -> Self {
-        Self { demo: self.demo, opens: self.opens.clone(), palette: self.palette, quit_after: self.quit_after, size: self.size }
+        Self { demo: self.demo, opens: self.opens.clone(), palette: self.palette, quit_after: self.quit_after, size: self.size, csd: self.csd }
     }
 }

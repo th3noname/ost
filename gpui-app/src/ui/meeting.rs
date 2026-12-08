@@ -7,6 +7,10 @@
 //! most every 33 ms; tiles repaint only when their own key changed, convert
 //! the frame to BGRA once, and free the previous texture.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui_kit::prelude::FluentBuilder as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::Once;
 
@@ -183,11 +187,13 @@ mod video {
             if f.seq == self.seq && self.shown.is_some() {
                 return;
             }
+            let t0 = std::time::Instant::now();
             let rgba = f.rgba();
-            let mut bgra = Vec::with_capacity(rgba.len());
-            for p in rgba.chunks_exact(4) {
-                bgra.extend_from_slice(&[p[2], p[1], p[0], p[3]]);
+            let mut bgra = rgba.as_ref().clone();
+            for p in bgra.chunks_exact_mut(4) {
+                p.swap(0, 2);
             }
+            tracing::debug!(target: "fps", key = self.key.as_deref().unwrap_or(""), w = f.width, us = t0.elapsed().as_micros() as u64, "frame");
             let Some(buf) = image::RgbaImage::from_raw(f.width, f.height, bgra) else { return };
             let img = Arc::new(RenderImage::new([image::Frame::new(buf)]));
             if let Some(old) = self.shown.replace(img) {
@@ -294,7 +300,18 @@ pub struct MeetingView {
     used: HashSet<String>,
     clock: Entity<Elapsed>,
     chat: Option<(String, Entity<ChatView>)>,
+    /// The pane's width at the last paint (0 before the first).
+    width: Rc<Cell<f32>>,
+    /// Side panel shown or hidden by the user; None = by width.
+    panel: Option<bool>,
+    /// How many filmstrip slots fit (from the last paint's width).
+    strip_slots: usize,
 }
+
+/// Below this pane width the side panel folds away by default.
+const NARROW: f32 = 1000.;
+const PANEL_W: f32 = 360.;
+const STRIP_TILE_MIN: f32 = 120.;
 
 static BIND: Once = Once::new();
 
@@ -362,7 +379,7 @@ impl MeetingView {
             app.on_action(move |_: &ToggleHand, cx| toggle(&s, &ToggleKind::Hand, cx));
         });
         let clock = cx.new(|cx| Elapsed::new(store.clone(), true, cx));
-        Self { id, store, ws, mode: Mode::Stage, tab: Tab::Chat, hub, tiles: HashMap::new(), used: HashSet::new(), clock, chat: None }
+        Self { id, store, ws, mode: Mode::Stage, tab: Tab::Chat, hub, tiles: HashMap::new(), used: HashSet::new(), clock, chat: None, width: Rc::new(Cell::new(0.)), panel: None, strip_slots: 6 }
     }
 
     /// The (cached) tile entity of a slot, pointed at `key`.
@@ -442,11 +459,16 @@ impl MeetingView {
         let (id, store, ws) = (self.id.clone(), self.store.clone(), self.ws.clone());
         let title = store.read(cx).data.meeting.as_ref().map(|m| m.title.clone()).unwrap_or_else(|| "Meeting".into());
         let opts = WindowOptions {
-            titlebar: Some(TitlebarOptions { title: Some(title.into()), ..Default::default() }),
+            titlebar: Some(TitlebarOptions { title: Some(title.clone().into()), ..gpui_kit::component::TitleBar::title_bar_options() }),
+            app_owns_titlebar_drag: true,
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1200.), px(760.)), cx))),
             ..Default::default()
         };
-        gpui_kit::open_window(opts, cx, move |window, cx| cx.new(|cx| MeetingView::new(id, store, ws, window, cx))).detach_and_log_err(cx);
+        gpui_kit::open_window(opts, cx, move |window, cx| {
+            let view = cx.new(|cx| MeetingView::new(id, store, ws, window, cx));
+            cx.new(|_| Detached { title: title.into(), view })
+        })
+        .detach_and_log_err(cx);
     }
 
     fn stage(&mut self, m: &Meeting, cx: &mut Context<Self>) -> Div {
@@ -519,10 +541,11 @@ impl MeetingView {
                 };
                 col = col.child(large);
                 let strip: Vec<&Participant> = people.iter().filter(|p| Some(&p.id) != large_id.as_ref()).collect();
-                let (show, more) = if strip.len() > 6 { (5, strip.len() - 5) } else { (strip.len(), 0) };
+                let slots = self.strip_slots.max(2);
+                let (show, more) = if strip.len() > slots { (slots - 1, strip.len() - (slots - 1)) } else { (strip.len(), 0) };
                 let mut row = div().flex_none().flex().items_stretch().gap(px(8.));
                 for p in strip.iter().take(show) {
-                    let cell = self.cell(&format!("strip-{}", p.id), p, ObjectFit::Cover, 18., cx).flex_1().aspect_ratio(16. / 9.);
+                    let cell = self.cell(&format!("strip-{}", p.id), p, ObjectFit::Cover, 18., cx).flex_1().min_w(px(STRIP_TILE_MIN)).aspect_ratio(16. / 9.);
                     row = row.child(cell);
                 }
                 if more > 0 {
@@ -571,7 +594,14 @@ impl MeetingView {
                     .rounded(px(6.))
                     .bg(c::composer())
                     .text_size(px(theme::TEXT_SM))
-                    .child(div().flex().gap(px(4.)).child(div().text_color(c::text_faint()).child(format!("{who}:"))).child(text.clone())),
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(4.))
+                            .whitespace_nowrap()
+                            .child(div().flex_none().text_color(c::text_faint()).child(format!("{who}:")))
+                            .child(div().min_w_0().truncate().child(text.clone())),
+                    ),
             );
         }
         col
@@ -754,6 +784,31 @@ fn person_row(p: &Participant) -> Div {
     d
 }
 
+/// The meeting in its own window: a title bar (move, window buttons) above
+/// the pane.
+struct Detached {
+    title: SharedString,
+    view: Entity<MeetingView>,
+}
+
+impl Render for Detached {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                gpui_kit::component::TitleBar::new()
+                    .h(px(theme::TITLE_BAR_H))
+                    .pl(px(12.))
+                    .bg(c::chrome())
+                    .border_color(c::border())
+                    .child(div().text_color(c::text()).font_weight(FontWeight::SEMIBOLD).child(self.title.clone())),
+            )
+            .child(div().flex_1().min_h_0().child(self.view.clone()))
+    }
+}
+
 impl Render for MeetingView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.used.clear();
@@ -766,6 +821,13 @@ impl Render for MeetingView {
             }
             return root.items_center().justify_center().text_color(c::text_faint()).child("Kein laufendes Meeting");
         };
+        let w = self.width.get();
+        let narrow = w > 0. && w < NARROW;
+        let show_panel = self.panel.unwrap_or(!narrow);
+        if w > 0. {
+            let stage_w = w - if show_panel { PANEL_W } else { 0. } - 24.;
+            self.strip_slots = ((stage_w + 8.) / (STRIP_TILE_MIN + 8.)).floor().max(2.) as usize;
+        }
 
         let header = div()
             .flex_none()
@@ -778,12 +840,12 @@ impl Render for MeetingView {
             .border_color(c::border())
             .bg(c::chrome())
             .child(self.clock.clone())
-            .child(
+            .when(!narrow, |d| d.child(
                 div()
                     .text_size(px(theme::TEXT_SM))
                     .text_color(c::text_faint())
                     .child(format!("Aufnahme aus · Untertitel {}", if m.captions_on { "an" } else { "aus" })),
-            )
+            ))
             .child(
                 div()
                     .ml_auto()
@@ -796,6 +858,10 @@ impl Render for MeetingView {
                     })))
                     .child(pill("mode-gallery", "Galerie 3×3", self.mode == Mode::Gallery).on_click(cx.listener(|this, _, _, cx| {
                         this.mode = Mode::Gallery;
+                        cx.notify();
+                    })))
+                    .child(pill("panel", "Seitenleiste", show_panel).on_click(cx.listener(move |this, _, _, cx| {
+                        this.panel = Some(!show_panel);
                         cx.notify();
                     })))
                     .child(pill("detach", "Ablösen", false).on_click(cx.listener(|this, _, _, cx| this.detach(cx)))),
@@ -818,6 +884,7 @@ impl Render for MeetingView {
             .border_t_1()
             .border_color(c::border())
             .bg(c::chrome())
+            .when(narrow, |d| d.flex_wrap())
             .child(self.control("c-mic", mic_label.into(), "⌃⇧M", mic_bg, mic_border, ToggleKind::Mic, cx))
             .child(self.control("c-cam", "Kamera".into(), "⌃⇧O", on_bg(m.camera_on), plain, ToggleKind::Camera, cx))
             .child(self.control("c-share", "Teilen".into(), "⌃⇧E", on_bg(m.sharing), plain, ToggleKind::Share, cx))
@@ -839,7 +906,24 @@ impl Render for MeetingView {
                     .child("Verlassen"),
             );
 
-        let side = self.side_panel(&m, window, cx);
+        let side = show_panel.then(|| self.side_panel(&m, window, cx));
+        // Measure the pane: the layout above depends on its width.
+        let (cell, me) = (self.width.clone(), cx.entity().downgrade());
+        let measure = canvas(
+            move |bounds, _, cx| {
+                let nw = f32::from(bounds.size.width);
+                if (nw - cell.get()).abs() >= 1. {
+                    cell.set(nw);
+                    let me = me.clone();
+                    cx.defer(move |cx| {
+                        let _ = me.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
 
         // Free tiles that are no longer shown (their video stops being watched).
         let stale: Vec<String> = self.tiles.keys().filter(|k| !self.used.contains(*k)).cloned().collect();
@@ -849,13 +933,13 @@ impl Render for MeetingView {
             }
         }
 
-        root.child(header).child(
+        root.relative().child(measure).child(header).child(
             div()
                 .flex_1()
                 .min_h_0()
                 .flex()
                 .child(div().flex_1().min_w_0().flex().flex_col().child(stage).child(controls))
-                .child(side),
+                .children(side),
         )
     }
 }

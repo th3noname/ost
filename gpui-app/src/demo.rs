@@ -241,8 +241,9 @@ fn start_frames() {
                     teams_cli::calling::frames::publish(key, 320, 180, gradient(320, 180, col, t));
                 }
                 teams_cli::calling::frames::publish("demo-share", 1280, 720, slide(1280, 720, t));
+                tracing::debug!(target: "fps", us = start.elapsed().as_micros() as u64, "demo gen");
                 t = t.wrapping_add(1);
-                std::thread::sleep(Duration::from_millis(66).saturating_sub(start.elapsed()));
+                std::thread::sleep(Duration::from_millis(33).saturating_sub(start.elapsed()));
             }
         })
         .expect("frames thread");
