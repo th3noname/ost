@@ -68,9 +68,10 @@ Was nicht gemessen wurde: Galerieansicht mit vielen Kacheln gleichzeitig, echte 
    injiziertem `app_host.js`), Loop (Fluid), PowerPoint Live, Immersive Reader und print-to-PDF.
    - *Anmeldung ist lösbar:* über den Device-Code-Flow (Engine: `auth::begin_sign_in`) oder über einen externen Browser
      mit Redirect-Code an `auth::finish_browser_sign_in`.
-   - *Loop/Apps/PPT:* In GPUI gibt es keine eingebettete Webview. gpui-component hatte bis 0.5 eine wry-Webview, in 0.13
-     ist sie nicht mehr enthalten. Ein separates wry/WebKitGTK-Fenster ist möglich, bietet aber weniger
-     (Skriptinjektion, Isolated Worlds und Request-Interception sind schwächer als bei QtWebEngine). Realistisch werden diese Funktionen anfangs weggelassen.
+   - *Loop/Apps/PPT:* **Korrektur:** gpui-kit enthält eine Webview als eigenes Crate `gpui-webview` 0.13
+     (früher `gpui-wry`), aus demselben Repo. Sie ist experimentell und nutzt unter Linux WebKitGTK, **funktioniert aber nur unter
+     X11/XWayland, nicht unter nativem Wayland**. Auf gpui-pre überdeckt sie GPUI-Overlays; erst mit `gpui-fast`
+     werden diese korrekt darüber gezeichnet. Für den vorgesehenen Umfang (Chats, Kanäle, Meetings, Aktivität, Kalender) wird sie nicht gebraucht.
 2. **Barrierefreiheit.** Die Qt-Version nutzt ~4,8k `Accessible.*`-Annotationen über AT-SPI. GPUI und gpui-kit binden
    inzwischen AccessKit ein (`accesskit_unix`), der reale Orca-Betrieb ist aber unbelegt. Das muss früh geprüft werden.
 3. **Rich-Text-Composer**: siehe oben.
