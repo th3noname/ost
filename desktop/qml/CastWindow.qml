@@ -493,10 +493,8 @@ Window {
     // A room's presence as Cast shows it (Teams' 81744: by its activity).
     function presenceLabel(r) {
         const a = r.activity || ""
-        if (a === "InACall") return qsTr("In a call")
-        if (a === "InAConferenceCall") return qsTr("In a conference call")
-        if (a === "InAMeeting") return qsTr("In a meeting")
-        if (a === "Presenting") return qsTr("Presenting")
+        const named = Presence.activityLabel(a)
+        if (named) return named
         if (a === "Offline" || a === "OffWork" || (!a && (r.status === "Offline" || r.status === "PresenceUnknown"))) return qsTr("Offline")
         return qsTr("Available")
     }

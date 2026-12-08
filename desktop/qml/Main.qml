@@ -767,18 +767,10 @@ Window {
     // the presence badge; the account row, the status submenu (with Reset
     // Status), Help › Collect Support Files, and Quit, the only real quit.
     readonly property string myPresence: titleBar.presence
-    readonly property string trayKind: {
-        const p = myPresence.toLowerCase()
-        return (p === "available" || p === "availableidle") ? "available"
-            : (p === "away" || p === "berightback") ? "away"
-            : (p === "busy" || p === "busyidle" || p === "inacall" || p === "inameeting" || p === "inaconferencecall") ? "busy"
-            : (p === "donotdisturb" || p === "presenting" || p === "focusing" || p === "urgentinterruptionsonly") ? "dnd"
-            : p === "outofoffice" ? "oof" : p === "offline" ? "offline" : "unknown"
-    }
-    function trayStatusLabel(p) {
-        const s = titleBar.statuses.find(x => x.key.toLowerCase() === (p || "").toLowerCase())
-        return s ? (s.key === "Away" ? qsTr("Away") : s.key === "Offline" ? qsTr("Offline") : s.label) : (p || qsTr("Available"))
-    }
+    readonly property string trayKind: Presence.kind(myPresence)
+    // (The status as the tray's menu names it: Away and Offline as they
+    // are, not the status menu's Appear away and Appear offline.)
+    function trayStatusLabel(p) { return Presence.label(p) || p || qsTr("Available") }
     // The tray (desktop/src/tray.rs): kept current from here; it calls
     // back for Show and Quit.
     readonly property bool trayShown: backend.signedIn && (Qt.application.arguments.length <= 1 || Qt.application.arguments.indexOf("--tray") >= 0)

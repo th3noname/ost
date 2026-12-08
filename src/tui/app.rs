@@ -572,7 +572,11 @@ impl App {
                 self.connection_state = if is_online {
                     "Connected".to_string()
                 } else {
-                    format!("Status: {}", presence.availability)
+                    let status = crate::api::presence::label(&presence.availability);
+                    format!(
+                        "Status: {}",
+                        status.as_deref().unwrap_or(&presence.availability)
+                    )
                 };
             }
             BackendResponse::Presence(Err(e)) => {

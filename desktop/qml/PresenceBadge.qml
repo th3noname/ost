@@ -10,15 +10,9 @@ Item {
     /// Badge size: Fluent's 6, 10, 12, 16, 20 or 28 px.
     property int total: 10
     readonly property string p: presence.toLowerCase()
-    readonly property string kind: (p === "available" || p === "availableidle") ? "available"
-        : (p === "away" || p === "berightback") ? "away"
-        : (p === "busy" || p === "busyidle" || p === "inacall" || p === "inameeting" || p === "inaconferencecall") ? "busy"
-        : (p === "donotdisturb" || p === "presenting" || p === "focusing" || p === "urgentinterruptionsonly") ? "dnd"
-        : p === "outofoffice" ? "oof"
-        : p === "offline" ? "offline"
-        // (Someone you blocked: Teams free's red blocked badge.)
-        : p === "blocked" ? "blocked"
-        : "unknown"
+    // (Presence.qml's table; "blocked": someone you blocked, Teams free's
+    // red blocked badge.)
+    readonly property string kind: Presence.kinds[p] || "unknown"
     readonly property color ink: kind === "available" ? theme.hc("#13A10E", "#FFFFFF") : kind === "away" ? theme.hc("#EAA300", "#FFFFFF")
         : (kind === "busy" || kind === "dnd" || kind === "blocked") ? theme.hc("#D13438", "#FFFFFF") : kind === "oof" ? theme.hc("#C239B3", "#FFFFFF") : theme.textSecondary
     visible: presence.length > 0

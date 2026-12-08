@@ -1202,25 +1202,15 @@ Rectangle {
     property string userMail: ""
     property string orgName: ""
     signal setStatus(string status)
-    readonly property var statuses: [
-        { key: "Available", label: qsTr("Available") },
-        { key: "Busy", label: qsTr("Busy") },
-        { key: "DoNotDisturb", label: qsTr("Do not disturb") },
-        { key: "BeRightBack", label: qsTr("Be right back") },
-        { key: "Away", label: qsTr("Appear away") },
-        { key: "Offline", label: qsTr("Appear offline") },
-    ]
+    readonly property var statuses: Presence.statuses
+    // A status as the menu names it (Appear away…); any other value as
+    // cards do (Presence.label).
     function statusLabel(p) {
         const k = (p || "Available").toLowerCase()
         const s = statuses.find(s => s.key.toLowerCase() === k)
-        return s ? s.label : (k === "inacall" || k === "inameeting" || k === "busyidle" ? qsTr("Busy") : k === "availableidle" ? qsTr("Available") : p)
+        return s ? s.label : (Presence.label(p) || p)
     }
     readonly property var presenceInk: ({ available: "#13A10E", away: "#EAA300", busy: "#D13438", dnd: "#D13438", offline: "#616161" })
-    function presenceKind(key) {
-        const k = key.toLowerCase()
-        return k === "available" ? "available" : (k === "away" || k === "berightback") ? "away"
-            : k === "busy" ? "busy" : k === "donotdisturb" ? "dnd" : "offline"
-    }
     // Pause notifications (Teams' me control, measured on winpc
     // 2026-11-09): Do not disturb until a time. Paused is Do not disturb
     // with an end (the presence service's forcedAvailability.expiry).
@@ -1606,8 +1596,8 @@ Rectangle {
             MenuPopup {
                 id: statusMenu
                 x: 72; y: statusRow.y + statusRow.height + 2
-                items: root.statuses.map(s => ({ label: s.label, icon: "presence-" + root.presenceKind(s.key) + "-16",
-                                                   iconColor: root.presenceInk[root.presenceKind(s.key)] }))
+                items: root.statuses.map(s => ({ label: s.label, icon: "presence-" + Presence.kind(s.key) + "-16",
+                                                   iconColor: root.presenceInk[Presence.kind(s.key)] }))
                     .concat([{ separator: true }, { label: qsTr("Duration"), icon: "clock-20", chevron: true },
                              { separator: true }, { label: qsTr("Reset status"), icon: "arrow-reset-20" }])
                 onPicked: i => {
@@ -1708,7 +1698,7 @@ Rectangle {
                 FilledDropdown {
                     id: statusPick
                     x: 16; y: 85
-                    options: root.statuses.map(s => ({ label: s.label, icon: "presence-" + root.presenceKind(s.key) + "-16", color: root.presenceInk[root.presenceKind(s.key)] }))
+                    options: root.statuses.map(s => ({ label: s.label, icon: "presence-" + Presence.kind(s.key) + "-16", color: root.presenceInk[Presence.kind(s.key)] }))
                     leadIcon: options.length ? options[current].icon : ""
                     leadColor: options.length ? options[current].color : theme.text
                 }

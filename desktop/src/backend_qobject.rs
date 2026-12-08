@@ -8776,8 +8776,8 @@ impl qobject::Backend {
         };
         let chat_id = m.conversation_id.clone();
         let busy = matches!(
-            availability.as_str(),
-            "Busy" | "DoNotDisturb" | "InACall" | "InAMeeting"
+            teams_cli::api::presence::Kind::of(&availability),
+            teams_cli::api::presence::Kind::Busy | teams_cli::api::presence::Kind::Dnd
         ) || in_call;
         let silent = !prefs.sound || (busy && !prefs.sound_when_busy);
         let timeout = prefs.seconds * 1000;

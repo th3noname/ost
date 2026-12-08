@@ -7,6 +7,7 @@
 
 use ksni::menu::{StandardItem, SubMenu};
 use ksni::{Icon, MenuItem, ToolTip, Tray, TrayMethods};
+use teams_cli::api::presence;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::backend::tr;
@@ -138,17 +139,15 @@ impl Tray for OstTray {
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
-        let statuses: [(String, &str, &'static str); 6] = [
-            (tr("Available"), "available", "Available"),
-            (tr("Busy"), "busy", "Busy"),
-            (tr("Do not disturb"), "dnd", "DoNotDisturb"),
-            (tr("Be right back"), "away", "BeRightBack"),
-            (tr("Appear away"), "away", "Away"),
-            (tr("Appear offline"), "offline", "Offline"),
-        ];
-        let mut status_rows: Vec<MenuItem<Self>> = statuses
-            .iter()
-            .map(|(label, kind, key)| item(label, presence_png(kind), Action::Status(key)))
+        let mut status_rows: Vec<MenuItem<Self>> = presence::statuses()
+            .into_iter()
+            .map(|(key, label)| {
+                item(
+                    &label,
+                    presence_png(presence::Kind::of(key).as_str()),
+                    Action::Status(key),
+                )
+            })
             .collect();
         status_rows.push(MenuItem::Separator);
         status_rows.push(item(

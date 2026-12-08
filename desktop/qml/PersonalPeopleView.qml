@@ -49,9 +49,8 @@ Item {
         list.sort((a, b) => (descending ? -1 : 1) * String(a.name || "").localeCompare(String(b.name || "")))
         return list
     }
-    readonly property var statusLabels: ({ Available: qsTr("Available"), Away: qsTr("Away"), BeRightBack: qsTr("Away"), Busy: qsTr("Busy"),
-                                            InACall: qsTr("Busy"), DoNotDisturb: qsTr("Do not disturb"), Offline: qsTr("Offline"), PresenceUnknown: qsTr("Offline") })
-    function statusOf(c) { return c.off_network ? "" : statusLabels[c.presence || "Offline"] || qsTr("Offline") }
+    // (Be right back reads Away in this list.)
+    function statusOf(c) { return c.off_network ? "" : c.presence === "BeRightBack" ? qsTr("Away") : Presence.label(c.presence) || qsTr("Offline") }
     function op(name, extra) { root.change(name, JSON.stringify(extra)) }
     function stateForTest() {
         return { view: view, busy: busy, error: data_.error || "", shown: shown.map(c => ({ name: c.name, mri: c.mri, presence: c.presence, status: statusOf(c), email: c.email, blocked: !!c.blocked, offNetwork: !!c.off_network })),

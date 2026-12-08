@@ -741,9 +741,10 @@ fn presence_sets_the_connection_state() {
     h.respond(presence("Offline"));
     assert!(!h.app.is_online);
     assert_eq!(h.app.connection_state, "Status: Offline");
+    // (Named as every view names it: api::presence::label.)
     h.respond(presence("PresenceUnknown"));
     assert!(!h.app.is_online);
-    assert_eq!(h.app.connection_state, "Status: PresenceUnknown");
+    assert_eq!(h.app.connection_state, "Status: Offline");
     // A presence failure is not shown: the connection works.
     h.respond(BackendResponse::Presence(Err(boom("presence"))));
     assert!(h.app.is_online);

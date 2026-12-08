@@ -1245,7 +1245,7 @@ Window {
         id: rp
         width: 383.8; height: 30.7
         readonly property var items: {
-            const status = s => ({ Available: qsTr("Available"), Busy: qsTr("Busy"), DoNotDisturb: qsTr("Do not disturb"), BeRightBack: qsTr("Be right back"), Away: qsTr("Away"), Offline: qsTr("Offline"), OffWork: qsTr("Offline"), PresenceUnknown: qsTr("Offline") })[s] || (s ? s : qsTr("Offline"))
+            const status = s => Presence.label(s) || (s ? s : qsTr("Offline"))
             if (win.roomQuery.trim() && win.searchedRooms.length)
                 return win.searchedRooms.map(r => ({ header: r.name, content: status(r.status), tenant: r }))
             const out = []

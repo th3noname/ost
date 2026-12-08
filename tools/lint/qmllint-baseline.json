@@ -187,6 +187,8 @@
    "unqualified": 9
   },
   "desktop/qml/CastWindow.qml": {
+   "import": 2,
+   "missing-property": 1,
    "unqualified": 52
   },
   "desktop/qml/ChannelAgentToast.qml": {
@@ -721,6 +723,8 @@
    "unqualified": 111
   },
   "desktop/qml/PersonalPeopleView.qml": {
+   "import": 2,
+   "missing-property": 1,
    "unqualified": 153
   },
   "desktop/qml/PersonalPhotosTab.qml": {
@@ -751,14 +755,16 @@
    "unqualified": 11
   },
   "desktop/qml/PreJoin.qml": {
-   "import": 3,
-   "missing-property": 22,
+   "import": 5,
+   "missing-property": 23,
    "unqualified": 236
   },
   "desktop/qml/PremiumDialog.qml": {
    "unqualified": 106
   },
   "desktop/qml/PresenceBadge.qml": {
+   "import": 2,
+   "missing-property": 1,
    "unqualified": 6
   },
   "desktop/qml/PressedLine.qml": {

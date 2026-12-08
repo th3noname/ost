@@ -76,7 +76,6 @@ Popup {
         if (m > 0) return ago(m, longForm ? (m === 1 ? qsTr("minute", "livePersonaCard:k7ivqbc85") : qsTr("minutes", "livePersonaCard:k3juwu86a")) : qsTr("m", "livePersonaCard:k5r9cziff"))
         return qsTr("Just now", "livePersonaCard:k5ly2dogc")
     }
-    readonly property var statusLabels: ({ Available: qsTr("Available"), Busy: qsTr("Busy"), DoNotDisturb: qsTr("Do not disturb"), BeRightBack: qsTr("Be right back"), Away: qsTr("Away"), Offline: qsTr("Offline"), OffWork: qsTr("Offline") })
     // Their presence as Teams' cards word it (its host's `zt`, the rich
     // availability panel on): Away, Be right back and Offline (and out of
     // office while offline) say "Last seen {ago}" once they've been seen
@@ -88,7 +87,7 @@ Popup {
         if ((offline || a === "Away" || a === "BeRightBack") && seen && Date.now() - seen <= 365 * 24 * 3600 * 1000)
             return qsTr("Last seen %1").arg(lastSeenAgo(pr.lastActive, longForm))
         if (offline && pr.outOfOffice) return qsTr("Out of office")
-        return statusLabels[a] || (offline ? qsTr("Offline") : a)
+        return Presence.label(a) || (offline ? qsTr("Offline") : a)
     }
     // When they're next free (Rust's next_availability, Loki's schedule):
     // the moment as a time when it's today, else as a date.
@@ -667,7 +666,7 @@ Popup {
                                 HoverHandler { id: rch; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: if (rc.modelData.mri) root.visit(rc.modelData.mri) }
                                 Accessible.role: Accessible.Button
-                                Accessible.name: qsTr("%1, currently: %2").arg(rc.modelData.name || "").arg(root.statusLabels[rc.modelData.availability] || rc.modelData.availability || "")
+                                Accessible.name: qsTr("%1, currently: %2").arg(rc.modelData.name || "").arg(Presence.label(rc.modelData.availability) || rc.modelData.availability || "")
                             }
                         }
                     }
@@ -696,7 +695,7 @@ Popup {
                                 HoverHandler { id: wch; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: if (wc.modelData.mri) root.visit(wc.modelData.mri) }
                                 Accessible.role: Accessible.Button
-                                Accessible.name: qsTr("%1, currently: %2").arg(wc.modelData.name || "").arg(root.statusLabels[wc.modelData.availability] || wc.modelData.availability || "")
+                                Accessible.name: qsTr("%1, currently: %2").arg(wc.modelData.name || "").arg(Presence.label(wc.modelData.availability) || wc.modelData.availability || "")
                             }
                         }
                     }

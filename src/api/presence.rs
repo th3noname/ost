@@ -5,6 +5,85 @@ use serde::Deserialize;
 
 use super::client::TeamsClient;
 
+/// A presence value (the service's availability or activity, any case) as
+/// every view shows it: the badge kind and the status's name. The one
+/// place Rust maps them (the tray, the TUI); QML's twin is
+/// desktop/qml/Presence.qml (presence.mjs), with the same tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Available,
+    Away,
+    Busy,
+    /// Do not disturb (and presenting, focusing).
+    Dnd,
+    /// Out of office.
+    Oof,
+    Offline,
+    /// Someone you blocked (Teams free).
+    Blocked,
+    Unknown,
+}
+
+impl Kind {
+    pub fn of(presence: &str) -> Self {
+        match presence.to_ascii_lowercase().as_str() {
+            "available" | "availableidle" => Self::Available,
+            "away" | "berightback" => Self::Away,
+            "busy" | "busyidle" | "inacall" | "inameeting" | "inaconferencecall" => Self::Busy,
+            "donotdisturb" | "presenting" | "focusing" | "urgentinterruptionsonly" => Self::Dnd,
+            "outofoffice" => Self::Oof,
+            "offline" => Self::Offline,
+            "blocked" => Self::Blocked,
+            _ => Self::Unknown,
+        }
+    }
+
+    /// The kind as the badge and tray icons are named (presence-<kind>-16).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Available => "available",
+            Self::Away => "away",
+            Self::Busy => "busy",
+            Self::Dnd => "dnd",
+            Self::Oof => "oof",
+            Self::Offline => "offline",
+            Self::Blocked => "blocked",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+/// Your settable statuses, as Teams' status menu lists and names them:
+/// (availability key, label in the app language).
+pub fn statuses() -> [(&'static str, String); 6] {
+    use crate::i18n::tr;
+    [
+        ("Available", tr("Available")),
+        ("Busy", tr("Busy")),
+        ("DoNotDisturb", tr("Do not disturb")),
+        ("BeRightBack", tr("Be right back")),
+        ("Away", tr("Appear away")),
+        ("Offline", tr("Appear offline")),
+    ]
+}
+
+/// The status as Teams names it on cards, lists and the tray ("Available",
+/// "Be right back", "Offline"…) in the app language: idle is the status
+/// itself, a call or meeting is Busy, off work or unknown is Offline. None
+/// for a value with no status of its own (Presenting, OutOfOffice).
+pub fn label(presence: &str) -> Option<String> {
+    use crate::i18n::tr;
+    Some(match presence.to_ascii_lowercase().as_str() {
+        "available" | "availableidle" => tr("Available"),
+        "away" => tr("Away"),
+        "berightback" => tr("Be right back"),
+        "busy" | "busyidle" | "inacall" | "inameeting" => tr("Busy"),
+        "donotdisturb" => tr("Do not disturb"),
+        "offline" | "offwork" | "presenceunknown" => tr("Offline"),
+        _ => return None,
+    })
+}
+
 #[derive(Debug, Deserialize)]
 struct PresenceResponse {
     availability: String,
@@ -1304,3 +1383,88 @@ mod presence_tests {
 #[cfg(test)]
 #[path = "presence_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+mod kind_tests {
+    use super::{Kind, label, statuses};
+
+    // The same table as desktop/tests/presence.test.mjs (Presence.qml).
+    #[test]
+    fn kinds_match_the_qml_table_in_any_case() {
+        let want = [
+            ("Available", Kind::Available),
+            ("AvailableIdle", Kind::Available),
+            ("Away", Kind::Away),
+            ("BeRightBack", Kind::Away),
+            ("Busy", Kind::Busy),
+            ("BusyIdle", Kind::Busy),
+            ("InACall", Kind::Busy),
+            ("InAMeeting", Kind::Busy),
+            ("InAConferenceCall", Kind::Busy),
+            ("DoNotDisturb", Kind::Dnd),
+            ("Presenting", Kind::Dnd),
+            ("Focusing", Kind::Dnd),
+            ("UrgentInterruptionsOnly", Kind::Dnd),
+            ("OutOfOffice", Kind::Oof),
+            ("Offline", Kind::Offline),
+            ("blocked", Kind::Blocked),
+            ("PresenceUnknown", Kind::Unknown),
+            ("OffWork", Kind::Unknown),
+            ("", Kind::Unknown),
+        ];
+        for (p, k) in want {
+            assert_eq!(Kind::of(p), k, "{p}");
+            assert_eq!(Kind::of(&p.to_uppercase()), k, "{p} upper case");
+        }
+        assert_eq!(Kind::Dnd.as_str(), "dnd");
+        assert_eq!(Kind::Oof.as_str(), "oof");
+    }
+
+    #[test]
+    fn labels_name_the_status() {
+        let want = [
+            ("Available", Some("Available")),
+            ("AvailableIdle", Some("Available")),
+            ("Away", Some("Away")),
+            ("BeRightBack", Some("Be right back")),
+            ("BusyIdle", Some("Busy")),
+            ("InACall", Some("Busy")),
+            ("InAMeeting", Some("Busy")),
+            ("DoNotDisturb", Some("Do not disturb")),
+            ("Offline", Some("Offline")),
+            ("OffWork", Some("Offline")),
+            ("PresenceUnknown", Some("Offline")),
+            ("Presenting", None),
+            ("OutOfOffice", None),
+            ("", None),
+        ];
+        for (p, l) in want {
+            assert_eq!(label(p).as_deref(), l, "{p}");
+        }
+    }
+
+    #[test]
+    fn the_status_menu_is_teams() {
+        let keys: Vec<_> = statuses().iter().map(|(k, _)| *k).collect();
+        assert_eq!(
+            keys,
+            [
+                "Available",
+                "Busy",
+                "DoNotDisturb",
+                "BeRightBack",
+                "Away",
+                "Offline"
+            ]
+        );
+        let kinds: Vec<_> = statuses()
+            .iter()
+            .map(|(k, _)| Kind::of(k).as_str())
+            .collect();
+        assert_eq!(
+            kinds,
+            ["available", "busy", "dnd", "away", "away", "offline"]
+        );
+        assert_eq!(statuses()[4].1, "Appear away");
+    }
+}

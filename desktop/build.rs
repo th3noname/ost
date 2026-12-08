@@ -376,7 +376,7 @@ fn main() {
         "qml/OpenPerfTest.qml",
         "qml/VideoItemTest.qml",
     ];
-    let singletons = ["qml/IconCache.qml", "qml/Mri.qml"];
+    let singletons = ["qml/IconCache.qml", "qml/Mri.qml", "qml/Presence.qml"];
     // A .qml or .js file is built in only when it is listed here: say so
     // when one in qml/ isn't (Main.qml would then fail to load it).
     for entry in std::fs::read_dir("qml").expect("qml dir").flatten() {
