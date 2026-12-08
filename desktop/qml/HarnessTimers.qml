@@ -197,16 +197,16 @@ QtObject {
         property int step: 0
         repeat: true
         onTriggered: {
-            const d = appDetails
+            const d = needAppDetails()
             const grab = n => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-app-" + n + ".png")))
             const log = n => console.warn("APPDETAILS", step, n, d.view, d.d ? JSON.stringify({ name: d.d.name, rating: d.d.rating, installs: d.d.installs, reviews: d.d.reviews_count, langs: d.d.languages.length, caps: d.d.capabilities.length, perms: d.d.permissions.length }) : backend.appDetailsJson.slice(0, 200), "similar", d.similar.map(a => a.name).join("|"), "reviews", d.revs ? d.revs.reviews.length + "/" + d.revs.count : "-")
             const share = Qt.application.arguments.indexOf("--share-app") >= 0
             const plan = share ? {
-                0: () => { appShare.start(window.appDetailsTest) },
-                2: () => { grab("share"); appShare.typeForTest("OST group test") },
-                4: () => { grab("share-suggest"); console.warn("SHARE picked", appShare.pickFirstForTest(), JSON.stringify(appShare.picked)) },
+                0: () => { needAppShare().start(window.appDetailsTest) },
+                2: () => { grab("share"); needAppShare().typeForTest("OST group test") },
+                4: () => { grab("share-suggest"); console.warn("SHARE picked", needAppShare().pickFirstForTest(), JSON.stringify(needAppShare().picked)) },
                 5: () => grab("share-picked"),
-                6: () => { if (Qt.application.arguments.indexOf("--share-app-send") >= 0 && appShare.picked.length === 1 && appShare.picked[0].id === "19:ef213c7c46cf4036b11608300e96fee4@thread.v2") appShare.shareForTest(); else console.warn("SHARE not sent") },
+                6: () => { if (Qt.application.arguments.indexOf("--share-app-send") >= 0 && needAppShare().picked.length === 1 && needAppShare().picked[0].id === "19:ef213c7c46cf4036b11608300e96fee4@thread.v2") needAppShare().shareForTest(); else console.warn("SHARE not sent") },
                 9: () => { console.warn("SHARE state", backend.shareState, backend.sharedConversation()); grab("share-done") },
                 10: () => Qt.quit()
             } : {
@@ -1289,7 +1289,7 @@ QtObject {
             else if (step === 6) log("open after leaving", hoverCard.opened)
             else if (step === 7) conversation.hoverTitleForTest(true)
             else if (step === 9) { hoverCard.full("profile"); }
-            else if (step === 10) { log("full card", { open: profileCard.opened, tab: profileCard.tab }); cap("full"); profileCard.close() }
+            else if (step === 10) { log("full card", { open: needProfileCard().opened, tab: needProfileCard().tab }); cap("full"); needProfileCard().close() }
             else if (step === 11) Qt.quit()
             step++
         }
@@ -1324,10 +1324,10 @@ QtObject {
                 cap("hover")
             }
             else if (step === 4) { hoverCard.full("overview") }
-            else if (step === 6) { log("overview", { tab: profileCard.tab, availability: profileCard.availability, workHours: profileCard.workHours, localTime: profileCard.localTime }); cap("overview") }
-            else if (step === 7) profileCard.tab = "profile"
-            else if (step === 8) { log("profile", { tab: profileCard.tab, availability: profileCard.availability }); cap("profile") }
-            else if (step === 9) { profileCard.close(); if (!channels.length) { Qt.quit(); return } waited = 0 }
+            else if (step === 6) { log("overview", { tab: needProfileCard().tab, availability: needProfileCard().availability, workHours: needProfileCard().workHours, localTime: needProfileCard().localTime }); cap("overview") }
+            else if (step === 7) needProfileCard().tab = "profile"
+            else if (step === 8) { log("profile", { tab: needProfileCard().tab, availability: needProfileCard().availability }); cap("profile") }
+            else if (step === 9) { needProfileCard().close(); if (!channels.length) { Qt.quit(); return } waited = 0 }
             else if (step >= 10) {
                 const i = Math.floor((step - 10) / 4), k = (step - 10) % 4
                 if (i >= channels.length) { Qt.quit(); return }
@@ -6428,10 +6428,10 @@ QtObject {
             else if (st === 4) shot("menu")
             else if (st >= 5 && st < 5 + pages.length * 2) {
                 const i = Math.floor((st - 5) / 2), pg = pages[i]
-                if ((st - 5) % 2 === 0) { titleBar.moreMenuForTest(false); if (pg === "benefits") premiumDialog.backTo = premiumDialog.st.mode === "ended" ? "ended" : "home"; premiumDialog.page = pg; if (!premiumDialog.opened) premiumDialog.open() }
-                else { if (pg === "benefits") void premiumDialog.contentItem.parent; shot(pg) }
+                if ((st - 5) % 2 === 0) { titleBar.moreMenuForTest(false); if (pg === "benefits") needPremiumDialog().backTo = needPremiumDialog().st.mode === "ended" ? "ended" : "home"; needPremiumDialog().page = pg; if (!needPremiumDialog().opened) needPremiumDialog().open() }
+                else { if (pg === "benefits") void needPremiumDialog().contentItem.parent; shot(pg) }
             }
-            else if (st > 5 + pages.length * 2) { premiumDialog.close(); Qt.quit() }
+            else if (st > 5 + pages.length * 2) { needPremiumDialog().close(); Qt.quit() }
         }
     },
     // --premium-pill-test: the title bar's Premium pill against Teams'
@@ -6493,11 +6493,11 @@ QtObject {
             else if (st === 2) shot("open")
             else if (st === 3) { window.zoomIn(); window.zoomIn() }
             else if (st === 4) { console.warn("MENU zoom", window.zoomPercent, window.contentItem.scale, window.contentItem.width); shot("zoom110") }
-            else if (st === 5) { window.zoomReset(); titleBar.moreMenuForTest(false); mobileAppDialog.open() }
+            else if (st === 5) { window.zoomReset(); titleBar.moreMenuForTest(false); needMobileAppDialog().open() }
             else if (st === 6) shot("mobile")
-            else if (st === 7) { mobileAppDialog.close(); premiumDialog.openFor("offer") }
+            else if (st === 7) { needMobileAppDialog().close(); needPremiumDialog().openFor("offer") }
             else if (st === 8) shot("premium")
-            else if (st === 9) { premiumDialog.close(); downloadsFlyout.open() }
+            else if (st === 9) { needPremiumDialog().close(); downloadsFlyout.open() }
             else if (st === 10) { console.warn("MENU downloads", backend.downloadsJson); shot("downloads") }
             else if (st === 11) { downloadsFlyout.close(); castWindow.start() }
             else if (st === 12) castWindow.contentItem.grabToImage(r => r.saveToFile("/tmp/act/menu-cast.png"))
@@ -6624,13 +6624,13 @@ QtObject {
             const team = () => JSON.parse(backend.teamsJson || "[]").find(t => t.name === name)
             if (!name.startsWith("OST TEST") || (action === "add" && who !== "OST Test 2" && !who.startsWith("OST Guest"))) { log("refused", spec); Qt.quit(); return }
             if (action === "create") {
-                if (st === 0) { rail.current = "chat"; createTeamDialog.startScratch(false) }
+                if (st === 0) { rail.current = "chat"; needCreateTeamDialog().startScratch(false) }
                 else if (st === 1) {
-                    createTeamDialog.setNameForTest(name); createTeamDialog.isPublic = true; createTeamDialog.setFirstChannelForTest("OST TEST channel")
+                    needCreateTeamDialog().setNameForTest(name); needCreateTeamDialog().isPublic = true; needCreateTeamDialog().setFirstChannelForTest("OST TEST channel")
                     // --team-live-agent: Add Channel Agent ticked.
-                    if (Qt.application.arguments.indexOf("--team-live-agent") >= 0) log("agent box", JSON.stringify(createTeamDialog.setAgentForTest(true)))
+                    if (Qt.application.arguments.indexOf("--team-live-agent") >= 0) log("agent box", JSON.stringify(needCreateTeamDialog().setAgentForTest(true)))
                 }
-                else if (st === 2) { shot("create-form"); log("body", JSON.stringify(createTeamDialog.bodyForTest())); createTeamDialog.create() }
+                else if (st === 2) { shot("create-form"); log("body", JSON.stringify(needCreateTeamDialog().bodyForTest())); needCreateTeamDialog().create() }
                 else if (st === 4) { log("agent toast", JSON.stringify(channelAgentToast.stateForTest())); shot("agent-progress") }
                 else if (st === 8) { const t = team(); log("created", t ? t.thread_id : "not listed yet", "open", backend.currentChatName, backend.currentChatId); shot("created") }
                 else if (st === 12) { const t = team(); log("listed", !!t, t ? JSON.stringify(t.channels.map(c => c.name)) : "", "add members open", window.newTeamMembersForTest().opened, "open", backend.currentChatName); shot("created-later"); window.newTeamMembersForTest().close() }
@@ -11087,12 +11087,12 @@ QtObject {
                 v.view = "all"
                 const cardArg = Qt.application.arguments.find(a => a.startsWith("--tfl-card="))
                 const c = v.shown[0]
-                if (cardArg) profileCard.show(cardArg.slice(11)); else if (c) profileCard.show(c.mri)
+                if (cardArg) needProfileCard().show(cardArg.slice(11)); else if (c) needProfileCard().show(c.mri)
             }
             else if (step === 6 && JSON.parse(backend.profileCardJson || "{}").loading && ++wait < 20) return
             else if (step === 6) { wait = 0; console.warn("TFLPEOPLE card", backend.profileCardJson); cap("card") }
-            else if (step === 7) { profileCard.tab = "contact"; cap("card-contact") }
-            else if (step === 8) { profileCard.close(); backend.peopleInviteLink() }
+            else if (step === 7) { needProfileCard().tab = "contact"; cap("card-contact") }
+            else if (step === 8) { needProfileCard().close(); backend.peopleInviteLink() }
             else if (step === 9) { console.warn("TFLPEOPLE toast", backend.toastJson); cap("invite") }
             else if (step === 10) {
                 rail.current = "chat"
@@ -11164,15 +11164,15 @@ QtObject {
             case 11: if (pic().opened && !pic().error && ++wait < 15) return; wait = 0; log("removed", pic().stateForTest()); if (pic().error) pic().close(); break
             case 12: if (++wait < 4) return; wait = 0; cap("after-remove"); step = 20; return
             // A Teams free person's card: More options, Report a concern.
-            case 21: { const c = arg("--tfl-card") || ((v.shown.find(x => !x.offNetwork && x.mri.indexOf("8:live:") === 0) || {}).mri || ""); log("card", c); if (!c) { step = 30; return } profileCard.show(c); break }
-            case 22: if (card().loading && ++wait < 20) return; wait = 0; log("card-json", card()); log("card-more", profileCard.moreItemsForTest()); cap("card"); profileCard.reportDialogForTest().show(profileCard.mri); break
-            case 23: log("report", profileCard.reportDialogForTest().stateForTest()); cap("report"); profileCard.reportDialogForTest().pickForTest(6); break
-            case 24: log("report-picked", profileCard.reportDialogForTest().stateForTest()); cap("report-picked"); profileCard.reportDialogForTest().close(); break
-            case 25: log("report-cancelled", profileCard.reportDialogForTest().stateForTest()); profileCard.close(); step = 30; return
+            case 21: { const c = arg("--tfl-card") || ((v.shown.find(x => !x.offNetwork && x.mri.indexOf("8:live:") === 0) || {}).mri || ""); log("card", c); if (!c) { step = 30; return } needProfileCard().show(c); break }
+            case 22: if (card().loading && ++wait < 20) return; wait = 0; log("card-json", card()); log("card-more", needProfileCard().moreItemsForTest()); cap("card"); needProfileCard().reportDialogForTest().show(needProfileCard().mri); break
+            case 23: log("report", needProfileCard().reportDialogForTest().stateForTest()); cap("report"); needProfileCard().reportDialogForTest().pickForTest(6); break
+            case 24: log("report-picked", needProfileCard().reportDialogForTest().stateForTest()); cap("report-picked"); needProfileCard().reportDialogForTest().close(); break
+            case 25: log("report-cancelled", needProfileCard().reportDialogForTest().stateForTest()); needProfileCard().close(); step = 30; return
             // A work user's card.
-            case 31: { const w = arg("--tfl-work-card"); if (!w) { step = 40; return } profileCard.show(w); break }
-            case 32: if (card().loading && ++wait < 20) return; wait = 0; log("work-card", card()); log("work-card-view", { availability: profileCard.availability, workUser: profileCard.workUser, unknown: profileCard.presenceUnknown, more: profileCard.moreItemsForTest() }); cap("work-card"); break
-            case 33: profileCard.close(); step = 40; return
+            case 31: { const w = arg("--tfl-work-card"); if (!w) { step = 40; return } needProfileCard().show(w); break }
+            case 32: if (card().loading && ++wait < 20) return; wait = 0; log("work-card", card()); log("work-card-view", { availability: needProfileCard().availability, workUser: needProfileCard().workUser, unknown: needProfileCard().presenceUnknown, more: needProfileCard().moreItemsForTest() }); cap("work-card"); break
+            case 33: needProfileCard().close(); step = 40; return
             // Settings ▸ People ▸ Synced contacts.
             case 41: rail.current = "settings"; needSettings().pageForTest("people"); break
             case 42: cap("people-settings"); needSettings().subPage = "tflSync"; break
@@ -11576,13 +11576,13 @@ QtObject {
         onTriggered: {
             if (round > 0) {
                 const want = people[(round - 1) % 2 === 0 ? 1 : 0]
-                console.warn("PROFILERACE", round, "want", want, "for", profileCard.card.for || "", "loading", !!profileCard.card.loading,
-                             "name", profileCard.card.displayName || "", "mri", profileCard.mri, profileCard.mri === want || profileCard.mri === Mri.work(want) ? "OK" : "WRONG")
+                console.warn("PROFILERACE", round, "want", want, "for", needProfileCard().card.for || "", "loading", !!needProfileCard().card.loading,
+                             "name", needProfileCard().card.displayName || "", "mri", needProfileCard().mri, needProfileCard().mri === want || needProfileCard().mri === Mri.work(want) ? "OK" : "WRONG")
             }
-            if (round === 6) { profileCard.close(); if (Qt.application.arguments.indexOf("--profile-race-stay") < 0) Qt.quit(); running = false; return }
+            if (round === 6) { needProfileCard().close(); if (Qt.application.arguments.indexOf("--profile-race-stay") < 0) Qt.quit(); running = false; return }
             const first = people[round % 2], second = people[(round + 1) % 2]
-            profileCard.show(first)
-            profileCard.show(second)
+            needProfileCard().show(first)
+            needProfileCard().show(second)
             round++
         }
     },
@@ -11598,17 +11598,17 @@ QtObject {
         property int step: 0
         function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-profile-org-" + n + ".png"))) }
         function log(tag) {
-            const o = profileCard.card.org
-            console.warn("PROFILEORG", tag, profileCard.card.displayName, o ? JSON.stringify({ managers: (o.managers || []).map(m => m.name), focus: o.focus.name + " " + o.focus.reports + "/" + o.focus.directs,
-                directs: (o.directs || []).map(m => m.name + (m.jobTitle ? " (" + m.jobTitle + ")" : "")), worksWith: (o.worksWith || []).map(m => m.name) }) : "no org " + (profileCard.card.error || ""))
+            const o = needProfileCard().card.org
+            console.warn("PROFILEORG", tag, needProfileCard().card.displayName, o ? JSON.stringify({ managers: (o.managers || []).map(m => m.name), focus: o.focus.name + " " + o.focus.reports + "/" + o.focus.directs,
+                directs: (o.directs || []).map(m => m.name + (m.jobTitle ? " (" + m.jobTitle + ")" : "")), worksWith: (o.worksWith || []).map(m => m.name) }) : "no org " + (needProfileCard().card.error || ""))
         }
         onTriggered: {
-            if (step === 0) profileCard.show(who)
-            else if (step === 2) { profileCard.tab = "organization" }
+            if (step === 0) needProfileCard().show(who)
+            else if (step === 2) { needProfileCard().tab = "organization" }
             else if (step === 3) { log("first"); shot(1) }
-            else if (step === 4) { const o = profileCard.card.org; const next = o ? ((o.managers || [])[0] || (o.directs || [])[0]) : null; if (next) profileCard.visit(next.mri) }
-            else if (step === 6) { log("visited"); shot(2); console.warn("PROFILEORG nav", profileCard.historyAt, profileCard.history.length) }
-            else if (step === 7) { profileCard.stepTo(profileCard.historyAt - 1) }
+            else if (step === 4) { const o = needProfileCard().card.org; const next = o ? ((o.managers || [])[0] || (o.directs || [])[0]) : null; if (next) needProfileCard().visit(next.mri) }
+            else if (step === 6) { log("visited"); shot(2); console.warn("PROFILEORG nav", needProfileCard().historyAt, needProfileCard().history.length) }
+            else if (step === 7) { needProfileCard().stepTo(needProfileCard().historyAt - 1) }
             else if (step === 9) { log("back") }
             else if (step === 10) { if (Qt.application.arguments.indexOf("--profile-org-stay") < 0) Qt.quit() }
             step++
@@ -14290,7 +14290,7 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--create-team-test=")) || "").slice(19)
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             const shot = n => window.contentItem.grabToImage(r => r.saveToFile(dir + n + ".png"))
-            const d = createTeamDialog
+            const d = needCreateTeamDialog()
             if (step === 0) chatList.openYourTeams()
             else if (step === 1) needYourTeams().createTeam()
             else if (step === 2) shot("ct-scratch")
@@ -15150,13 +15150,13 @@ QtObject {
             if (mode.indexOf("profile:") === 0) {
                 if (step === 1) backend.requestProfile(mode.slice(8))
                 else if (step === 4) { console.warn("PC", backend.profileCardJson.slice(0, 600)); shot("pc-overview") }
-                else if (step === 5) profileCard.tab = "profile"
+                else if (step === 5) needProfileCard().tab = "profile"
                 else if (step === 6) shot("pc-profile")
-                else if (step === 7) profileCard.tab = "organization"
+                else if (step === 7) needProfileCard().tab = "organization"
                 else if (step === 8) shot("pc-org")
-                else if (step === 9) profileCard.tab = "linkedin"
+                else if (step === 9) needProfileCard().tab = "linkedin"
                 else if (step === 10) shot("pc-linkedin")
-                else if (step === 11) { profileCard.close(); Qt.quit() }
+                else if (step === 11) { needProfileCard().close(); Qt.quit() }
                 step++; return
             }
             // =landing: mark the 1:1 with Randy unread, open it (lr-open).
@@ -16272,7 +16272,7 @@ QtObject {
                 agentStore.openApp(app.id); step = 13; return
             }
             else if (step === 15) shot("details")
-            else if (step === 16) appDetails.addOrOpen()
+            else if (step === 16) needAppDetails().addOrOpen()
             else if (step === 20) { console.warn("AGENTADD result", backend.appAddedJson); shot("after") }
             else if (step === 21) { aboutBot.close(); Qt.quit() }
             step++

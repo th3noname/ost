@@ -18,7 +18,7 @@ Item {
     Timer {
         interval: 900; repeat: true; running: root.win && root.win.backendReady
         onTriggered: {
-            const w = root.win, d = w.kShortcuts, s = root.step++
+            const w = root.win, d = w.needShortcutsDialog(), s = root.step++
             if (s === 0) { w.requestActivate(); t.keyClick(Qt.Key_Period, Qt.ControlModifier) }
             else if (s === 1) { root.log("open", d.visible, "profile", w.shortcutProfile, "chosen", d.chosen, "counts", ["chats_alt", "meetings_alt", "chats_meetings_alt"].map(p => d.changeCount(p))); root.shot("default") }
             else if (s === 2) { d.chosen = "chats_alt" }
