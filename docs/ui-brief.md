@@ -41,7 +41,10 @@ Wenig Speicherverbrauch und gute Performance sind Anforderungen. Barrierefreihei
   `table`, `kbd`, `tooltip`, `command`, `tab`, `resizable`, `skeleton`. Alles, was sich daraus bauen lässt, ist günstig.
 - **Video:** Videos werden als Bildtexturen dargestellt. Getestet sind 30 fps bei 1080p mit 2,3 ms CPU pro Frame.
   Die Engine empfängt **bis zu 9 Kamera-Videos und eine Bildschirmfreigabe** gleichzeitig. Ein Layout mit Bühne und Filmstreifen
-  oder eine 3×3-Galerie passt genau dazu. Mehr als 9 sichtbare Videos gibt es nicht. Personen darüber hinaus erscheinen als Avatar.
+  oder eine 3×3-Galerie passt genau dazu. Die 9 ist kein festes Teams-Limit, sondern OSTs Wahl: Teams Web bekommt 9
+  Empfangsplätze angeboten, Teams selbst zeigt bis zu 49 Personen pro Seite. Ob der Server mehr Plätze zulässt, ist ungeklärt
+  (`docs/spec/meeting-video.md`). Die Plätze lassen sich jederzeit neu belegen (Seite wechseln, Sprecher folgen, anheften).
+  Video wird nur für sichtbare Kacheln angefordert. Wer gerade nicht sichtbar ist, erscheint als Avatar.
 - **Keine eingebetteten Webseiten** unter Wayland. Links öffnen im Browser.
 - **Animationen sparsam:** kurze Übergänge sind in Ordnung, Dauer-Animationen nicht (Leistung und Akku).
 - **Fenster:** ein Haupt-Workspace und optional abgelöste Fenster für Meetings oder Chats.
