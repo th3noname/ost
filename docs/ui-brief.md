@@ -46,7 +46,8 @@ Wenig Speicherverbrauch und gute Performance sind Anforderungen. Barrierefreihei
   (`docs/spec/meeting-video.md`). Die Plätze lassen sich jederzeit neu belegen (Seite wechseln, Sprecher folgen, anheften).
   Video wird nur für sichtbare Kacheln angefordert. Wer gerade nicht sichtbar ist, erscheint als Avatar.
 - **Keine eingebetteten Webseiten** unter Wayland. Links öffnen im Browser.
-- **Animationen sparsam:** kurze Übergänge sind in Ordnung, Dauer-Animationen nicht (Leistung und Akku).
+- **Keine Animationen.** Views, Panes, Tabs, Popover, Dialoge und Sidebar wechseln sofort, ohne Übergänge, Fades oder Slides.
+  Erlaubt sind nur Fortschrittsanzeigen (Spinner, Ladebalken) und Live-Indikatoren wie die Sprecheranzeige.
 - **Fenster:** ein Haupt-Workspace und optional abgelöste Fenster für Meetings oder Chats.
 - **Benachrichtigungen** laufen über das System (freedesktop) und als Zähler in der Rail/Sidebar.
 
