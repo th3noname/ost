@@ -186,7 +186,7 @@ const RE_REGISTER_WAITS: [Duration; 3] = [
 /// current Skype token, tried again after a failure. The last error when
 /// every attempt failed (the caller reconnects, or tries again later while
 /// a call holds the session).
-async fn re_register<F, Fut>(session_token: String, register: F) -> Result<()>
+async fn renew_registration<F, Fut>(session_token: String, register: F) -> Result<()>
 where
     F: Fn(String) -> Fut,
     Fut: std::future::Future<Output = Result<()>>,
@@ -428,7 +428,7 @@ where
             }
             _ = &mut re_register_deadline => {
                 let (h, tok, surl, ep) = (http.clone(), token.clone(), session.surl.clone(), epid.clone());
-                re_registering = Some(tokio::spawn(re_register(tok, move |t| {
+                re_registering = Some(tokio::spawn(renew_registration(tok, move |t| {
                     let (h, surl, ep) = (h.clone(), surl.clone(), ep.clone());
                     async move { registrar::register_personal_calling(&h, &t, &surl, &ep).await }
                 })));
@@ -711,7 +711,7 @@ where
                     epid.clone(),
                     opts.better_together,
                 );
-                re_registering = Some(tokio::spawn(re_register(tok, move |t| {
+                re_registering = Some(tokio::spawn(renew_registration(tok, move |t| {
                     let (h, reg, surl, ep) = (h.clone(), reg.clone(), surl.clone(), ep.clone());
                     async move {
                         register_endpoint(&h, &t, personal, reg.as_deref(), &surl, &ep, btt).await
@@ -1941,7 +1941,7 @@ mod rotation_tests {
         server.sign_in();
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let s = seen.clone();
-        let r = super::re_register("connect-time".into(), move |t| {
+        let r = super::renew_registration("connect-time".into(), move |t| {
             let s = s.clone();
             async move {
                 let mut v = s.lock().unwrap();
@@ -1956,7 +1956,7 @@ mod rotation_tests {
         assert!(r.is_ok());
         assert_eq!(*seen.lock().unwrap(), ["test-skype", "test-skype"]);
         // Every attempt failing ends in the last error.
-        let r = super::re_register("connect-time".into(), |_| async {
+        let r = super::renew_registration("connect-time".into(), |_| async {
             anyhow::bail!("refused")
         })
         .await;
