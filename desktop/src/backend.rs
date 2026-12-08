@@ -3334,6 +3334,10 @@ pub mod qobject {
         /// Teams' origin; its script runs in an isolated world.
         #[qinvokable]
         fn app_host_page(self: &Backend, title: &QString) -> QString;
+        /// Teams' app caching limits for the main window's hosted apps
+        /// (api::app_caching::Limits as JSON).
+        #[qinvokable]
+        fn app_caching_limits(self: &Backend) -> QString;
         #[qinvokable]
         fn app_host_script(self: &Backend) -> QString;
         /// The script every embedded page gets: no camera device is

@@ -3,6 +3,7 @@
 pub mod active_calls;
 pub mod activity;
 pub mod app_bar;
+pub mod app_caching;
 pub mod app_details;
 pub mod app_host;
 pub mod app_notifications;

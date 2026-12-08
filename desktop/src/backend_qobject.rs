@@ -17323,6 +17323,19 @@ impl qobject::Backend {
         runtime().spawn_blocking(collect_support_files_now);
     }
 
+    pub fn app_caching_limits(&self) -> QString {
+        // A Microsoft 365 Copilot licence (as the config keeps it; off when
+        // the organization's policy turns Copilot off) changes the limits.
+        let copilot = teams_cli::config::Config::load()
+            .ok()
+            .and_then(|c| c.get_license_details())
+            .and_then(|l| l["isCopilot"].as_bool())
+            .unwrap_or(false)
+            && teams_cli::policy::current().copilot_allowed();
+        let l = api::app_caching::limits(|k| api::ecs::setting("extensibility", k), copilot);
+        QString::from(serde_json::to_string(&l).unwrap_or_default().as_str())
+    }
+
     pub fn app_host_page(&self, title: &QString) -> QString {
         let esc = |t: &str| {
             t.replace('&', "&amp;")

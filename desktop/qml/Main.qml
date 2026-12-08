@@ -4923,13 +4923,22 @@ Window {
     }
     Connections { target: rail; function onBarAppsChanged() { window.syncHosted() } }
     Timer { running: true; interval: 0; onTriggered: window.syncHosted() }
-    // Hosted web apps (the app bar's, a community's page, Copilot) each keep
-    // a web page and its renderer (~50-150 MB) while hidden, so that going
-    // back is instant; only the most recently used few are kept, and none
-    // unused for 10 minutes (TASK-0484; Teams likewise reloads an app that
-    // isn't cached). The one shown is never unloaded.
-    readonly property int webAppsKept: 2
-    readonly property int webAppIdleMs: 10 * 60 * 1000
+    // Hosted web apps (the app bar's, a community's page, Copilot) as Teams
+    // desktop keeps them (its app caching, TASK-0557): a hidden TeamsJS app
+    // keeps its page (and renderer, ~50-150 MB) only when it opted in (its
+    // page registered load and beforeUnload handlers) and answered
+    // beforeUnload with readyToUnload in time; it then comes back at once,
+    // with Teams' load event. Any other app (Shifts, Whiteboard, Clipchamp,
+    // Avatars) is unloaded when hidden and starts afresh, as in Teams.
+    // Teams keeps at most appCachingMaxSize hidden apps (2; the least
+    // recently used goes first), none hidden longer than
+    // appCachingExpireMinutesMainContent (30 min; 60 with a Copilot
+    // licence), from its ECS settings (api::app_caching). OST's own web
+    // pages (not TeamsJS apps) are kept within the same limits. The one
+    // shown is never unloaded.
+    function webAppLimits() {
+        try { return JSON.parse(backend.appCachingLimits()) } catch (e) { return { enabled: true, maxSize: 2, expireMs: 30 * 60 * 1000, unloadTimeoutMs: 15000, excluded: [] } }
+    }
     function webAppLoaders() {
         const all = [communityPage, copilotView]
         for (let i = 0; i < hostedApps.count; i++) { const l = hostedApps.itemAt(i); if (l) all.push(l) }
@@ -4937,14 +4946,26 @@ Window {
     }
     function webAppVisibility(l) {
         l.usedAt = Date.now()
-        if (!l.visible) return
-        l.opened = true
+        if (l.visible) {
+            // A kept app shown again: Teams' load event.
+            if (l.opened && l.item && l.item.hostCacheState) l.item.resumeHost()
+            l.opened = true
+        } else if (l.opened && l.item && l.item.teamsHost) {
+            const limits = webAppLimits()
+            if (!limits.enabled || (limits.excluded || []).indexOf(l.item.appId) >= 0) l.opened = false
+            else { l.item.cachingLimits = limits; l.item.suspendHost() }
+        }
         trimWebApps(false)
     }
+    // A hidden app that can't be kept (no opt-in, no readyToUnload in
+    // time, too many calls while hidden) is unloaded (after the page's
+    // signal returns: unloading destroys it).
+    function webAppDropped(l) { Qt.callLater(() => { if (!l.visible) l.opened = false }) }
     function trimWebApps(idle) {
+        const limits = webAppLimits()
         const now = Date.now()
         const hidden = webAppLoaders().filter(l => l.opened && !l.visible).sort((a, b) => b.usedAt - a.usedAt)
-        hidden.forEach((l, i) => { if (i >= window.webAppsKept || (idle && now - l.usedAt > window.webAppIdleMs)) l.opened = false })
+        hidden.forEach((l, i) => { if (i >= limits.maxSize || (idle && now - l.usedAt > limits.expireMs)) l.opened = false })
     }
     Timer { interval: 60000; repeat: true; running: true; onTriggered: window.trimWebApps(true) }
     Repeater {
@@ -4957,6 +4978,7 @@ Window {
             property double usedAt: 0
             visible: rail.current === modelData.key
             onVisibleChanged: window.webAppVisibility(this)
+            onLoaded: if (item.cacheDropped) item.cacheDropped.connect(() => window.webAppDropped(this))
             active: opened
             anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
             sourceComponent: modelData.appId ? personalAppComp : webAppComp
@@ -5568,6 +5590,7 @@ Window {
         property double usedAt: 0
         visible: rail.current === "chat" && !!chatList.communityOpen && !!community
         onVisibleChanged: window.webAppVisibility(this)
+        onLoaded: item.cacheDropped.connect(() => window.webAppDropped(communityPage))
         active: opened && url.length > 0
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
         // (Another community: the same host, pointed at its page as `home`
@@ -5605,6 +5628,7 @@ Window {
         property double usedAt: 0
         visible: rail.current === "chat" && chatList.copilotOpen
         onVisibleChanged: window.webAppVisibility(this)
+        onLoaded: item.cacheDropped.connect(() => window.webAppDropped(copilotView))
         active: opened
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: chatList.right; right: parent.right }
         sourceComponent: WebApp {

@@ -2978,6 +2978,8 @@ Item {
         anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         sourceComponent: WebApp {
             showHeader: false; teamsHost: true
+            // (The tab's address must be the app's own, TASK-0574.)
+            validFirst: true
             appName: hostedTabPage.shown.name; appId: hostedTabPage.shown.app_id
             hostContext: ({ entityId: hostedTabPage.shown.entity_id, subEntityId: "" })
             // (the post: the app sees its channel and team, and its

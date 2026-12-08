@@ -54,7 +54,9 @@ async function host({ source = SOURCE, cfg = {}, fullTrust = false } = {}) {
         saveRequested: signal("saveRequested"),
         taskFinished: signal("taskFinished"),
         frameMessage: signal("frameMessage"),
-        themeChanged: signal("themeChanged")
+        themeChanged: signal("themeChanged"),
+        suspendRequested: signal("suspendRequested"),
+        resumeRequested: signal("resumeRequested")
     };
     // The app frame's window: what the host posts to it, with the target
     // origin it names (the browser delivers only on a match).
@@ -446,3 +448,110 @@ test("a video app's log lines come only from the app's own origin", async () => 
     await settle();
     assert.deepEqual(h.logs.filter(l => l.startsWith("app: ")), ["app: own"]);
 });
+
+// A tab's or a stage view's first address (`validFirst`) is framed only on
+// the app's valid domains: Teams formats and checks an app's address before
+// it frames it (tryFormatAndGetValidUrl, "Url is invalid"), so a tab made
+// elsewhere (Graph) with another site's address gets no frame and no
+// account answers (TASK-0574).
+test("a tab's or stage view's first address must be on the app's valid domains", async () => {
+    const bad = await host({ cfg: { validFirst: true, url: FOREIGN + "/tab" } });
+    assert.equal(bad.frame.src, "", "not framed");
+    assert.deepEqual(bad.events.map(e => e.name), ["failure"]);
+    assert.ok(bad.logs.some(l => l.startsWith("page refused")));
+    for (const func of ["initialize", "getContext", "authentication.getUser", "authentication.getAuthToken", "nestedAppAuth.execute"])
+        assert.deepEqual(await bad.ask(func, FOREIGN), [], func);
+    assert.equal(bad.requests.filter(q => q.kind === "sso" || q.kind === "naa").length, 0, "no tokens asked for");
+    // The app's own address is framed and answered as before.
+    const good = await host({ cfg: { validFirst: true, url: VALID + "/sites/x/tab" } });
+    assert.equal(good.frame.src, VALID + "/sites/x/tab");
+    assert.equal((await good.ask("getContext", VALID)).length, 1);
+    // Without it (a personal app's own static tab) the first origin counts.
+    const own = await host({ cfg: { url: APP + "/Home" } });
+    assert.equal(own.frame.src, APP + "/Home");
+    assert.equal((await own.ask("getContext", APP)).length, 1);
+});
+
+// Teams' app caching (TASK-0557): an app that registered load and
+// beforeUnload is asked to unload when hidden, kept once it answers
+// readyToUnload, and gets load with its entity and address when shown
+// again (measured on Teams 26334 for Copilot: beforeUnload, then load
+// [{entityId, contentUrl}]); any other app can't be kept.
+test("an app that opted in to caching gets beforeUnload, then load when shown again", async () => {
+    const h = await host({ cfg: { context: { entityId: "home", tid: "tenant", userObjectId: "user" } } });
+    await h.ask("initialize", APP);
+    h.message({ func: "registerHandler", args: ["load"] }, APP);
+    h.message({ func: "registerHandler", args: ["beforeUnload"] }, APP);
+    await settle();
+    assert.deepEqual(h.events.filter(e => e.name === "caching").map(e => e.data), [{ load: true, beforeUnload: false }, { load: true, beforeUnload: true }]);
+    h.signals.suspendRequested();
+    await settle();
+    const sent = () => h.posted.filter(p => p.data && (p.data.func === "beforeUnload" || p.data.func === "load"));
+    assert.deepEqual(sent().map(p => [p.data.func, p.target]), [["beforeUnload", APP]]);
+    h.message({ func: "readyToUnload", args: [] }, APP);
+    await settle();
+    assert.ok(h.events.some(e => e.name === "cached"));
+    h.signals.resumeRequested();
+    await settle();
+    const load = sent().filter(p => p.data.func === "load");
+    assert.deepEqual(load.map(p => [p.target, p.data.args]), [[APP, [{ entityId: "home", contentUrl: APP + "/Home/Planner" }]]]);
+});
+
+test("an app that didn't opt in to caching is reported, not asked to unload", async () => {
+    const h = await host();
+    await h.ask("initialize", APP);
+    h.message({ func: "registerHandler", args: ["beforeUnload"] }, APP);
+    await settle();
+    h.signals.suspendRequested();
+    await settle();
+    assert.ok(h.events.some(e => e.name === "notCacheable"));
+    assert.equal(h.posted.filter(p => p.data && p.data.func === "beforeUnload").length, 0);
+    // A new document in the frame registers afresh.
+    const h2 = await host();
+    h2.message({ func: "registerHandler", args: ["load"] }, APP);
+    h2.message({ func: "registerHandler", args: ["beforeUnload"] }, APP);
+    await h2.ask("initialize", APP);
+    h2.signals.suspendRequested();
+    await settle();
+    assert.ok(h2.events.some(e => e.name === "notCacheable"), "handlers from before initialize don't count");
+});
+
+test("a hidden app may make only the calls Teams allows then, and not too many", async () => {
+    const h = await host();
+    h.message({ func: "registerHandler", args: ["load"] }, APP);
+    h.message({ func: "registerHandler", args: ["beforeUnload"] }, APP);
+    await settle();
+    // (Teams' limits come with the request: 3 calls a round, 2 violations,
+    // rounds 200 ms apart.)
+    h.signals.suspendRequested(JSON.stringify({ requests: 3, violations: 2, windowMs: 60000, auditMs: 200 }));
+    await settle();
+    // While unloading: only the allowed calls.
+    assert.deepEqual(await h.ask("executeDeepLink", APP, { args: ["https://teams.microsoft.com/l/chat/0/0"] }), []);
+    assert.ok(h.logs.some(l => l === "ignored executeDeepLink while the app is hidden"));
+    assert.ok(!h.events.some(e => e.name === "openLink"));
+    h.message({ func: "readyToUnload", args: [] }, APP);
+    await settle();
+    assert.equal((await h.ask("getContext", APP)).length, 1, "getContext is allowed");
+    // A burst between two rounds is one violation, not more (Teams counts
+    // at its audit): the app is still kept.
+    for (let i = 0; i < 8; i++) await h.ask("getContext", APP);
+    await wait(250);
+    assert.ok(!h.events.some(e => e.name === "cacheEvict"), "one violation");
+    // Quiet rounds don't count.
+    await wait(250);
+    assert.ok(!h.events.some(e => e.name === "cacheEvict"));
+    // A second round with as many calls unloads it.
+    for (let i = 0; i < 3; i++) await h.ask("getContext", APP);
+    await wait(250);
+    assert.deepEqual(h.events.filter(e => e.name === "cacheEvict").map(e => e.data), [{ reason: "requests" }]);
+    // Shown again, the app's calls are answered as usual.
+    h.signals.resumeRequested();
+    await settle();
+    h.message({ func: "executeDeepLink", id: 99, args: ["https://teams.microsoft.com/l/chat/0/0"] }, APP);
+    await settle();
+    assert.ok(h.events.some(e => e.name === "openLink"));
+});
+
+function wait(ms) {
+    return new Promise(r => setTimeout(r, ms));
+}

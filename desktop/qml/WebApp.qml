@@ -189,7 +189,53 @@ Item {
     property var openTask: null
     Connections {
         target: root
-        function onHostEvent(name, json) { root.taskEvent(name, json) }
+        function onHostEvent(name, json) { root.taskEvent(name, json); root.cacheEvent(name, json) }
+    }
+    // ---- Teams' app caching (docs/spec/app-host.md "App caching") -----
+    // A hidden app's page is kept only when the app opted in (its page
+    // registered TeamsJS load and beforeUnload handlers) and answers
+    // beforeUnload with readyToUnload in time; any other is unloaded and
+    // starts afresh when shown again, as in Teams desktop.
+    /// Whether the app's page opted in to caching.
+    property bool hostCacheable: false
+    /// "" while shown, "suspending" (asked to unload), "cached" (kept).
+    property string hostCacheState: ""
+    /// Teams' caching limits (api::app_caching::Limits), or null for its
+    /// defaults.
+    property var cachingLimits: null
+    /// The page can't be kept (it didn't opt in, didn't answer in time or
+    /// called too often while hidden): its holder unloads it.
+    signal cacheDropped(string reason)
+    /// The page answered readyToUnload and is kept hidden.
+    signal cacheKept()
+    /// Ask the hidden app's page to unload into the cache (Teams'
+    /// beforeUnload); cacheKept or cacheDropped follows.
+    function suspendHost() {
+        if (!root.teamsHost || root.hostCacheState !== "") return
+        if (!root.hostCacheable) { root.cacheDropped("AppDidNotRegisterForCaching"); return }
+        root.hostCacheState = "suspending"
+        unloadTimer.interval = root.cachingLimits && root.cachingLimits.unloadTimeoutMs >= 0 ? root.cachingLimits.unloadTimeoutMs : 15000
+        unloadTimer.restart()
+        const l = root.cachingLimits
+        hostBridge.suspendRequested(l ? JSON.stringify({ allowed: l.allowedWhenCached, requests: l.requests, violations: l.violations,
+                                                         windowMs: l.requestWindowMs, auditMs: l.auditMs }) : "")
+    }
+    /// The kept page is shown again (Teams' load with its entity and address).
+    function resumeHost() {
+        unloadTimer.stop()
+        if (root.hostCacheState === "") return
+        root.hostCacheState = ""
+        hostBridge.resumeRequested()
+    }
+    Timer {
+        id: unloadTimer
+        onTriggered: if (root.hostCacheState === "suspending") { root.hostCacheState = ""; root.cacheDropped("UnloadTimeout") }
+    }
+    function cacheEvent(name, json) {
+        if (name === "initialize") root.hostCacheable = false
+        else if (name === "caching") { const c = JSON.parse(json); root.hostCacheable = !!(c.load && c.beforeUnload) }
+        else if (name === "cached" && root.hostCacheState === "suspending") { unloadTimer.stop(); root.hostCacheState = "cached"; root.cacheKept() }
+        else if (name === "notCacheable" || name === "cacheEvict") { unloadTimer.stop(); root.hostCacheState = ""; root.cacheDropped(name === "cacheEvict" ? "RequestsWhenCached" : "AppDidNotRegisterForCaching") }
     }
     function taskEvent(name, json) {
         if (name === "startTask") {
@@ -249,6 +295,10 @@ Item {
     /// workflow suggestion's Workflows dialog): its NAA broker trusts them.
     property var launchDomains: []
     property bool launchMicrosoftOwned: false
+    /// The first address must be on the app's valid domains, as Teams
+    /// frames an app's address only then: a tab's address (it may come from
+    /// outside the app, e.g. a tab made with Graph) and a stage view's.
+    property bool validFirst: false
     function loadHostPage(ctx) {
         // A personal app's context: its tab's entity, full screen or not;
         // the server-rendering host feature for Copilot (measured).
@@ -268,8 +318,11 @@ Item {
                                              ssr: root.ssr, allow: root.frameAllow, supports: root.runtimeSupports, shortcuts: root.hostShortcuts,
                                              meetingBoard: root.meetingBoard ? { organizer: root.meetingBoard.organizer || "", message: root.meetingBoard.message || "" } : null,
                                              video: root.videoApp, extensibleAppContext: root.extensibleAppContext, cart: root.marketplaceCart, tabSettings: root.hostTabSettings,
-                                             launchDomains: root.launchDomains, launchMicrosoftOwned: root.launchMicrosoftOwned })
+                                             launchDomains: root.launchDomains, launchMicrosoftOwned: root.launchMicrosoftOwned,
+                                             validFirst: root.validFirst })
         root.hostLoading = true
+        // (A new page: it opts in to caching afresh.)
+        root.hostCacheable = false; root.hostCacheState = ""; unloadTimer.stop()
         whenMediaReady(() => web.loadHtml(backend.appHostPage(root.appName), "https://teams.cloud.microsoft/"))
     }
     /// The TeamsJS context the frame was given (its keys and the values
@@ -301,6 +354,8 @@ Item {
         signal saveRequested()
         signal taskFinished(string callId, string json)
         signal frameMessage(string func, string json)
+        signal suspendRequested(string json)
+        signal resumeRequested()
         function request(kind, id, json) {
             if (id.indexOf(root.hostId + ":") !== 0) return
             backend.appHostRequest(root.appId, root.hostThread, root.hostTeamThread, root.hostTabId, kind, id, json)
@@ -765,6 +820,56 @@ Item {
         InsertButton { icon: "checkmark-circle-20"; label: qsTr("Task list"); onClicked: root.insertOnPage("task list") }
         InsertButton { icon: "vote-20"; label: qsTr("Voting table"); onClicked: root.insertOnPage("voting table") }
         InsertButton { icon: "more-20"; label: ""; onClicked: root.insertOnPage("") }
+    }
+    // A page Teams won't frame (an address outside the app's valid
+    // domains, TASK-0574): Teams' "There was a problem reaching this app"
+    // with Retry (measured on testpc1 2026-12-07: the picture 245 x 202,
+    // 29 px above the 32/40 px semibold title, Retry 96 x 32 56 px below).
+    property bool addressRefused: false
+    Connections {
+        target: root
+        function onHostEvent(name, json) { if (name === "failure") { try { root.addressRefused = JSON.parse(json).reason === "address" } catch (e) {} } }
+    }
+    Rectangle {
+        id: refusedView
+        visible: root.addressRefused
+        z: 2
+        anchors.fill: web
+        color: theme.surface
+        Column {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 32, 640)
+            Image {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 245; height: 202; sourceSize: Qt.size(490, 404); fillMode: Image.PreserveAspectFit
+                source: refusedView.visible ? "../assets/illustrations/app-unreachable.svg" : ""
+            }
+            Item { width: 1; height: 29 }
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                text: qsTr("There was a problem reaching this app")
+                lineHeight: 40; lineHeightMode: Text.FixedHeight
+                font.family: theme.font; font.pixelSize: 32; font.weight: Font.DemiBold; color: theme.text
+                Accessible.role: Accessible.Heading; Accessible.name: text
+            }
+            Item { width: 1; height: 56 }
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 96; height: 32; radius: 4
+                color: retryHover.hovered ? theme.hover : "transparent"
+                Row {
+                    anchors.centerIn: parent
+                    spacing: 6
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-clockwise-20"; size: 20; color: theme.text }
+                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Retry"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                }
+                HoverHandler { id: retryHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: { root.addressRefused = false; root.reload() } }
+                Accessible.role: Accessible.Button; Accessible.name: qsTr("Retry")
+                Accessible.onPressAction: { root.addressRefused = false; root.reload() }
+            }
+        }
     }
     WebEngineView {
         id: web

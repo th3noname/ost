@@ -126,6 +126,21 @@ pub fn facts_from(d: &serde_json::Value) -> AppFacts {
             }
         }
     }
+    // And its connector's configuration page (Teams' module 775554 `S`).
+    let connectors = d
+        .get("connectors")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten();
+    for c in connectors.chain(d.get("connector")) {
+        if let Some(h) = c
+            .get("configurationUrl")
+            .and_then(|v| v.as_str())
+            .and_then(host)
+        {
+            add(&h);
+        }
+    }
     let s = |p: &str| {
         d.pointer(p)
             .and_then(|v| v.as_str())
@@ -1854,6 +1869,19 @@ mod tests {
         assert_eq!(f.web_app_id, "app");
         assert_eq!(f.web_app_resource, "https://onenote.com");
         assert!(!f.microsoft_owned);
+    }
+
+    #[test]
+    fn facts_count_the_connector_page_host() {
+        for d in [
+            serde_json::json!({"validDomains": ["a.example.com"], "connectors": [{"configurationUrl": "https://hooks.example.net/setup"}]}),
+            serde_json::json!({"validDomains": ["a.example.com"], "connector": {"configurationUrl": "https://hooks.example.net/setup"}}),
+        ] {
+            assert_eq!(
+                facts_from(&d).valid_domains,
+                vec!["a.example.com", "hooks.example.net"]
+            );
+        }
     }
 
     fn sites() -> HostSites {

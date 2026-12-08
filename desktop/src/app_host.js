@@ -53,6 +53,19 @@
         "ctrl+shift+l", "ctrl+alt+shift+s", "ctrl+shift+h", "ctrl+space", "alt+shift++", "alt+shift+=", "alt+shift+-", "alt+shift+_",
         "alt+shift+0", "ctrl+alt+shift+1", "shift+esc", "ctrl+alt+k", "ctrl+alt+u", "ctrl+alt+m", "ctrl+alt+c", "alt+t", "alt+l",
         "ctrl+alt+shift+2", "ctrl+alt+shift+8", "ctrl+f", "ctrl+alt+w", "ctrl+alt+q", "ctrl+alt+enter", "ctrl+shift+enter"];
+    // Teams' app caching (docs/spec/app-host.md "App caching"): what a
+    // hidden app may still call (appCachingRequestAllowedWhenCached), and
+    // how many calls a hidden app may make in a window before it counts a
+    // violation (appCachingNumberOfRequests, …MonitorRequestIntervalMinutes),
+    // at the last of which it is unloaded (appCachingNumberOfViolations).
+    // OST passes Teams' settings in the config; these are Teams' defaults.
+    const CACHING = {
+        allowed: ["appInitialization.appLoaded", "appInitialization.expectedFailure", "appInitialization.failure", "appInitialization.success",
+            "readyToUnload", "registerHandler", "initialize", "getConfigSetting", "getContext", "authentication.getAuthToken",
+            "authentication.getUser", "settings.getSettings", "teams.refreshSiteUrl", "files.getCloudStorageFolders", "nestedAppAuth.execute",
+            "copilot.eligibility.getEligibilityInfo"],
+        requests: 10, violations: 2, windowMs: 5 * 60 * 1000, auditMs: 12 * 1000
+    };
     // What frames nested in the app may ask the top window (Teams lets
     // them do NAA only).
     const NESTED_FUNCS = new Set(["nestedAppAuth.execute"]);
@@ -107,6 +120,12 @@
         let current = "";
         let handlers = new Set();
         let unloadWaiter = null;
+        // Teams' app caching: "" while the app is shown, "suspending" once
+        // Teams has asked it to unload (beforeUnload), "cached" once it
+        // answered readyToUnload and is kept hidden.
+        let cacheState = "";
+        let caching = Object.assign({}, CACHING);
+        let cachedRequests = 0, cachedViolations = 0, cachedSince = 0, auditRound = 0;
         const trusted = new Set();
         const pending = new Map();
         let seq = 0;
@@ -335,6 +354,51 @@
         // messageForParent between a dialog and its opener).
         ost.frameMessage.connect((func, json) => { let a = []; try { a = JSON.parse(json) } catch (e) {} send(func, a) });
         ost.themeChanged.connect(() => { ctx.theme = ost.theme; if (handlers.has("themeChange")) send("themeChange", [ost.theme]) });
+        // The app was hidden (Teams' unloadCachedApp): an app that opted in
+        // to caching (load and beforeUnload handlers) is asked to unload,
+        // and is kept once it answers readyToUnload ("cached"); OST unloads
+        // any other ("notCacheable"), as Teams removes it.
+        // (With Teams' current limits from its settings, as JSON.)
+        ost.suspendRequested.connect(json => {
+            try { const c = JSON.parse(json || "null"); if (c) caching = Object.assign({}, CACHING, c) } catch (e) {}
+            if (!handlers.has("load") || !handlers.has("beforeUnload")) { ost.event("notCacheable", "{}"); return; }
+            cacheState = "suspending";
+            cachedRequests = 0; cachedViolations = 0; cachedSince = 0;
+            send("beforeUnload");
+        });
+        // Teams' audit of its kept apps, at each of its monitor's rounds
+        // (appCachingMonitorIntervalMinutes; isAppCachedRequestsUnderCap):
+        // a round that finds the app made the allowed number of calls or
+        // more counts a violation and starts the count again; the last
+        // violation unloads the app. A count older than the window starts
+        // again too.
+        const audit = round => {
+            if (cacheState !== "cached" || round !== auditRound) return;
+            if (cachedRequests >= caching.requests) {
+                if (cachedViolations >= caching.violations - 1) { cacheState = ""; ost.event("cacheEvict", JSON.stringify({ reason: "requests" })); return; }
+                cachedViolations++; cachedRequests = 0; cachedSince = 0;
+            } else if (cachedSince && now() - cachedSince >= caching.windowMs) { cachedRequests = 0; cachedSince = 0; }
+            setTimeout(() => audit(round), caching.auditMs);
+        };
+        // The kept app is shown again: Teams posts load with the page's
+        // entity and address (the app's own), to that address's origin.
+        ost.resumeRequested.connect(async () => {
+            cacheState = "";
+            await domainsReady;
+            const contentUrl = appAddress(fill(cfg.url), firstOrigin, domains);
+            if (!contentUrl) { ost.event("notCacheable", "{}"); return; }
+            current = origin(contentUrl);
+            send("load", [{ entityId: ctx.entityId, contentUrl }]);
+        });
+        // A call from the hidden app: only the ones Teams allows then; while
+        // it is kept, each one counts (checkAndTrackRequestWhenAppIsCached).
+        const hiddenCallAllowed = func => {
+            if (cacheState === "cached") {
+                if (!cachedSince) cachedSince = now();
+                cachedRequests++;
+            }
+            return caching.allowed.indexOf(func) >= 0;
+        };
 
         const handle = async (d, source, from, nested) => {
             const f = d.func;
@@ -367,10 +431,14 @@
                     // name only).
                     if (cfg.video && !handlers.has(args[0]) && /^(meeting|video)\./.test(args[0])) ost.log("listens to " + args[0].slice(0, 80));
                     handlers.add(args[0]);
+                    // Whether the app opted in to Teams' app caching.
+                    if (args[0] === "load" || args[0] === "beforeUnload")
+                        ost.event("caching", JSON.stringify({ load: handlers.has("load"), beforeUnload: handlers.has("beforeUnload") }));
                 }
                 return;
             case "readyToUnload":
                 if (unloadWaiter) { const g = unloadWaiter; unloadWaiter = null; g(); }
+                if (cacheState === "suspending") { cacheState = "cached"; ost.event("cached", "{}"); const r = ++auditRound; setTimeout(() => audit(r), caching.auditMs); }
                 return;
             case "appInitialization.appLoaded":
                 ost.event("appLoaded", "{}");
@@ -743,10 +811,15 @@
             // Frames nested in the app may only do NAA, whose broker checks
             // their origin itself; the frame's own document must be the
             // app's (Teams' onMessageReceived), or it gets no answer.
-            if (nested) { handle(d, e.source, from, nested); return; }
+            // (While the app is hidden, only what Teams allows then.)
+            const deliver = (source, isNested) => {
+                if (cacheState && !hiddenCallAllowed(d.func)) { ost.log("ignored " + String(d.func).slice(0, 80) + " while the app is hidden"); return; }
+                handle(d, source, from, isNested);
+            };
+            if (nested) { deliver(e.source, true); return; }
             const source = e.source;
             appOrigin(from).then(ok => {
-                if (ok) handle(d, source, from, false);
+                if (ok) deliver(source, false);
                 else ost.log("ignored " + String(d.func).slice(0, 80) + " from a page outside the app's domains");
             });
         });
@@ -771,10 +844,14 @@
         // A dialog's page (a bot's or a message extension's task module, or
         // one a tab opened) loads only from the app's valid domains, or a
         // Microsoft-owned launch's own, as Teams requires (Q25, TASK-0572).
-        if (cfg.frameContext === "task") {
+        // So does a tab's or a stage view's page (`validFirst`): Teams frames
+        // an app's address only once it is valid for the app
+        // (tryFormatAndGetValidUrl: the definition's validDomains and its
+        // tabs' hosts), else "Url is invalid" and no frame (TASK-0574).
+        if (cfg.frameContext === "task" || cfg.validFirst === true) {
             await domainsReady;
             if (!appAddress(first, "", domains)) {
-                ost.log("dialog refused: its address is not on the app's valid domains");
+                ost.log((cfg.frameContext === "task" ? "dialog" : "page") + " refused: its address is not on the app's valid domains");
                 firstOrigin = current = "";
                 ost.event("failure", JSON.stringify({ reason: "address" }));
                 return;

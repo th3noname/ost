@@ -5357,6 +5357,8 @@ Rectangle {
         anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         sourceComponent: WebApp {
             showHeader: false; teamsHost: true
+            // (The tab's address must be the app's own, TASK-0574.)
+            validFirst: true
             appName: hostedTabLoader.shown.name; appId: hostedTabLoader.shown.app_id
             hostContext: ({ entityId: hostedTabLoader.shown.entity_id, subEntityId: "" })
             hostThread: root.chatId; hostTeamThread: root.teamThread; hostTabId: hostedTabLoader.shown.id

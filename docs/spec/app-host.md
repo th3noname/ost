@@ -143,6 +143,13 @@ doesn't handle gets no answer.
     is invalid"}`; OST checks the address again against the app's valid
     domains before writing the tab (saveTab and the new tab's
     `add_app_tab` alike, TASK-0477);
+  - a tab's or a stage view's first address (`validFirst`: channel, chat
+    and meeting tabs, a tab's window, Calendar's pop-out event form) must
+    be on the app's valid domains, as Teams frames an app's address only
+    after checking it (tryFormatAndGetValidUrl: the definition's
+    `validDomains` plus its tabs' and connector's hosts, else "Url is
+    invalid"); another address isn't framed, and nothing it sends is
+    answered (TASK-0574);
   - a dialog's page must be on the app's valid domains, as Microsoft's
     documentation requires ("The URL's domain must be in the app's
     validDomains array", invoking-task-modules), or on a Microsoft-owned
@@ -490,6 +497,65 @@ with Teams' own token for resource 7fc21101-d09b-4343-8eb3-21187e0431a4
 (Manage counts Drafts / Published / Past with `manageFilterType`,
 `eventTypes` Townhall, Webinar). OST draws it natively (TASK-0209):
 docs/spec/events.md.
+
+## App caching (measured 2026-12-07, TASK-0557)
+Teams desktop 26334 (testpc1, ost-test1, Windows 11) keeps a hidden app's
+page only when the app opted in to Teams' app caching. Measured over
+WebView2's debugging port: the TeamsJS calls each app made, and which
+`cacheable-iframe:<app id>` frames stayed in the page after going to Chat.
+
+| app | registers load and beforeUnload | hidden |
+|---|---|---|
+| Copilot (b5abf2ae) | yes | kept |
+| Planner | yes | kept |
+| OneNote | yes | kept |
+| OneDrive (5af6a76b) | yes | kept |
+| Viva Engage community (683f3525) | yes | kept |
+| Shifts | no (themeChange only) | frame removed; reopened at its welcome page |
+| Whiteboard | no | frame removed |
+| Clipchamp | no | frame removed |
+| Avatars | no | frame removed |
+
+- **Opting in** (Teams' isAppRegisteredForCaching): the page registered
+  both `load` and `beforeUnload` (TeamsJS teamsCore.registerOnLoadHandler
+  and registerBeforeUnloadHandler, or app.lifecycle's
+  registerOnResumeHandler and registerBeforeSuspendOrTerminateHandler).
+- **Hiding:** Teams posts `beforeUnload` (no args); the app answers
+  `readyToUnload` and its frame is kept hidden. No answer within
+  `appCachingUnloadTimeoutMilliseconds` (15 s) removes it. An app that
+  didn't opt in (or is still loading) is removed at once.
+- **Showing it again:** Teams posts `load [{entityId, contentUrl}]`
+  (Copilot's: its entity and its chat address) to the address's origin,
+  and the app answers `appInitialization.success` without a new
+  `initialize`.
+- **Limits** (Teams' `extensibility` ECS settings, config-prod defaults;
+  the live ECS sets `appCachingMaxSizeCopilotNS` 2 and turns memory
+  monitoring on): the main window keeps `appCachingMaxSize` 2 hidden apps,
+  the least recently hidden going first (measured in that order: Copilot,
+  Planner, OneNote, OneDrive, Engage; each newly kept app removed the
+  oldest of the two); none hidden longer than
+  `appCachingExpireMinutesMainContent` 30 minutes (Copilot licence:
+  `appCachingMaxSizeCopilot` 2, `appCachingExpireMinutesCopilot` 60;
+  `lastLoaded` is when it was hidden). `appCachingExcludedApps` (meeting
+  Q&A 5db56dd0 and three others) and `keepAppInCacheExcludedApps` are
+  never kept. Teams' Calendar is preloaded apart (precache) and doesn't
+  count.
+- **While hidden** only `appCachingRequestAllowedWhenCached` calls are
+  handled (initialize, registerHandler, getContext, getAuthToken,
+  getUser, NAA, appInitialization.*, readyToUnload, settings.getSettings,
+  getConfigSetting, …); Teams ignores the rest. A kept app making
+  `appCachingNumberOfRequests` (10) calls within
+  `appCachingMonitorRequestIntervalMinutes` (5) counts a violation; at
+  `appCachingNumberOfViolations` (2) it is removed.
+- Not done in OST: Teams' memory monitoring of cached frames
+  (`appCachingMonitorMaxMegabytes` 225, free-memory minimums), which
+  needs a frame's own memory figures, and preloading (precache).
+
+OST (Main.qml `webAppVisibility`, WebApp.qml `suspendHost`/`resumeHost`,
+app_host.js, `api::app_caching`): the app bar's hosted apps, a
+community's page and Copilot's chat-list page follow these rules with
+Teams' ECS settings; OST's own pages that aren't TeamsJS apps are kept
+within the same count and time. `--app-caching-test` measures it.
 
 ## Copilot (the chat list's row, measured 2026-11-16)
 - The row: `list-item-metaos-copilot` (`OneGQL_BizChatMetaOSConversation|

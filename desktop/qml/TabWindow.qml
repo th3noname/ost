@@ -145,6 +145,8 @@ Window {
         anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: convPane.left }
         sourceComponent: WebApp {
             showHeader: false; teamsHost: true
+            // (The tab's address must be the app's own, TASK-0574.)
+            validFirst: true
             appName: win.tab.name || ""; appId: win.tab.app_id || ""
             hostContext: ({ entityId: win.tab.entity_id || "", subEntityId: "", isMultiWindow: true })
             hostThread: win.channelId; hostTeamThread: win.teamThread; hostTabId: win.tab.id || ""

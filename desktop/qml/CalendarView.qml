@@ -3756,6 +3756,9 @@ Item {
                 homeTemplate: cw.url || "https://outlook.office.com/hosted/calendar/deeplink/compose"
                 hostContext: ({ entityId: "calendar", subEntityId: JSON.stringify({ type: "compose" }) })
                 frameContext: "content"
+                // (The stage view's address comes from the page that opened
+                // it: it must be the app's own, TASK-0574.)
+                validFirst: true
                 onHostEvent: (name, json) => { if (name === "stageViewClose") { cw.close(); root.refreshAfterCompose() } }
             }
         }
