@@ -7,8 +7,11 @@
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 
+mod call;
 mod live;
 mod map;
+
+pub use call::devices;
 
 use crate::model::*;
 
@@ -36,7 +39,14 @@ pub enum Cmd {
     Rsvp { event_id: String, rsvp: Rsvp },
     LoadPresence { mris: Vec<Mri> },
     SetAvailability(Availability),
-    // Meetings (phase 2: wired to the engine's calling stack later).
+    // Calls and meetings (engine/call.rs).
+    /// Start a call in a chat: 1:1 (rings the other person) or a group
+    /// chat's call (rings the members).
+    Call { conv: ConvId },
+    /// Answer the ringing call; `video`: with the camera.
+    Answer { video: bool },
+    /// Decline the ringing call.
+    Decline,
     JoinMeeting { join_url: String },
     LeaveMeeting,
     SetMuted(bool),
@@ -64,6 +74,8 @@ pub enum Event {
     Activity(Vec<ActivityItem>),
     Calendar(Vec<CalendarEvent>),
     Presence(Vec<(Mri, Presence)>),
+    /// The call or meeting we are in (or `Meeting::phase == Ringing` while an
+    /// incoming call rings), `None` when there is none.
     Meeting(Option<Meeting>),
     /// A new notification-worthy event (desktop notification).
     Notify { title: String, body: String, target: Option<PaneItem> },

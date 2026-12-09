@@ -306,7 +306,19 @@ async fn run(mut cmds: UnboundedReceiver<Cmd>, ev: UnboundedSender<Event>) {
         _ => Session::SignedIn,
     }));
     start_frames();
-    send(Event::Meeting(Some(meeting())));
+    // OST_DEMO_RING=1: a call rings instead (for screenshots of the card).
+    if std::env::var_os("OST_DEMO_RING").is_some() {
+        send(Event::Meeting(Some(Meeting {
+            id: "ring".into(),
+            title: "Mara Schulz".into(),
+            phase: CallPhase::Ringing,
+            is_call: true,
+            incoming: Some(IncomingCall { id: "demo-ring".into(), caller: "Mara Schulz".into(), caller_mri: "8:orgid:mara".into(), video: true, group: None }),
+            ..Default::default()
+        })));
+    } else {
+        send(Event::Meeting(Some(meeting())));
+    }
     let mut n = 0u64;
     while let Some(cmd) = cmds.next().await {
         match cmd {
@@ -350,7 +362,25 @@ async fn run(mut cmds: UnboundedReceiver<Cmd>, ev: UnboundedSender<Event>) {
                     .collect(),
             )),
             Cmd::LeaveMeeting => send(Event::Meeting(None)),
-            Cmd::JoinMeeting { .. } => send(Event::Meeting(Some(meeting()))),
+            Cmd::JoinMeeting { .. } | Cmd::Answer { .. } => send(Event::Meeting(Some(meeting()))),
+            Cmd::Decline => send(Event::Meeting(None)),
+            Cmd::Call { conv } => {
+                // A demo call: rings for a moment, then connects.
+                let title = chats().into_iter().find(|c| c.id == conv).map(|c| c.name).unwrap_or_else(|| "Anruf".into());
+                send(Event::Meeting(Some(Meeting { id: "demo-call".into(), title: title.clone(), conv: Some(conv.clone()), phase: CallPhase::Calling, is_call: true, ..Default::default() })));
+                let ev = ev.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    let mut m = meeting();
+                    m.id = "demo-call".into();
+                    m.title = title;
+                    m.conv = Some(conv);
+                    m.is_call = true;
+                    m.share = None;
+                    m.participants.retain(|p| p.id == "tim" || p.id == "me");
+                    let _ = ev.unbounded_send(Event::Meeting(Some(m)));
+                });
+            }
             other => tracing::debug!("demo: ignoring {other:?}"),
         }
     }

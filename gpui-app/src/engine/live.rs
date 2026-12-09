@@ -19,6 +19,7 @@ use teams_cli::api::{self, calendar, messages};
 use teams_cli::event_hub::{self, EventKind};
 use tokio::task::AbortHandle;
 
+use super::call::CallSession;
 use super::map;
 use super::{Cmd, Event};
 use crate::model::*;
@@ -66,6 +67,8 @@ struct Shared {
     chats_pending: AtomicBool,
     activity_pending: AtomicBool,
     tasks: Mutex<Vec<AbortHandle>>,
+    /// Calls and meetings (engine/call.rs).
+    call: Arc<CallSession>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -167,12 +170,17 @@ async fn handle(cmd: Cmd, st: Arc<Shared>, ev: Ev) {
                 fail(&ev, "Status konnte nicht gesetzt werden", &e);
             }
         }
-        Cmd::JoinMeeting { .. }
+        cmd @ (Cmd::Call { .. }
+        | Cmd::Answer { .. }
+        | Cmd::Decline
+        | Cmd::JoinMeeting { .. }
         | Cmd::LeaveMeeting
         | Cmd::SetMuted(_)
         | Cmd::SetCamera(_)
         | Cmd::SetSharing(_)
-        | Cmd::RaiseHand(_) => emit(&ev, Event::Error("Meetings sind noch nicht angebunden".into())),
+        | Cmd::RaiseHand(_)) => {
+            st.call.handle(cmd, &ev).await;
+        }
     }
 }
 
@@ -213,6 +221,11 @@ async fn start_session(st: Arc<Shared>, ev: Ev) {
     *lock(&st.me) = me.clone();
     emit(&ev, Event::Me(me));
 
+    let known = st.clone();
+    let titles: Arc<dyn Fn(&str) -> Option<String> + Send + Sync> =
+        Arc::new(move |conv| lock(&known.known).get(conv).map(|k| k.title.clone()));
+    let call_listener = st.call.start(ev.clone(), mri.clone(), lock(&st.me).name.clone(), titles);
+    lock(&st.tasks).push(call_listener);
     let handles = [spawn_push(st.clone(), ev.clone(), mri.clone()), spawn_presence_poll(st.clone(), ev.clone())];
     lock(&st.tasks).extend(handles);
 
@@ -715,15 +728,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn meetings_are_not_wired_yet() {
+    async fn meeting_commands_without_a_call_do_nothing() {
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
         let st = Arc::new(Shared::default());
-        for cmd in [Cmd::JoinMeeting { join_url: "x".into() }, Cmd::LeaveMeeting, Cmd::SetMuted(true), Cmd::RaiseHand(true)] {
+        // No call: leaving, muting, camera, hand and answering are no-ops.
+        for cmd in [
+            Cmd::LeaveMeeting,
+            Cmd::SetMuted(true),
+            Cmd::SetCamera(true),
+            Cmd::SetSharing(false),
+            Cmd::RaiseHand(true),
+            Cmd::Answer { video: false },
+            Cmd::Decline,
+        ] {
             handle(cmd, st.clone(), tx.clone()).await;
-            match rx.next().await {
-                Some(Event::Error(m)) => assert_eq!(m, "Meetings sind noch nicht angebunden"),
-                other => panic!("unexpected {other:?}"),
-            }
+        }
+        assert!(rx.try_next().is_err(), "nothing was emitted");
+        // A join link that is none: an error, and no meeting window.
+        handle(Cmd::JoinMeeting { join_url: "x".into() }, st.clone(), tx.clone()).await;
+        match rx.next().await {
+            Some(Event::Error(m)) => assert_eq!(m, "Der Meeting-Link ist ungültig"),
+            other => panic!("unexpected {other:?}"),
         }
     }
 

@@ -17,7 +17,7 @@ use std::sync::Once;
 use gpui_kit::*;
 
 use crate::engine::Cmd;
-use crate::model::{Meeting, PaneItem, Participant};
+use crate::model::{CallPhase, Meeting, PaneItem, Participant};
 use crate::store::Store;
 use crate::theme::{self, c};
 use crate::ui::chat::ChatView;
@@ -259,6 +259,17 @@ impl Elapsed {
     }
 }
 
+/// What a call that is not (yet) connected says about itself.
+fn phase_text(phase: CallPhase) -> Option<&'static str> {
+    match phase {
+        CallPhase::Ringing => Some("klingelt"),
+        CallPhase::Calling => Some("Es klingelt …"),
+        CallPhase::Connecting => Some("Verbindung wird aufgebaut …"),
+        CallPhase::Lobby => Some("Du wartest in der Lobby …"),
+        CallPhase::Connected => None,
+    }
+}
+
 fn elapsed_text(started_ms: i64) -> String {
     let secs = ((jiff::Timestamp::now().as_millisecond() - started_ms) / 1000).max(0);
     let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
@@ -268,7 +279,10 @@ fn elapsed_text(started_ms: i64) -> String {
 impl Render for Elapsed {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(m) = self.store.read(cx).data.meeting.as_ref() else { return div() };
-        let text = format!("{} · {}", m.title, elapsed_text(m.started_ms));
+        let text = match phase_text(m.phase) {
+            Some(t) => format!("{} · {t}", m.title),
+            None => format!("{} · {}", m.title, elapsed_text(m.started_ms)),
+        };
         if self.pill {
             div()
                 .flex()
@@ -821,6 +835,35 @@ impl Render for MeetingView {
             }
             return root.items_center().justify_center().text_color(c::text_faint()).child("Kein laufendes Meeting");
         };
+        // Ringing, connecting or waiting in the lobby: no stage yet.
+        if let Some(text) = phase_text(m.phase) {
+            let store = self.store.clone();
+            // A ringing call: the answer card (the workspace overlays the same).
+            if let Some(call) = m.incoming.as_ref().filter(|_| m.phase == CallPhase::Ringing) {
+                return root.items_center().justify_center().child(crate::ui::call::card(call, &store));
+            }
+            let label = text;
+            let mut col = root.items_center().justify_center().gap(px(14.)).child(avatar(&m.title, 72., false)).child(
+                div().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child(m.title.clone()),
+            );
+            col = col.child(div().text_color(c::text_muted()).child(label));
+            if m.phase != CallPhase::Ringing {
+                col = col.child(
+                    div()
+                        .id("c-cancel")
+                        .px(px(14.))
+                        .py(px(6.))
+                        .rounded(px(6.))
+                        .bg(c::danger())
+                        .text_color(rgb(0xFFFFFF))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .cursor_pointer()
+                        .on_click(move |_, _, cx| store.update(cx, |s, _| s.send(Cmd::LeaveMeeting)))
+                        .child(if m.phase == CallPhase::Lobby { "Verlassen" } else { "Abbrechen" }),
+                );
+            }
+            return col;
+        }
         let w = self.width.get();
         let narrow = w > 0. && w < NARROW;
         let show_panel = self.panel.unwrap_or(!narrow);
@@ -950,7 +993,8 @@ impl Global for DockedCache {}
 /// The docked mini tile shown in the focused pane while a meeting runs but
 /// no pane shows it. One shared entity (cached as a global).
 pub fn docked(store: &Entity<Store>, ws: WeakEntity<Workspace>, cx: &mut App) -> Option<AnyElement> {
-    store.read(cx).data.meeting.as_ref()?;
+    // (A ringing call shows its card, not a meeting.)
+    store.read(cx).data.meeting.as_ref().filter(|m| m.phase != CallPhase::Ringing)?;
     let e = match cx.try_global::<DockedCache>() {
         Some(g) => g.0.clone(),
         None => {

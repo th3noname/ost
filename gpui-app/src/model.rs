@@ -231,7 +231,7 @@ pub enum ConnState {
     Offline,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Participant {
     pub id: String,
     pub name: String,
@@ -245,7 +245,35 @@ pub struct Participant {
     pub video_key: Option<String>,
 }
 
-#[derive(Clone, Debug, Default)]
+/// Where a call or meeting stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum CallPhase {
+    /// An incoming call rings (`Meeting::incoming` says who): the UI shows the
+    /// answer card, not a meeting.
+    Ringing,
+    /// Placing a call: the other side rings.
+    Calling,
+    /// Joining; the media is being set up.
+    Connecting,
+    /// In the meeting's lobby, waiting to be let in.
+    Lobby,
+    #[default]
+    Connected,
+}
+
+/// A call that is ringing here.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct IncomingCall {
+    pub id: String,
+    pub caller: String,
+    pub caller_mri: Mri,
+    /// The caller offers video.
+    pub video: bool,
+    /// A group chat's call (rings everyone in the chat); its chat.
+    pub group: Option<ConvId>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Meeting {
     pub id: String,
     pub title: String,
@@ -261,6 +289,14 @@ pub struct Meeting {
     pub captions_on: bool,
     /// The latest caption line: (speaker, text).
     pub caption: Option<(String, String)>,
+    pub phase: CallPhase,
+    /// Phase `Ringing`: the call that rings.
+    pub incoming: Option<IncomingCall>,
+    /// A call (1:1 or group chat call), not a scheduled/channel meeting.
+    pub is_call: bool,
+    /// The call's camera/share can be started (the engine accepts video).
+    pub can_video: bool,
+    pub can_share: bool,
 }
 
 /// What a pane tab shows.

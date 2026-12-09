@@ -2,6 +2,7 @@
 
 pub mod activity;
 pub mod calendar;
+pub mod call;
 pub mod chat;
 pub mod composer;
 pub mod emoji;
