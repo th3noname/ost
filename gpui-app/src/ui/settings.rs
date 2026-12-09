@@ -491,7 +491,7 @@ impl SettingsView {
             div()
                 .text_size(px(theme::TEXT_XS))
                 .text_color(c::text_faint())
-                .child("Der Hintergrund wirkt auf Ihr Kamerabild in Anrufen und in der Vorschau. Bilder: PNG, JPEG oder BMP, mindestens 360 px je Seite.")
+                .child("Der Hintergrund wirkt auf dein Kamerabild in Anrufen und in der Vorschau. Bilder: PNG, JPEG oder BMP, mindestens 360 px je Seite.")
                 .into_any_element(),
         );
         Self::section("Hintergrund", rows)
