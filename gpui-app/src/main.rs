@@ -88,14 +88,7 @@ fn args() -> Args {
 }
 
 fn main() {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("OST_LOG").unwrap_or_else(|_| {
-            // gpui-component's init probes for its own default mono font
-            // (DejaVu Sans Mono) before our theme names JetBrains Mono, and
-            // logs when it isn't installed: noise for this app.
-            "warn,ost_gpui=info,teams_cli::calling=info,teams_cli::trouter=info,gpui::text_system=error,gpui_component::theme::mono_font=error".into()
-        }))
-        .init();
+    init_logging();
     let args = args();
     let channels = if args.demo { demo::start() } else { engine::start_live() };
 
@@ -148,4 +141,42 @@ impl Clone for Args {
     fn clone(&self) -> Self {
         Self { demo: self.demo, opens: self.opens.clone(), palette: self.palette, quit_after: self.quit_after, size: self.size, csd: self.csd }
     }
+}
+
+/// Terminal log (OST_LOG, warnings by default) plus a log file with the
+/// call and push details, for diagnosing calls after the fact:
+/// `$XDG_STATE_HOME/ost-gpui/ost-gpui.log` (owner-only, rotates at 8 MB,
+/// fresh each start). Both take credentials out; the file also masks names,
+/// addresses and message text (teams_cli::redact).
+fn init_logging() {
+    use teams_cli::redact::{Level, Masked, Redacting};
+    use tracing_subscriber::EnvFilter;
+    use tracing_subscriber::prelude::*;
+    let stderr_filter = EnvFilter::try_from_env("OST_LOG").unwrap_or_else(|_| {
+        // gpui-component's init probes for its own default mono font
+        // (DejaVu Sans Mono) before our theme names JetBrains Mono, and
+        // logs when it isn't installed: noise for this app.
+        "warn,ost_gpui=info,teams_cli::calling=info,teams_cli::trouter=info,gpui::text_system=error,gpui_component::theme::mono_font=error"
+            .into()
+    });
+    let stderr = tracing_subscriber::fmt::layer()
+        .with_writer(Redacting(Level::Secrets, std::io::stderr))
+        .with_filter(stderr_filter);
+    let dir = std::env::var_os("XDG_STATE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/state")))
+        .map(|d| d.join("ost-gpui"));
+    let file = dir.and_then(|d| {
+        teams_cli::private_fs::create_private_dir(&d).ok()?;
+        teams_cli::log_file::RotatingLog::open(d.join("ost-gpui.log"), d.join("ost-gpui.previous.log"), 8 << 20, false).ok()
+    });
+    let to_file = file.map(|f| {
+        tracing_subscriber::fmt::layer()
+            .with_ansi(false)
+            .with_writer(Masked(std::sync::Mutex::new(f)))
+            .with_filter(EnvFilter::new(
+                "info,ost_gpui=debug,teams_cli::calling=debug,teams_cli::trouter=debug,gpui::text_system=error,gpui_component::theme::mono_font=error",
+            ))
+    });
+    tracing_subscriber::registry().with(stderr).with(to_file).init();
 }
