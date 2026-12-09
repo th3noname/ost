@@ -9,9 +9,10 @@ use std::time::{Duration, Instant};
 
 use teams_cli::calling::audio::AudioPlayback;
 
-/// 20 ms frames at 8 kHz, as AudioPlayback expects.
-const RATE: f32 = 8000.0;
-const FRAME: usize = 160;
+/// 20 ms frames at the device's 48 kHz: nothing to resample (8 kHz
+/// upsampled audibly crackles).
+const RATE: f32 = 48000.0;
+const FRAME: usize = 960;
 const TONE_HZ: f32 = 425.0;
 const LEVEL: f32 = 0.18;
 const FADE_MS: f32 = 10.0;
@@ -26,7 +27,7 @@ pub struct Ringback {
 impl Ringback {
     /// `None` without an output device.
     pub fn start() -> Option<Self> {
-        let (playback, tx) = AudioPlayback::start()?;
+        let (playback, tx) = AudioPlayback::start_at(RATE as u32)?;
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let cycle = cycle();
@@ -40,8 +41,9 @@ impl Ringback {
                 while !flag.load(Ordering::Relaxed) {
                     for frame in &cycle {
                         let due = start + Duration::from_millis(20 * sent as u64);
-                        // Stay ~60 ms ahead of the device.
-                        if let Some(wait) = due.checked_duration_since(Instant::now() + Duration::from_millis(60)) {
+                        // Stay ~120 ms ahead of the device (it keeps 200 ms):
+                        // enough to ride out scheduling hiccups.
+                        if let Some(wait) = due.checked_duration_since(Instant::now() + Duration::from_millis(120)) {
                             std::thread::sleep(wait);
                         }
                         if flag.load(Ordering::Relaxed) || tx.send(frame.clone()).is_err() {
@@ -85,7 +87,7 @@ mod tests {
     fn one_cycle_is_five_seconds_of_whole_frames() {
         let c = cycle();
         assert_eq!(c.len(), 250);
-        assert!(c.iter().all(|f| f.len() == 160));
+        assert!(c.iter().all(|f| f.len() == 960));
         // Tone first, silence after.
         assert!(c[10].iter().any(|&v| v != 0));
         assert!(c[100].iter().all(|&v| v == 0));

@@ -5552,6 +5552,9 @@ async fn start_tagged(
     } else {
         local.offer_sdp()
     };
+    // What media we offer, for diagnosing calls the service ends with a
+    // media error (debug: it names our addresses).
+    tracing::debug!(candidates = local.candidates.len(), "call offer SDP:\n{offer}");
     let caller_mri = config.self_mri().context("Signed-in user has no MRI")?;
     // Into the conversation we kept: as the participant we are there.
     let participant_id = match &target {
