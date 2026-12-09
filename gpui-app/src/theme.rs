@@ -53,14 +53,15 @@ pub const FONT: &str = "Inter";
 pub const MONO: &str = "JetBrains Mono";
 /// Explicit emoji face for reaction chips (automatic fallback picks the
 /// COLRv1 colour font, which renders blank).
-pub const EMOJI: &str = "Noto Emoji";
+pub const EMOJI: &str = "Symbola";
 
 /// Fonts tried for glyphs Inter lacks (emoji in reactions and messages).
 pub fn with_fallbacks<E: Styled>(mut e: E) -> E {
     e.text_style().font_fallbacks = Some(FontFallbacks::from_fonts(vec![
-        // Monochrome first: the renderer can't draw Noto Color Emoji's
-        // COLRv1 glyphs (they come out blank).
-        "Noto Emoji".into(),
+        // GPUI's rasterizer draws Noto Color Emoji's COLRv1 glyphs blank,
+        // and the system "Noto Emoji" is never matched; Symbola (monochrome,
+        // full emoji range) is the one that renders.
+        "Symbola".into(),
         "DejaVu Sans".into(),
     ]));
     e
