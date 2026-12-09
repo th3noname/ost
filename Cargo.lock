@@ -6468,12 +6468,14 @@ dependencies = [
  "html5ever 0.40.1",
  "image",
  "jiff 1.0.3",
+ "ost-vfx",
  "pulldown-cmark",
  "serde_json",
  "teams-cli",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

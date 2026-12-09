@@ -4,7 +4,7 @@
 //!   --demo              fixtures instead of the live engine (no network)
 //!   --open <target>     open a pane item at start; repeatable. Targets:
 //!                       chat:<id> | channel:<team>/<channel>[#<root>] |
-//!                       activity | calendar | meeting:<id>
+//!                       activity | calendar | settings | meeting:<id>
 //!   --split             open the next --open in a new split pane
 //!   --palette           show the command palette at start
 //!   --quit-after <s>    quit after s seconds (screenshots, tests)
@@ -53,6 +53,7 @@ fn parse_target(s: &str) -> Option<PaneItem> {
         }
         "activity" => PaneItem::Activity,
         "calendar" => PaneItem::Calendar,
+        "settings" => PaneItem::Settings,
         "meeting" => PaneItem::Meeting(rest.into()),
         _ => return None,
     })

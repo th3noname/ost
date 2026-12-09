@@ -20,6 +20,8 @@ serde_json = "1"
 jiff = "=1.0.3"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 html5ever = "0.40"
-image = { version = "0.25", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "bmp"] }
+ost-vfx = { path = "../vfx" }
+uuid = { version = "1", features = ["v4"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

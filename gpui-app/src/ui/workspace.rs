@@ -18,7 +18,7 @@ use crate::theme::{self, c};
 use crate::ui::palette::{Palette, PaletteAction, PaletteEvent};
 use crate::ui::sidebar::{SidebarMode, SidebarView, ordered_items, same_target};
 use crate::ui::widgets;
-use crate::ui::{activity::ActivityView, calendar::CalendarView, chat::ChatView, meeting::MeetingView};
+use crate::ui::{activity::ActivityView, calendar::CalendarView, chat::ChatView, meeting::MeetingView, settings::SettingsView};
 
 actions!(
     ost,
@@ -254,6 +254,7 @@ impl Workspace {
             }
             PaneItem::Activity => cx.new(|cx| ActivityView::new(store, ws, window, cx)).into(),
             PaneItem::Calendar => cx.new(|cx| CalendarView::new(store, ws, window, cx)).into(),
+            PaneItem::Settings => cx.new(|cx| SettingsView::new(store, window, cx)).into(),
             PaneItem::Meeting(id) => {
                 let id = id.clone();
                 cx.new(|cx| MeetingView::new(id, store, ws, window, cx)).into()
@@ -299,6 +300,8 @@ impl Workspace {
             PaletteAction::Open(item) => self.open(item, split, window, cx),
             PaletteAction::OpenActivity => self.open(PaneItem::Activity, split, window, cx),
             PaletteAction::OpenCalendar => self.open(PaneItem::Calendar, split, window, cx),
+            PaletteAction::OpenSettings => self.open(PaneItem::Settings, split, window, cx),
+            PaletteAction::SignOut => self.store.read(cx).send(Cmd::SignOut),
             PaletteAction::CloseTab => self.close_active(cx),
             PaletteAction::Split => self.split_current(window, cx),
             PaletteAction::SetStatus(a) => self.store.read(cx).send(Cmd::SetAvailability(a)),
@@ -379,6 +382,7 @@ impl Workspace {
                 .unwrap_or_else(|| "Kanal".into()),
             PaneItem::Activity => "Aktivität".into(),
             PaneItem::Calendar => "Kalender".into(),
+            PaneItem::Settings => "Einstellungen".into(),
             PaneItem::Meeting(_) => d.meeting.as_ref().map(|m| m.title.clone()).unwrap_or_else(|| "Meeting".into()),
         }
     }
@@ -519,6 +523,11 @@ impl Workspace {
                         .on_click(cx.listener(move |this, _, window, cx| this.open(PaneItem::Meeting(id.clone()), false, window, cx))),
                 )
             })
+            .child(div().flex_1())
+            .child(
+                Self::rail_button("rail-settings", "Ei", cur == Some(PaneItem::Settings), false, 0)
+                    .on_click(cx.listener(|this, _, window, cx| this.open(PaneItem::Settings, false, window, cx))),
+            )
     }
 
     fn tab_bar(&self, p: usize, cx: &mut Context<Self>) -> impl IntoElement {

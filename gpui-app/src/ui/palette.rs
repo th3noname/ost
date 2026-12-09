@@ -19,6 +19,8 @@ pub enum PaletteAction {
     Open(PaneItem),
     OpenActivity,
     OpenCalendar,
+    OpenSettings,
+    SignOut,
     CloseTab,
     Split,
     SetStatus(Availability),
@@ -249,9 +251,11 @@ fn build_entries(d: &Data, query: &str) -> Vec<Entry> {
         }
     }
     if want_commands {
-        let cmds: [(&str, &'static str, PaletteAction); 7] = [
+        let cmds: [(&str, &'static str, PaletteAction); 9] = [
             ("Aktivität öffnen", "Alt 1", PaletteAction::OpenActivity),
             ("Kalender öffnen", "Alt 4", PaletteAction::OpenCalendar),
+            ("Einstellungen", "", PaletteAction::OpenSettings),
+            ("Abmelden", "", PaletteAction::SignOut),
             ("Tab schließen", "Ctrl W", PaletteAction::CloseTab),
             ("Split öffnen", "Ctrl \\", PaletteAction::Split),
             ("Status setzen: Verfügbar", "", PaletteAction::SetStatus(Availability::Available)),

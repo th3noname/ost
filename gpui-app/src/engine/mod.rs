@@ -8,8 +8,10 @@
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 
 mod call;
+pub mod effects;
 mod live;
 mod map;
+pub mod prefs;
 
 pub use call::devices;
 

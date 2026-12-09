@@ -1181,6 +1181,7 @@ pub mod devices {
         let speaker = std::env::var("OST_SPEAKER_DEVICE").ok().filter(|d| !d.is_empty()).or_else(|| text(&m, "speakerDevice"));
         audio::set_preferred_devices(mic, speaker);
         ringtone::set_secondary(text(&m, "secondaryRinger"));
+        crate::engine::effects::apply(&m);
     }
 
     /// The camera for the next call: `OST_CAMERA_DEVICE`, else the saved

@@ -10,6 +10,7 @@ pub mod emoji;
 pub mod login;
 pub mod meeting;
 pub mod palette;
+pub mod settings;
 pub mod sidebar;
 pub mod widgets;
 pub mod workspace;

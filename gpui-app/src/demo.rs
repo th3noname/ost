@@ -11,6 +11,13 @@ use crate::engine::{Channels, Cmd, Event};
 use crate::model::*;
 
 pub fn start() -> Channels {
+    crate::engine::prefs::set_demo();
+    let _ = crate::engine::prefs::update(&[
+        ("micDevice", Some("USB-Headset Mikrofon".into())),
+        ("secondaryRinger", Some("HDMI-Ausgang".into())),
+        ("videoBackground", Some("blur".into())),
+        ("videoBlur", Some("portrait".into())),
+    ]);
     let (cmd_tx, cmd_rx) = unbounded::<Cmd>();
     let (ev_tx, ev_rx) = unbounded::<Event>();
     std::thread::Builder::new()
@@ -286,6 +293,11 @@ fn start_frames() {
             }
         })
         .expect("frames thread");
+}
+
+/// A synthetic camera picture for the settings view's preview.
+pub fn preview_frame() {
+    teams_cli::calling::frames::publish("self", 320, 180, gradient(320, 180, 0x7C9CFF, 40));
 }
 
 fn gradient(w: u32, h: u32, col: u32, t: u32) -> Vec<u8> {

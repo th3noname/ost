@@ -323,6 +323,8 @@ pub enum PaneItem {
     Activity,
     Calendar,
     Meeting(String),
+    /// Account, devices and video background.
+    Settings,
 }
 
 /// The sign-in state the app shows before the workspace.

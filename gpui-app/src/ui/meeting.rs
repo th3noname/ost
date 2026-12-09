@@ -27,7 +27,7 @@ use crate::ui::workspace::Workspace;
 actions!(ost_meeting, [ToggleMic, ToggleCamera, ToggleShare, ToggleHand]);
 
 /// Frame-registry video drawing.
-mod video {
+pub(crate) mod video {
     use std::collections::{HashMap, HashSet};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, OnceLock};
