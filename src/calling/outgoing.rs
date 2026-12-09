@@ -5539,9 +5539,13 @@ async fn start_tagged(
     // those who subscribe to it.
     // Meetings and group calls offer receive slots and a data line, as
     // Teams does: others' video comes as the media control plane asks.
+    // OST_CALL_AUDIO_ONLY=1: offer audio alone, as builds without video do
+    // (diagnosing calls the service ends with "Media creation error").
+    let audio_only = std::env::var_os("OST_CALL_AUDIO_ONLY").is_some_and(|v| v == "1");
+    let video_build = cfg!(feature = "video") && !audio_only;
     let meeting_media =
-        cfg!(feature = "video") && !matches!(target, Target::Person(..) | Target::PersonWith(..));
-    let offer = if let (Target::Person(_, video), true) = (&target, cfg!(feature = "video")) {
+        video_build && !matches!(target, Target::Person(..) | Target::PersonWith(..));
+    let offer = if let (Target::Person(_, video), true) = (&target, video_build) {
         local.receive_video = true;
         local.camera_on = *video;
         local.offer_sdp_with_video()
