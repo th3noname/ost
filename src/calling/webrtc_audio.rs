@@ -1251,13 +1251,16 @@ impl LocalAudio {
             component: 1,
             transport: ice::Transport::Udp,
             priority: 2130706431,
-            address: local_ip,
+            address: local_ip.clone(),
             port,
             candidate_type: ice::CandidateType::Host,
             raddr: None,
             rport: None,
         }];
-        if let Some(srflx) = ice::gather_srflx_candidate(&socket, ice::DEFAULT_STUN_SERVER).await {
+        if let Some(mut srflx) = ice::gather_srflx_candidate(&socket, ice::DEFAULT_STUN_SERVER).await {
+            // Its base is our host candidate (the socket is bound to any
+            // address, which says 0.0.0.0).
+            srflx.raddr = Some(local_ip.clone());
             candidates.push(srflx);
         }
         Ok(Self {
@@ -1282,7 +1285,7 @@ impl LocalAudio {
 
     /// An audio-only offer (PCMU, DTLS actpass) for placing a call.
     pub fn offer_sdp(&self) -> String {
-        let port = self.socket.local_addr().map(|a| a.port()).unwrap_or(9);
+        let port = self.public_port();
         let addr = self.public_address();
         let session_id = u64::from(self.ssrc) << 16 | 1;
         let mut s = String::new();
@@ -1300,7 +1303,7 @@ impl LocalAudio {
     /// call: the callee's camera shows when they turn it on, and ours can
     /// go on and off without renegotiating.
     pub fn offer_sdp_with_video(&self) -> String {
-        let port = self.socket.local_addr().map(|a| a.port()).unwrap_or(9);
+        let port = self.public_port();
         let addr = self.public_address();
         let session_id = u64::from(self.ssrc) << 16 | 1;
         let mut s = String::new();
@@ -1371,7 +1374,7 @@ impl LocalAudio {
     /// ours; [`MidMap::to_wire`] puts the processor's back.
     pub fn answer_sdp_meeting(&self, canonical: &str, offer: &WebRtcOffer) -> String {
         use super::meeting_media as mm;
-        let port = self.socket.local_addr().map(|a| a.port()).unwrap_or(9);
+        let port = self.public_port();
         let addr = self.public_address();
         let session_id = u64::from(self.ssrc) << 16 | 1;
         let slots: Vec<String> = mm::slot_mids().collect();
@@ -1476,7 +1479,7 @@ impl LocalAudio {
     /// data line the media control plane runs on.
     pub fn offer_sdp_meeting(&self) -> String {
         use super::meeting_media as mm;
-        let port = self.socket.local_addr().map(|a| a.port()).unwrap_or(9);
+        let port = self.public_port();
         let addr = self.public_address();
         let session_id = u64::from(self.ssrc) << 16 | 1;
         let mids: Vec<String> = std::iter::once(mm::CAMERA_MID.to_string())
@@ -1564,12 +1567,28 @@ impl LocalAudio {
     }
 
     fn public_address(&self) -> String {
+        self.default_candidate()
+            .map(|c| c.address.clone())
+            .unwrap_or_else(|| "0.0.0.0".into())
+    }
+
+    /// The m-lines' port: the default candidate's, so `c=` and `m=` name
+    /// one transport address. (Behind a NAT that maps to another port, our
+    /// socket's own port at the public address is nowhere; the media
+    /// service then fails the call with "Invoke Transport Api failed".)
+    fn public_port(&self) -> u16 {
+        self.default_candidate()
+            .map(|c| c.port)
+            .or_else(|| self.socket.local_addr().ok().map(|a| a.port()))
+            .unwrap_or(9)
+    }
+
+    /// The candidate `c=`/`m=` name: the server-reflexive one, else the first.
+    fn default_candidate(&self) -> Option<&ice::IceCandidate> {
         self.candidates
             .iter()
             .find(|c| c.candidate_type == ice::CandidateType::ServerReflexive)
             .or(self.candidates.first())
-            .map(|c| c.address.clone())
-            .unwrap_or_else(|| "0.0.0.0".into())
     }
 
     /// One of our video m-lines (camera or screen sharing): H.264 with
@@ -1738,7 +1757,7 @@ impl LocalAudio {
         // A call answered this way negotiates H.264 only.
         #[cfg(feature = "video")]
         super::webrtc_video::set_native_camera(false);
-        let port = self.socket.local_addr().map(|a| a.port()).unwrap_or(9);
+        let port = self.public_port();
         let addr = self.public_address();
         let session_id = u64::from(self.ssrc) << 16 | 1;
         let video = offer.video.as_ref().filter(|_| video);
@@ -2884,7 +2903,7 @@ impl WebRtcAudioSession {
                 sends: false,
                 receives: false,
             });
-            let port = local.socket.local_addr().map(|a| a.port()).unwrap_or(9);
+            let port = local.public_port();
             local.video_section(
                 port,
                 &local.public_address(),
