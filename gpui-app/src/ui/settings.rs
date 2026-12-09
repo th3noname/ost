@@ -50,6 +50,8 @@ struct Choice {
 
 const DEFAULT_LABEL: &str = "Standard (System)";
 const NO_RINGER_LABEL: &str = "Kein zusätzliches Gerät";
+/// Marks a choice that is an inactive output (its index follows).
+const PORT: &str = "\u{1}port:";
 
 /// The dropdown entries of a kind and which one is saved. A saved device
 /// that isn't there (unplugged) is added so the choice stays visible.
@@ -62,6 +64,13 @@ fn choices(kind: Kind, devices: &Devices, prefs: &Prefs) -> (Vec<Choice>, usize)
     };
     let mut list = vec![Choice { label: first.into(), value: None }];
     list.extend(items.into_iter().map(|(label, value)| Choice { label, value: Some(value) }));
+    // Monitors etc. behind another profile of their card (switched to when chosen).
+    if matches!(kind, Kind::Speaker | Kind::Ringer) {
+        list.extend(devices.inactive_outputs.iter().enumerate().map(|(i, o)| Choice {
+            label: o.label.clone(),
+            value: Some(format!("{PORT}{i}")),
+        }));
+    }
     let saved = prefs::text(prefs, key);
     let at = match &saved {
         None => 0,
@@ -116,10 +125,10 @@ impl SettingsView {
             cx.new(|cx| SelectState::new(SearchableVec::new(vec![DEFAULT_LABEL.to_string()]), Some(IndexPath::new(0)), window, cx))
         });
         for (kind, d) in KINDS.into_iter().zip(&drops) {
-            subs.push(cx.subscribe_in(d, window, move |this, _, ev: &SelectEvent<SearchableVec<String>>, _, cx| {
+            subs.push(cx.subscribe_in(d, window, move |this, _, ev: &SelectEvent<SearchableVec<String>>, window, cx| {
                 let SelectEvent::Confirm(label) = ev;
                 if let Some(label) = label {
-                    this.picked(kind, label, cx);
+                    this.picked(kind, label, window, cx);
                 }
             }));
         }
@@ -162,9 +171,33 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn picked(&mut self, kind: Kind, label: &str, cx: &mut Context<Self>) {
+    fn picked(&mut self, kind: Kind, label: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(choice) = self.choices[kind.ix()].iter().find(|c| c.label == label).cloned() else { return };
         let v = choice.value.as_deref();
+        // An output behind another card profile: switch the card, then
+        // choose the speaker that appears, and list the devices again.
+        if let Some(i) = v.and_then(|v| v.strip_prefix(PORT)).and_then(|i| i.parse::<usize>().ok()) {
+            let Some(o) = self.devices.as_ref().and_then(|d| d.inactive_outputs.get(i)).cloned() else { return };
+            self.message = Some(format!("{} wird aktiviert …", o.label));
+            cx.notify();
+            cx.spawn_in(window, async move |this, cx| {
+                let r = cx.background_executor().spawn(async move { prefs::activate_output(&o) }).await;
+                let devices = cx.background_executor().spawn(async { prefs::list_devices() }).await;
+                this.update_in(cx, |this, window, cx| {
+                    match r {
+                        Ok(name) => {
+                            let saved = if kind == Kind::Ringer { prefs::choose_ringer(Some(&name)) } else { prefs::choose_speaker(Some(&name)) };
+                            this.saved(saved, cx);
+                        }
+                        Err(e) => this.message = Some(e),
+                    }
+                    this.set_devices(devices, window, cx);
+                })
+                .ok();
+            })
+            .detach();
+            return;
+        }
         let r = match kind {
             Kind::Mic => prefs::choose_mic(v),
             Kind::Speaker => prefs::choose_speaker(v),
@@ -320,7 +353,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(px(16.))
-            .child(div().w(px(190.)).flex_none().text_size(px(theme::TEXT_SM)).text_color(c::text_muted()).child(label))
+            .child(div().w(px(170.)).flex_none().text_size(px(theme::TEXT_SM)).text_color(c::text_muted()).child(label))
             .child(div().flex().items_center().gap(px(8.)).child(control))
             .into_any_element()
     }
@@ -547,7 +580,7 @@ impl Render for SettingsView {
                     .child(
                         div()
                             .w_full()
-                            .max_w(px(680.))
+                            .max_w(px(760.))
                             .p(px(16.))
                             .flex()
                             .flex_col()
@@ -582,6 +615,7 @@ mod tests {
             mics: vec!["A".into(), "B".into()],
             speakers: vec!["S".into()],
             cameras: vec![("/dev/video0".into(), "Cam".into())],
+            inactive_outputs: Vec::new(),
         }
     }
 

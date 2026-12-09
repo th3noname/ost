@@ -106,6 +106,91 @@ pub struct Devices {
     pub speakers: Vec<String>,
     /// (id, name).
     pub cameras: Vec<(String, String)>,
+    /// Outputs that exist only as another profile of their sound card
+    /// (HDMI/DisplayPort monitors next to the analog output): choosing one
+    /// switches the card to it, as GNOME's sound settings do.
+    pub inactive_outputs: Vec<InactiveOutput>,
+}
+
+/// An output port reachable by switching its card's profile.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InactiveOutput {
+    pub card: String,
+    pub profile: String,
+    /// "PL2796QS (HDMI / DisplayPort)".
+    pub label: String,
+}
+
+/// The card ports PipeWire knows but no sink offers now (`pactl`, which
+/// pipewire-pulse provides; none without it).
+fn inactive_outputs() -> Vec<InactiveOutput> {
+    let Ok(out) = std::process::Command::new("pactl").args(["-f", "json", "list", "cards"]).output() else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    parse_inactive_outputs(&out.stdout)
+}
+
+fn parse_inactive_outputs(json: &[u8]) -> Vec<InactiveOutput> {
+    let Ok(Value::Array(cards)) = serde_json::from_slice::<Value>(json) else { return Vec::new() };
+    let mut found = Vec::new();
+    for card in &cards {
+        let (Some(name), Some(active)) = (card["name"].as_str(), card["active_profile"].as_str()) else { continue };
+        let keeps_input = active.contains("input:");
+        let Some(ports) = card["ports"].as_object() else { continue };
+        for (port, p) in ports {
+            // Output ports only (ALSA names them "…-output-…").
+            if !port.contains("output") {
+                continue;
+            }
+            if p["availability"].as_str() != Some("available") {
+                continue;
+            }
+            let profiles: Vec<&str> = p["profiles"].as_array().map(|a| a.iter().filter_map(|v| v.as_str()).collect()).unwrap_or_default();
+            if profiles.is_empty() || profiles.contains(&active) {
+                continue; // already playing through a sink
+            }
+            let available = |pr: &str| card["profiles"][pr]["available"].as_bool().unwrap_or(false);
+            let pick = profiles
+                .iter()
+                .copied()
+                .find(|pr| available(pr) && pr.contains("input:") == keeps_input)
+                .or_else(|| profiles.iter().copied().find(|pr| available(pr)));
+            let Some(profile) = pick else { continue };
+            let desc = p["description"].as_str().unwrap_or(port);
+            let label = match p["properties"]["device.product.name"].as_str() {
+                Some(product) => format!("{product} ({desc})"),
+                None => desc.to_string(),
+            };
+            found.push(InactiveOutput { card: name.to_string(), profile: profile.to_string(), label });
+        }
+    }
+    found
+}
+
+/// Switches the output's card to its profile and returns the name of the
+/// speaker that appears (blocking, up to 3 s).
+pub fn activate_output(o: &InactiveOutput) -> Result<String, String> {
+    if is_demo() {
+        return Ok(o.label.clone());
+    }
+    let before = audio::list_devices().1;
+    let st = std::process::Command::new("pactl")
+        .args(["set-card-profile", &o.card, &o.profile])
+        .status()
+        .map_err(|e| format!("pactl: {e}"))?;
+    if !st.success() {
+        return Err("Das Profil der Soundkarte ließ sich nicht umschalten".into());
+    }
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        if let Some(new) = audio::list_devices().1.into_iter().find(|n| !before.contains(n)) {
+            return Ok(new);
+        }
+    }
+    Err("Das Ausgabegerät erschien nicht".into())
 }
 
 /// Lists the devices (blocking: ask from a background thread). Opens no
@@ -116,10 +201,11 @@ pub fn list_devices() -> Devices {
             mics: vec!["Integriertes Mikrofon".into(), "USB-Headset Mikrofon".into()],
             speakers: vec!["Integrierte Lautsprecher".into(), "USB-Headset Kopfhörer".into(), "HDMI-Ausgang".into()],
             cameras: vec![("/dev/video0".into(), "Integrierte Kamera".into()), ("/dev/video2".into(), "USB-Webcam".into())],
+            inactive_outputs: vec![InactiveOutput { card: "demo".into(), profile: "output:hdmi-stereo".into(), label: "PL2796QS (HDMI / DisplayPort)".into() }],
         };
     }
     let (mics, speakers) = audio::list_devices();
-    Devices { mics, speakers, cameras: camera::list_devices() }
+    Devices { mics, speakers, cameras: camera::list_devices(), inactive_outputs: inactive_outputs() }
 }
 
 /// The microphone to use from now on (None: the system's); saved for both clients.
@@ -203,5 +289,25 @@ mod tests {
         m.insert("b".into(), "none".into());
         m.insert("c".into(), "USB".into());
         assert_eq!((text(&m, "a"), text(&m, "b"), text(&m, "c"), text(&m, "d")), (None, None, Some("USB".into()), None));
+    }
+}
+
+#[cfg(test)]
+mod port_tests {
+    use super::parse_inactive_outputs;
+
+    #[test]
+    fn hdmi_ports_of_an_analog_card_are_offered_with_their_input_kept() {
+        let json = br#"[{"name":"alsa_card.pci","active_profile":"output:analog-stereo+input:analog-stereo",
+          "profiles":{"output:hdmi-stereo":{"available":true},"output:hdmi-stereo+input:analog-stereo":{"available":true},
+                      "output:hdmi-stereo-extra2":{"available":false},"output:analog-stereo+input:analog-stereo":{"available":true}},
+          "ports":{"analog-output-speaker":{"description":"Speakers","availability":"available","profiles":["output:analog-stereo+input:analog-stereo"]},
+                   "hdmi-output-0":{"description":"HDMI / DisplayPort","availability":"available","properties":{"device.product.name":"PL2796QS"},
+                                    "profiles":["output:hdmi-stereo","output:hdmi-stereo+input:analog-stereo"]},
+                   "hdmi-output-2":{"description":"HDMI / DisplayPort 3","availability":"not available","profiles":["output:hdmi-stereo-extra2"]}}}]"#;
+        let v = parse_inactive_outputs(json);
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].label, "PL2796QS (HDMI / DisplayPort)");
+        assert_eq!(v[0].profile, "output:hdmi-stereo+input:analog-stereo");
     }
 }
