@@ -401,6 +401,8 @@ impl ChatView {
     fn toggle_reaction(&mut self, msg_id: String, emoji: String, cx: &mut Context<Self>) {
         let conv = self.conv.clone();
         let mut on = true;
+        // Teams reacts by key ("like"); a chip already knows its key.
+        let mut key = emoji::key_of(&emoji).unwrap_or_else(|| emoji.clone());
         self.store.update(cx, |s, cx| {
             if let Some(m) = s
                 .data
@@ -411,6 +413,9 @@ impl ChatView {
                 match m.reactions.iter().position(|r| emoji::same(&r.emoji, &emoji)) {
                     Some(i) => {
                         let r = &mut m.reactions[i];
+                        if !r.key.is_empty() {
+                            key = r.key.clone();
+                        }
                         on = !r.mine;
                         r.mine = on;
                         if on {
@@ -422,10 +427,10 @@ impl ChatView {
                             m.reactions.remove(i);
                         }
                     }
-                    None => m.reactions.push(Reaction { emoji: emoji.clone(), count: 1, mine: true }),
+                    None => m.reactions.push(Reaction { key: key.clone(), emoji: emoji.clone(), count: 1, mine: true }),
                 }
             }
-            s.send(Cmd::React { conv, message_id: msg_id, emoji, on });
+            s.send(Cmd::React { conv, message_id: msg_id, emoji: key, on });
             cx.notify();
         });
     }

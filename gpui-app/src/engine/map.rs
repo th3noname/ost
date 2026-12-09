@@ -215,7 +215,7 @@ pub fn message_from_view(conv: &str, v: &MessageView) -> Message {
         reactions: v
             .reactions
             .iter()
-            .map(|r| Reaction { emoji: r.emoji.clone(), count: r.count as u32, mine: r.mine })
+            .map(|r| Reaction { key: r.key.clone(), emoji: r.emoji.clone(), count: r.count as u32, mine: r.mine })
             .collect(),
         attachments,
         subject: (!v.subject.is_empty()).then(|| v.subject.clone()),
@@ -293,11 +293,40 @@ pub fn activity_from_engine(a: &EngineActivity, team_of: &HashMap<String, String
         (true, false) => a.channel.clone(),
         _ => a.context.clone(),
     };
+    let kind = activity_kind(&a.kind);
+    let who = if a.actor_name.is_empty() { "Jemand" } else { a.actor_name.as_str() };
+    // The engine words titles in English (its UI language); the app is German.
+    let title = match a.kind.as_str() {
+        "reaction" => format!("{who} hat reagiert"),
+        "mention" => format!("{who} hat dich erwähnt"),
+        "reply" => format!("{who} hat geantwortet"),
+        "missedCall" => format!("Verpasster Anruf von {who}"),
+        "voicemail" => format!("Sprachnachricht von {who}"),
+        _ => a.title.clone(),
+    };
+    let preview = match kind {
+        ActivityKind::Reaction => match (a.emoji.is_empty(), a.preview.is_empty()) {
+            (false, false) => format!("{} auf: {}", a.emoji, preview_text(&a.preview)),
+            (false, true) => a.emoji.clone(),
+            (true, false) => format!("auf: {}", preview_text(&a.preview)),
+            (true, true) => String::new(),
+        },
+        _ if a.deleted => "Diese Nachricht wurde gelöscht.".to_string(),
+        _ => preview_text(&a.preview),
+    };
+    let context = match context.as_str() {
+        "In chat with you" => "Chat mit dir".to_string(),
+        "OST call" => "Anruf".to_string(),
+        c => match c.strip_prefix("Chat with ") {
+            Some(n) => format!("Chat mit {n}"),
+            None => context,
+        },
+    };
     ActivityItem {
         id: a.id.clone(),
-        kind: activity_kind(&a.kind),
-        title: a.title.clone(),
-        preview: a.preview.clone(),
+        kind,
+        title,
+        preview,
         context,
         actor: a.actor_name.clone(),
         time_ms: time_ms(&a.time),
@@ -540,6 +569,38 @@ mod tests {
         assert_eq!(m.actor, "Ada");
         assert_eq!(m.time_ms, 1_767_323_045_000);
         assert!(matches!(m.target, Some(PaneItem::Channel { .. }) | Some(PaneItem::Chat(_)) | None));
+    }
+
+    /// The engine's own fixture (src/api/activity.rs `words_items_like_teams`):
+    /// a like on one of my chat messages.
+    #[test]
+    fn reaction_in_chat_shows_in_german_with_emoji() {
+        let json = r#"{"messages":[
+          {"id":"1","composetime":"2026-11-05T04:42:03Z","properties":{"isread":"true","activity":"{\"activityType\":\"call\",\"activitySubtype\":\"missedCall\",\"activityTimestamp\":\"2026-11-05T04:42:03Z\",\"sourceUserId\":\"8:orgid:a\",\"sourceUserImDisplayName\":\"Randy Northrup\"}"}},
+          {"id":"2","composetime":"2026-11-05T06:09:29Z","properties":{"isread":false,"activity":{"activityType":"reactionInChat","activitySubtype":"like","activityTimestamp":"2026-11-05T06:09:29Z","messagePreview":"OST test 5","sourceThreadType":"chat","sourceThreadId":"19:x@unq.gbl.spaces","sourceMessageId":"17","sourceUserId":"8:orgid:a","sourceUserImDisplayName":"Randy Northrup"}}},
+          {"id":"3","composetime":"2026-11-26T02:02:45Z","properties":{"isread":false,"activity":{"activityType":"reaction","activitySubtype":"like","activityTimestamp":"2026-11-26T02:02:45Z","sourceUserImDisplayName":"OST Test 2","sourceThreadType":"topic","sourceThreadId":"19:T@thread.tacv2","sourceMessageId":"1795757986832","sourceReplyChainId":"1795757942761","activityContext":"{\"chatModalityType\":\"Conversational\"}"}}}
+        ]}"#;
+        let items = teams_cli::api::activity::parse_feed(json);
+        assert_eq!(items.len(), 3, "reactions are not dropped");
+        let team_of = HashMap::new();
+        let all: Vec<ActivityItem> = items.iter().map(|a| activity_from_engine(a, &team_of)).collect();
+        // newest first: the channel reaction, the chat reaction, the call
+        let chan = &all[0];
+        assert_eq!(chan.kind, ActivityKind::Reaction);
+        assert_eq!(chan.title, "OST Test 2 hat reagiert");
+        assert!(chan.unread);
+        assert_eq!(
+            chan.target,
+            Some(PaneItem::Channel { team: String::new(), channel: "19:T@thread.tacv2".into(), thread: Some("1795757942761".into()) })
+        );
+        let chat = &all[1];
+        assert_eq!(chat.kind, ActivityKind::Reaction);
+        assert_eq!(chat.title, "Randy Northrup hat reagiert");
+        assert_eq!(chat.preview, "👍 auf: OST test 5");
+        assert_eq!(chat.context, "Chat mit dir");
+        assert_eq!(chat.target, Some(PaneItem::Chat("19:x@unq.gbl.spaces".into())));
+        assert_eq!(all[2].kind, ActivityKind::MissedCall);
+        assert_eq!(all[2].title, "Verpasster Anruf von Randy Northrup");
     }
 
     #[test]

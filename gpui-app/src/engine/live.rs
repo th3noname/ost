@@ -62,6 +62,9 @@ struct Shared {
     /// Message ids already notified (the offline queue is replayed on reconnect).
     notified: Mutex<VecDeque<String>>,
     started: AtomicBool,
+    /// A debounced reload of the chat list / the activity feed is queued.
+    chats_pending: AtomicBool,
+    activity_pending: AtomicBool,
     tasks: Mutex<Vec<AbortHandle>>,
 }
 
@@ -324,10 +327,47 @@ fn spawn_push(st: Arc<Shared>, ev: Ev, me: Mri) -> AbortHandle {
     reader_abort
 }
 
-fn on_chat_push(st: &Shared, ev: &Ev, me: &str, json: &str) {
+/// Reloads a list a moment after a push (bursts count once). Without this
+/// the chat list and the activity feed would only ever show what the
+/// sign-in loaded.
+fn refresh_soon(st: &Arc<Shared>, ev: &Ev, activity: bool) {
+    // (no runtime: nothing to schedule on, e.g. in unit tests)
+    if tokio::runtime::Handle::try_current().is_err() {
+        return;
+    }
+    let flag = if activity { &st.activity_pending } else { &st.chats_pending };
+    if flag.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let (st, ev) = (st.clone(), ev.clone());
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        if activity {
+            st.activity_pending.store(false, Ordering::SeqCst);
+            if let Err(e) = load_activity(&st, &ev).await {
+                tracing::warn!("activity refresh: {e:#}");
+            }
+        } else {
+            st.chats_pending.store(false, Ordering::SeqCst);
+            if let Err(e) = load_chats(&st, &ev).await {
+                tracing::warn!("chat list refresh: {e:#}");
+            }
+        }
+    });
+}
+
+fn on_chat_push(st: &Arc<Shared>, ev: &Ev, me: &str, json: &str) {
     let changed = event_hub::conversation_ids(json);
     if changed.is_empty() {
         return;
+    }
+    // The activity feed is a conversation of its own (reactions, mentions,
+    // calls land there); the others are chats and channels.
+    if changed.iter().any(|c| api::activity::is_feed_conversation(c)) {
+        refresh_soon(st, ev, true);
+    }
+    if changed.iter().any(|c| !api::activity::is_feed_conversation(c)) {
+        refresh_soon(st, ev, false);
     }
     emit(ev, Event::Changed(changed));
     for m in event_hub::message_events(json) {
@@ -578,9 +618,14 @@ fn reaction_key(emoji: &str) -> Option<&'static str> {
 }
 
 async fn react(ev: &Ev, conv: ConvId, message_id: String, emoji: String, on: bool) -> Result<()> {
-    let key = reaction_key(&emoji).with_context(|| format!("Die Reaktion {emoji} ist nicht verfügbar"))?;
+    // A Teams key ("like", "1f389_partypopper") or one of the classic emoji.
+    let key = match reaction_key(&emoji) {
+        Some(k) => k.to_string(),
+        None if !emoji.is_empty() && emoji.is_ascii() => emoji.clone(),
+        None => anyhow::bail!("Die Reaktion {emoji} ist nicht verfügbar"),
+    };
     let client = TeamsClient::new().await?;
-    messages::set_reaction(&client, &conv, &message_id, key, on).await?;
+    messages::set_reaction(&client, &conv, &message_id, &key, on).await?;
     // Show the new counts.
     if let Ok(v) = messages::read_message(&client, &conv, &message_id).await {
         emit(ev, Event::Message(map::message_from_view(&conv, &v)));
@@ -685,7 +730,7 @@ mod tests {
     #[test]
     fn push_notifies_only_for_others_once() {
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
-        let st = Shared::default();
+        let st = Arc::new(Shared::default());
         lock(&st.known).insert("19:b@thread.v2".into(), Known { title: "Projekt".into(), group: true, muted: false });
         let msg = |from: &str| {
             format!(

@@ -58,6 +58,9 @@ fn chats() -> Vec<Chat> {
         c("lea", "Lea Wagner", false, "", "Kannst du kurz auf den PR schauen?", at(0, 11, 40), true),
         Chat { live_call: true, ..c("19:standup", "Daily Standup", true, "", "Meeting läuft", at(0, 12, 4), false) },
         c("tim", "Tim Becker", false, "", "Danke dir!", at(1, 16, 20), false),
+        Chat { preview: None, ..c("19:g1", "Bernd, Peter, Stefan, +2", true, "", "", at(0, 11, 55), false) },
+        c("19:g2", "Projektgruppe Barrierefreiheit und Dokumentation der Schnittstellen 2026", true, "Bernd", "Ich habe die Übersicht mit allen offenen Punkten für das nächste Treffen vorbereitet und verteilt", at(0, 11, 20), true),
+        Chat { preview: None, ..c("p-empty", "Sabine Hoffmann-Lindner-Westphal", false, "", "", at(0, 10, 30), false) },
         c("19:ops", "Ops-Bereitschaft", true, "Mara", "Übergabe an Team B", at(4, 9, 0), false),
         Chat { muted: true, ..c("19:lunch", "Mittagessen", true, "Kai", "Heute Thai?", at(5, 11, 30), false) },
     ];
@@ -115,7 +118,7 @@ fn messages(conv: &str) -> Vec<Message> {
         "19:plattform" => vec![
             msg(conv, "m0", "Mara Schulz", at(1, 17, 2), "<p>Morgen ist Release-Freeze, bitte alles bis 18 Uhr mergen.</p>"),
             Message {
-                reactions: vec![Reaction { emoji: "👍".into(), count: 3, mine: true }, Reaction { emoji: "❤️".into(), count: 1, mine: false }, Reaction { emoji: "🎉".into(), count: 2, mine: false }],
+                reactions: vec![Reaction { key: "like".into(), emoji: "👍".into(), count: 3, mine: true }, Reaction { key: "heart".into(), emoji: "❤️".into(), count: 1, mine: false }, Reaction { key: "party".into(), emoji: "🎉".into(), count: 2, mine: false }],
                 ..msg(conv, "m1", "Jonas Keller", at(0, 11, 58), "<p>Flatpak baut wieder, der Cache war kaputt.</p>")
             },
             msg(conv, "m2", "Lea Wagner", at(0, 12, 2),

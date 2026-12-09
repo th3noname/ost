@@ -2,6 +2,7 @@
 //! commands in one list. Prefixes: `>` commands, `@` people, `#`
 //! channels, `/` message search.
 
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::input::{Enter, Escape, Input, InputEvent, InputState, MoveDown, MoveUp};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -51,6 +52,7 @@ pub struct Palette {
     entries: Vec<Entry>,
     selected: usize,
     focus: FocusHandle,
+    scroll: ScrollHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -71,6 +73,7 @@ impl Palette {
             entries: Vec::new(),
             selected: 0,
             focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
             _subs: vec![sub, obs],
         };
         me.refresh(cx);
@@ -90,6 +93,7 @@ impl Palette {
             return;
         }
         self.selected = (self.selected as isize + delta).rem_euclid(n) as usize;
+        self.scroll.scroll_to_item(self.selected);
         cx.notify();
     }
 
@@ -376,7 +380,19 @@ impl Render for Palette {
                     .text_size(px(14.))
                     .child(Input::new(&self.input).appearance(false).bordered(false).focus_bordered(false)),
             )
-            .children(rows)
+            .child(
+                div()
+                    .relative()
+                    .child(
+                        div()
+                            .id("palette-results")
+                            .max_h(px(340.))
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .children(rows),
+                    )
+                    .child(Scrollbar::vertical(&self.scroll).mode(ScrollbarMode::Always)),
+            )
             .when(self.entries.is_empty(), |d| {
                 d.child(div().px(px(16.)).py(px(12.)).text_color(c::text_faint()).child("Keine Treffer"))
             })

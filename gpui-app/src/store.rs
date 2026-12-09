@@ -26,6 +26,45 @@ pub struct Store {
 
 impl EventEmitter<StoreEvent> for Store {}
 
+/// A message in `conv` at `ms`: its chat's last activity (and, with a
+/// text, its preview) moves forward; never back. `mine` clears the unread
+/// state and names us as sender in groups.
+fn bump_chat(d: &mut Data, conv: &str, ms: i64, text: Option<&str>, mine: bool) {
+    let me = d.me.name.clone();
+    let Some(chat) = d.chats.iter_mut().find(|c| c.id == conv) else { return };
+    if ms < chat.activity_ms {
+        return;
+    }
+    chat.activity_ms = ms;
+    if let Some(t) = text {
+        let line = one_line(t);
+        if !line.is_empty() {
+            chat.preview = Some(line);
+            chat.preview_sender = (mine && chat.is_group).then(|| me);
+            chat.preview_system = false;
+        }
+    }
+    if mine {
+        chat.unread = false;
+    }
+}
+
+/// A preview: tags dropped, whitespace collapsed, one short line.
+fn one_line(s: &str) -> String {
+    let mut out = String::new();
+    let mut tag = false;
+    for ch in s.chars() {
+        match ch {
+            '<' => tag = true,
+            '>' if tag => tag = false,
+            _ if !tag => out.push(ch),
+            _ => {}
+        }
+    }
+    let t = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if t.chars().count() > 160 { t.chars().take(160).collect::<String>() + "…" } else { t }
+}
+
 impl Store {
     pub fn new(ch: Channels, cx: &mut Context<Self>) -> Self {
         let Channels { cmd, mut events } = ch;
@@ -66,7 +105,10 @@ impl Store {
             send_state: SendState::Sending,
             ..Default::default()
         };
-        self.data.timelines.entry(conv.clone()).or_default().messages.push(msg);
+        self.data.timelines.entry(conv.clone()).or_default().messages.push(msg.clone());
+        // The chat jumps to the top of "Zuletzt" at once (the list reload
+        // keeps it there: `bump_chat` is monotonic).
+        bump_chat(&mut self.data, &conv, now, Some(&msg.text), true);
         match reply_to {
             Some(root_id) => self.send(Cmd::Reply { channel: conv, root_id, html, local_id }),
             None => self.send(Cmd::Send { conv, html, local_id }),
@@ -88,7 +130,21 @@ impl Store {
             }
             Event::Me(me) => d.me = me,
             Event::Conn(c) => d.conn = c,
-            Event::Chats(c) => d.chats = c,
+            Event::Chats(mut c) => {
+                // A reload can be older than what we know (our own send, a
+                // push): never let a chat's activity or preview go back.
+                for new in c.iter_mut() {
+                    if let Some(old) = d.chats.iter().find(|o| o.id == new.id)
+                        && old.activity_ms > new.activity_ms
+                    {
+                        new.activity_ms = old.activity_ms;
+                        new.preview = old.preview.clone();
+                        new.preview_sender = old.preview_sender.clone();
+                        new.preview_system = old.preview_system;
+                    }
+                }
+                d.chats = c;
+            }
             Event::Teams(t) => d.teams = t,
             Event::Messages { conv, messages, older, has_more, first_unread } => {
                 let tl = d.timelines.entry(conv).or_default();
@@ -108,6 +164,9 @@ impl Store {
                 tl.loading = false;
             }
             Event::Message(m) => {
+                if !m.system {
+                    bump_chat(d, &m.conv, m.time_ms, Some(&m.text), m.mine);
+                }
                 let tl = d.timelines.entry(m.conv.clone()).or_default();
                 match tl.messages.iter_mut().find(|x| x.id == m.id) {
                     Some(x) => *x = m,
@@ -115,6 +174,9 @@ impl Store {
                 }
             }
             Event::SendResult { conv, local_id, result } => {
+                let conv_id = conv.clone();
+                // The server's time replaces the local one (never moves back).
+                let sent_ms = result.as_ref().ok().map(|m| m.time_ms);
                 let tl = d.timelines.entry(conv).or_default();
                 if let Some(x) = tl.messages.iter_mut().find(|x| x.id == local_id) {
                     match result {
@@ -124,6 +186,9 @@ impl Store {
                             d.last_error = Some(e);
                         }
                     }
+                }
+                if let Some(ms) = sent_ms {
+                    bump_chat(d, &conv_id, ms, None, true);
                 }
             }
             Event::Changed(convs) => cx.emit(StoreEvent::Changed(convs)),
@@ -145,5 +210,42 @@ impl Store {
             self.send(Cmd::LoadMessages { conv: conv.to_string(), older: false });
             cx.notify();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{bump_chat, one_line};
+    use crate::model::{Chat, Data};
+
+    fn data() -> Data {
+        let chat = |id: &str, ms: i64| Chat { id: id.into(), activity_ms: ms, unread: true, preview: Some("alt".into()), ..Default::default() };
+        Data { chats: vec![chat("a", 10), chat("b", 20)], ..Default::default() }
+    }
+
+    #[test]
+    fn a_sent_message_moves_the_chat_to_the_top() {
+        let mut d = data();
+        bump_chat(&mut d, "a", 30, Some("<p>Hallo  \n Welt</p>"), true);
+        let a = d.chat("a").unwrap();
+        assert_eq!(a.activity_ms, 30);
+        assert_eq!(a.preview.as_deref(), Some("Hallo Welt"));
+        assert!(!a.unread);
+    }
+
+    #[test]
+    fn activity_never_goes_back() {
+        let mut d = data();
+        bump_chat(&mut d, "b", 5, Some("älter"), false);
+        let b = d.chat("b").unwrap();
+        assert_eq!(b.activity_ms, 20);
+        assert_eq!(b.preview.as_deref(), Some("alt"));
+        bump_chat(&mut d, "gibt-es-nicht", 99, None, true);
+    }
+
+    #[test]
+    fn previews_are_one_line() {
+        assert_eq!(one_line("a\n\n b"), "a b");
+        assert!(one_line(&"x".repeat(300)).chars().count() <= 161);
     }
 }

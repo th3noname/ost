@@ -92,6 +92,8 @@ pub struct Team {
 
 #[derive(Clone, Debug, Default)]
 pub struct Reaction {
+    /// Teams' reaction key (`like`, `heart`, ...).
+    pub key: String,
     /// The emoji as Unicode text.
     pub emoji: String,
     pub count: u32,

@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use jiff::{Timestamp, ToSpan, civil::Date, tz::TimeZone};
@@ -467,13 +468,15 @@ impl CalendarView {
             div().absolute().left(px(TIME_COL_W)).right_0().top(px(h as f32 * HOUR_H)).h(px(1.)).bg(c::border_soft())
         });
 
-        let body = div()
-            .id("cal-scroll")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .child(div().relative().flex().children(lines).child(hours).children(cols));
+        let body = div().relative().flex_1().min_h_0().child(
+            div()
+                .id("cal-scroll")
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .child(div().relative().flex().children(lines).child(hours).children(cols)),
+        )
+        .child(Scrollbar::vertical(&self.scroll).mode(ScrollbarMode::Always));
 
         div().flex_1().min_h_0().flex().flex_col().child(header).children(strip).child(body)
     }

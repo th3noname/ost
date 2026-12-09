@@ -1,6 +1,7 @@
 //! Activity feed pane: filter pills, a virtualized list of rows, keyboard
 //! navigation (up/down, j/k, Enter, Ctrl+Enter = split, Shift+Esc = all read).
 
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::*;
 
 use crate::engine::Cmd;
@@ -17,17 +18,19 @@ enum Filter {
     All,
     Mentions,
     Replies,
+    Reactions,
     Calls,
 }
 
 impl Filter {
-    const ALL: [Filter; 4] = [Filter::All, Filter::Mentions, Filter::Replies, Filter::Calls];
+    const ALL: [Filter; 5] = [Filter::All, Filter::Mentions, Filter::Replies, Filter::Reactions, Filter::Calls];
 
     fn label(self) -> &'static str {
         match self {
             Filter::All => "Alle",
             Filter::Mentions => "@ Erwähnungen",
             Filter::Replies => "Antworten",
+            Filter::Reactions => "Reaktionen",
             Filter::Calls => "Anrufe",
         }
     }
@@ -37,6 +40,7 @@ impl Filter {
             Filter::All => true,
             Filter::Mentions => k == ActivityKind::Mention,
             Filter::Replies => k == ActivityKind::Reply,
+            Filter::Reactions => k == ActivityKind::Reaction,
             Filter::Calls => k == ActivityKind::MissedCall,
         }
     }
@@ -54,9 +58,8 @@ pub struct ActivityView {
 impl ActivityView {
     pub fn new(store: Entity<Store>, ws: WeakEntity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
-        if store.read(cx).data.activity.is_empty() {
-            store.read(cx).send(Cmd::LoadActivity);
-        }
+        // Always refresh: the feed changes while the pane is closed.
+        store.read(cx).send(Cmd::LoadActivity);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         Self { store, ws, focus, list: UniformListScrollHandle::new(), filter: Filter::All, selected: 0 }
@@ -172,6 +175,7 @@ impl ActivityView {
                     )
                     .child(
                         div()
+                            .h(px(17.))
                             .truncate()
                             .line_height(px(17.))
                             .text_size(px(theme::TEXT_SM))
@@ -242,20 +246,27 @@ impl Render for ActivityView {
                 .child(if self.filter == Filter::All { "Keine Aktivität" } else { "Keine Einträge in diesem Filter" })
                 .into_any_element()
         } else {
-            uniform_list(
-                "activity-list",
-                n,
-                cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
-                    let items = this.visible(cx);
-                    range
-                        .filter_map(|ix| items.get(ix).map(|a| (ix, a.clone())))
-                        .map(|(ix, a)| this.row(ix, &a, cx))
-                        .collect::<Vec<_>>()
-                }),
-            )
-            .track_scroll(&self.list)
-            .flex_1()
-            .into_any_element()
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(
+                    uniform_list(
+                        "activity-list",
+                        n,
+                        cx.processor(|this, range: std::ops::Range<usize>, _window, cx| {
+                            let items = this.visible(cx);
+                            range
+                                .filter_map(|ix| items.get(ix).map(|a| (ix, a.clone())))
+                                .map(|(ix, a)| this.row(ix, &a, cx))
+                                .collect::<Vec<_>>()
+                        }),
+                    )
+                    .track_scroll(&self.list)
+                    .size_full(),
+                )
+                .child(Scrollbar::vertical(&self.list).mode(ScrollbarMode::Always))
+                .into_any_element()
         };
 
         div()

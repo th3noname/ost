@@ -1,10 +1,13 @@
-//! The sidebar (272 px): chat list grouped into Angeheftet / Ungelesen /
-//! Zuletzt with an unread filter, or the team tree with channels.
-//! The rows are virtualised (variable heights).
+//! The sidebar (272 px): chat list grouped into Angeheftet / Zuletzt (every
+//! chat, newest activity first; unread ones in bold with a dot) with an
+//! Alle/Ungelesen filter, or the team tree with channels.
+//! The rows are virtualised; every row of a kind has one fixed height and
+//! single-line, truncated texts (so rows never overdraw their neighbours).
 
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{VirtualListScrollHandle, v_virtual_list};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -20,6 +23,9 @@ const ROW_H: f32 = 48.;
 const LABEL_H: f32 = 30.;
 const TEAM_H: f32 = 38.;
 const CHANNEL_H: f32 = 30.;
+/// The two text lines of a chat row (their sum fits `ROW_H`).
+const NAME_H: f32 = 20.;
+const PREVIEW_H: f32 = 17.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SidebarMode {
@@ -60,7 +66,7 @@ pub fn same_target(a: &PaneItem, b: &PaneItem) -> bool {
     }
 }
 
-/// The chat list in display order: pinned, unread, recent. Each entry is
+/// The chat list in display order: pinned, then recent. Each entry is
 /// the item to open and whether it is unread.
 pub fn ordered_items(d: &Data, unread_only: bool) -> Vec<(PaneItem, bool)> {
     chat_rows(d, unread_only)
@@ -78,7 +84,6 @@ pub fn ordered_items(d: &Data, unread_only: bool) -> Vec<(PaneItem, bool)> {
 fn chat_rows(d: &Data, unread_only: bool) -> Vec<Row> {
     let keep = |unread: bool| !unread_only || unread;
     let mut pinned: Vec<(i64, Row)> = Vec::new();
-    let mut unread: Vec<(i64, Row)> = Vec::new();
     let mut recent: Vec<(i64, Row)> = Vec::new();
     for ch in &d.chats {
         if !keep(ch.unread) {
@@ -87,8 +92,6 @@ fn chat_rows(d: &Data, unread_only: bool) -> Vec<Row> {
         let row = (ch.activity_ms, Row::Chat(ch.clone()));
         if ch.pinned {
             pinned.push(row);
-        } else if ch.unread {
-            unread.push(row);
         } else {
             recent.push(row);
         }
@@ -98,19 +101,23 @@ fn chat_rows(d: &Data, unread_only: bool) -> Vec<Row> {
             if !keep(ch.unread) {
                 continue;
             }
-            let row = (i64::MIN, Row::Channel { team: t.id.clone(), team_name: t.name.clone(), ch: ch.clone() });
+            // A channel has no activity time: unread ones go first (they have
+            // news), pinned ones sort among the pinned, below the chats.
+            let at = if ch.unread { i64::MAX } else { i64::MIN };
+            let row = (at, Row::Channel { team: t.id.clone(), team_name: t.name.clone(), ch: ch.clone() });
             if ch.pinned {
                 pinned.push(row);
             } else if ch.unread && !ch.muted {
-                unread.push(row);
+                recent.push(row);
             }
         }
     }
     let mut out = Vec::new();
-    for (label, mut list) in [("Angeheftet", pinned), ("Ungelesen", unread), ("Zuletzt", recent)] {
+    for (label, mut list) in [("Angeheftet", pinned), ("Zuletzt", recent)] {
         if list.is_empty() {
             continue;
         }
+        // Stable: equal times keep the list's order.
         list.sort_by(|a, b| b.0.cmp(&a.0));
         out.push(Row::Label(label));
         out.extend(list.into_iter().map(|(_, r)| r));
@@ -232,6 +239,7 @@ impl SidebarView {
             .h(px(h))
             .w_full()
             .flex_none()
+            .overflow_hidden()
             .flex()
             .items_center()
             .gap(px(10.))
@@ -259,31 +267,44 @@ impl SidebarView {
                 Some(s) if !system => format!("{s}: {text}"),
                 _ => text,
             };
-            div()
-                .truncate()
-                .text_size(px(theme::TEXT_SM))
-                .text_color(c::text_muted())
-                .when(system, |d| d.italic())
-                .child(t)
+            Self::line(PREVIEW_H).text_size(px(theme::TEXT_SM)).text_color(c::text_muted()).when(system, |d| d.italic()).child(t)
         });
         div()
             .flex_1()
             .min_w_0()
+            .h(px(NAME_H + PREVIEW_H))
+            .overflow_hidden()
             .when(muted, |d| d.opacity(0.55))
             .child(
                 div()
                     .flex()
-                    .justify_between()
+                    .h(px(NAME_H))
+                    .overflow_hidden()
                     .gap(px(6.))
                     .child(
-                        div()
-                            .truncate()
+                        Self::line(NAME_H)
+                            .flex_1()
                             .font_weight(if bold { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
                             .child(name),
                     )
-                    .child(div().flex_none().text_size(px(theme::TEXT_XS)).text_color(c::text_faint()).child(time)),
+                    .child(
+                        div()
+                            .flex_none()
+                            .h(px(NAME_H))
+                            .line_height(px(NAME_H))
+                            .whitespace_nowrap()
+                            .text_size(px(theme::TEXT_XS))
+                            .text_color(c::text_faint())
+                            .child(time),
+                    ),
             )
-            .child(preview_text.unwrap_or_else(|| div().h(px(17.))))
+            .child(preview_text.unwrap_or_else(|| Self::line(PREVIEW_H)))
+    }
+
+    /// One text line of a fixed height: never wraps, never grows, clips
+    /// with an ellipsis.
+    fn line(h: f32) -> Div {
+        div().w_full().min_w_0().h(px(h)).line_height(px(h)).overflow_hidden().whitespace_nowrap().text_ellipsis()
     }
 
     fn render_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -303,7 +324,7 @@ impl SidebarView {
                 .into_any_element(),
             Row::Chat(ch) => {
                 let avatar = self.avatar(&ch.name, false, ch.peer.as_ref(), cx);
-                let preview = ch.preview.clone().map(|p| (ch.preview_sender.clone(), p, ch.preview_system));
+                let preview = ch.preview.clone().filter(|p| !p.trim().is_empty()).map(|p| (ch.preview_sender.clone(), p, ch.preview_system));
                 let time = if ch.live_call { "jetzt".to_string() } else { widgets::short_time(ch.activity_ms) };
                 self.row_shell(("chat", ix), PaneItem::Chat(ch.id.clone()), ROW_H, cx)
                     .child(avatar)
@@ -415,12 +436,17 @@ impl Render for SidebarView {
                     }),
             )
             .child(
-                div().flex_1().min_h_0().child(
-                    v_virtual_list(cx.entity(), "sidebar-rows", Rc::new(sizes), |this, range, _, cx| {
-                        range.map(|ix| this.render_row(ix, cx)).collect::<Vec<_>>()
-                    })
-                    .track_scroll(&self.scroll),
-                ),
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        v_virtual_list(cx.entity(), "sidebar-rows", Rc::new(sizes), |this, range, _, cx| {
+                            range.map(|ix| this.render_row(ix, cx)).collect::<Vec<_>>()
+                        })
+                        .track_scroll(&self.scroll),
+                    )
+                    .child(Scrollbar::vertical(&self.scroll).mode(ScrollbarMode::Always)),
             )
     }
 }
