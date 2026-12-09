@@ -177,6 +177,8 @@ struct Inner {
     /// A call is being placed or joined (`cancel` withdraws it).
     placing: bool,
     cancel: Option<oneshot::Sender<()>>,
+    /// The ringback tone while a call we placed rings.
+    ringback: Option<super::ringback::Ringback>,
     leg: Option<Leg>,
     ringing: Option<IncomingCall>,
     ringtone: Option<Ringtone>,
@@ -250,6 +252,7 @@ impl CallSession {
     pub async fn handle(self: &Arc<Self>, cmd: Cmd, ev: &Ev) -> bool {
         match cmd {
             Cmd::Call { conv } => self.place(conv, ev).await,
+            Cmd::TestCall => self.test_call(ev).await,
             Cmd::Answer { video } => self.answer(video, ev).await,
             Cmd::Decline => self.decline(ev).await,
             Cmd::JoinMeeting { join_url } => self.join(join_url, ev).await,
@@ -313,6 +316,7 @@ impl CallSession {
             }
         };
         let Some((id, cancel)) = self.begin(ev, title.clone(), Some(conv.clone()), CallPhase::Calling, true).await else { return };
+        self.inner.lock().await.ringback = super::ringback::Ringback::start();
         let result = match &callee {
             None => outgoing::start_group_call(&conv, teams_cli::calling::signaling::GroupCallKind::Ring, cancel).await,
             Some(callee) => outgoing::place_call(&conv, callee, false, cancel).await,
@@ -322,6 +326,14 @@ impl CallSession {
             (mri, title.clone())
         });
         self.placed(id, result, peer, false, ev).await;
+    }
+
+    /// Teams' test call (Settings ▸ Devices ▸ Make a test call).
+    async fn test_call(self: &Arc<Self>, ev: &Ev) {
+        let Some((id, cancel)) = self.begin(ev, "Testanruf".into(), None, CallPhase::Calling, true).await else { return };
+        self.inner.lock().await.ringback = super::ringback::Ringback::start();
+        let result = outgoing::start_test_call(cancel).await;
+        self.placed(id, result, None, false, ev).await;
     }
 
     async fn join(self: &Arc<Self>, join_url: String, ev: &Ev) {
@@ -337,6 +349,8 @@ impl CallSession {
     /// The outcome of placing or joining: stores the call and shows it.
     async fn placed(self: &Arc<Self>, id: u64, result: Result<OutgoingCall>, peer: Option<(Mri, String)>, video: bool, ev: &Ev) {
         let mut g = self.inner.lock().await;
+        // Answered, refused or withdrawn: the ringback stops either way.
+        g.ringback = None;
         if g.gen_id != id || !g.placing {
             // Left or replaced meanwhile: whatever connected goes away.
             drop(g);
@@ -589,6 +603,7 @@ impl CallSession {
 
     async fn leave(&self, ev: &Ev) {
         let mut g = self.inner.lock().await;
+        g.ringback = None;
         if g.placing {
             // Placing, joining or answering: withdraw it.
             if let Some(c) = g.cancel.take() {

@@ -372,6 +372,10 @@ impl SettingsView {
                     cx.background_executor().spawn(async { prefs::test_tone() }).detach();
                     this.message = None;
                 })),
+            ).child(
+                Button::new("test-call").label("Testanruf").outline().disabled(busy).on_click(cx.listener(|this, _, _, cx| {
+                    this.store.update(cx, |s, _| s.send(crate::engine::Cmd::TestCall));
+                })),
             )),
             Self::row("Kamera", self.dropdown(Kind::Camera, "dd-camera")),
             Self::row("Zusätzlicher Klingelton", self.dropdown(Kind::Ringer, "dd-ringer")),

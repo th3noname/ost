@@ -412,6 +412,7 @@ async fn run(mut cmds: UnboundedReceiver<Cmd>, ev: UnboundedSender<Event>) {
             Cmd::LeaveMeeting => send(Event::Meeting(None)),
             Cmd::JoinMeeting { .. } | Cmd::Answer { .. } => send(Event::Meeting(Some(meeting()))),
             Cmd::Decline => send(Event::Meeting(None)),
+            Cmd::TestCall => {}
             Cmd::Call { conv } => {
                 // A demo call: rings for a moment, then connects.
                 let title = chats().into_iter().find(|c| c.id == conv).map(|c| c.name).unwrap_or_else(|| "Anruf".into());

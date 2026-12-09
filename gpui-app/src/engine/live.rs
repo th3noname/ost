@@ -171,6 +171,7 @@ async fn handle(cmd: Cmd, st: Arc<Shared>, ev: Ev) {
             }
         }
         cmd @ (Cmd::Call { .. }
+        | Cmd::TestCall
         | Cmd::Answer { .. }
         | Cmd::Decline
         | Cmd::JoinMeeting { .. }

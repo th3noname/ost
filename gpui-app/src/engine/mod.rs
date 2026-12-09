@@ -11,6 +11,7 @@ mod call;
 pub mod effects;
 mod live;
 mod map;
+mod ringback;
 pub mod prefs;
 
 pub use call::devices;
@@ -45,6 +46,8 @@ pub enum Cmd {
     /// Start a call in a chat: 1:1 (rings the other person) or a group
     /// chat's call (rings the members).
     Call { conv: ConvId },
+    /// Teams' test call: the Echo bot plays a prompt, records you, plays it back.
+    TestCall,
     /// Answer the ringing call; `video`: with the camera.
     Answer { video: bool },
     /// Decline the ringing call.
