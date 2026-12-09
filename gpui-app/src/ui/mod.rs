@@ -4,6 +4,7 @@ pub mod activity;
 pub mod calendar;
 pub mod chat;
 pub mod composer;
+pub mod login;
 pub mod meeting;
 pub mod palette;
 pub mod sidebar;

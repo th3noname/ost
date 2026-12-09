@@ -294,12 +294,24 @@ async fn run(mut cmds: UnboundedReceiver<Cmd>, ev: UnboundedSender<Event>) {
         presence: Presence { availability: Availability::Available, ..Default::default() },
     }));
     send(Event::Conn(ConnState::Connected));
-    send(Event::Session(Session::SignedIn));
+    // OST_DEMO_LOGIN=1: start signed out, to look at the sign-in screen.
+    let login = std::env::var_os("OST_DEMO_LOGIN").is_some();
+    let code_now = std::env::var("OST_DEMO_LOGIN").is_ok_and(|v| v == "code");
+    send(Event::Session(match (login, code_now) {
+        (true, true) => Session::DeviceCode { code: "K7QM-X2LP".into(), url: "https://microsoft.com/devicelogin".into() },
+        (true, false) => Session::SignedOut,
+        _ => Session::SignedIn,
+    }));
     start_frames();
     send(Event::Meeting(Some(meeting())));
     let mut n = 0u64;
     while let Some(cmd) = cmds.next().await {
         match cmd {
+            Cmd::Start if login => {}
+            Cmd::SignIn if login => send(Event::Session(Session::DeviceCode {
+                code: "K7QM-X2LP".into(),
+                url: "https://microsoft.com/devicelogin".into(),
+            })),
             Cmd::Start | Cmd::SignIn => send(Event::Session(Session::SignedIn)),
             Cmd::SignOut => send(Event::Session(Session::SignedOut)),
             Cmd::LoadChats => send(Event::Chats(chats())),

@@ -75,6 +75,7 @@ pub struct Workspace {
     pub focused: usize,
     views: HashMap<PaneItem, AnyView>,
     sidebar: Entity<SidebarView>,
+    login: Entity<crate::ui::login::LoginView>,
     palette: Option<Entity<Palette>>,
     focus: FocusHandle,
     ram_mb: Option<u64>,
@@ -99,6 +100,7 @@ impl Workspace {
         }));
         let ws = cx.weak_entity();
         let sidebar = cx.new(|cx| SidebarView::new(store.clone(), ws, cx));
+        let login = cx.new(|cx| crate::ui::login::LoginView::new(store.clone(), cx));
         let ram_task = cx.spawn(async move |this, cx| {
             loop {
                 let mb = read_rss_mb();
@@ -123,6 +125,7 @@ impl Workspace {
             focused: 0,
             views: HashMap::new(),
             sidebar,
+            login,
             palette: None,
             focus,
             ram_mb: read_rss_mb(),
@@ -369,7 +372,18 @@ impl Workspace {
             .items_center()
             .gap(px(12.))
             .pr(px(12.))
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("OST"))
+            .child(div().font_weight(FontWeight::SEMIBOLD).child("OST"));
+        // Signed out: only the name (the sign-in screen covers the rest).
+        if crate::ui::login::needed(&self.store.read(cx).data.session) {
+            return TitleBar::new()
+                .h(px(theme::TITLE_BAR_H))
+                .pl(px(12.))
+                .bg(c::chrome())
+                .border_color(c::border())
+                .on_close_window(|_, _, cx| cx.quit())
+                .child(content);
+        }
+        let content = content
             .child(
                 div()
                     .id("search")
@@ -658,6 +672,7 @@ impl Render for Workspace {
         self.sidebar.update(cx, |s, cx| s.set_selected(current, cx));
         let panes: Vec<_> = (0..self.panes.len()).map(|p| self.pane(p, window, cx).into_any_element()).collect();
         let palette = self.palette.clone();
+        let show_login = crate::ui::login::needed(&self.store.read(cx).data.session);
 
         crate::theme::with_fallbacks(div())
             .id("workspace")
@@ -692,7 +707,8 @@ impl Render for Workspace {
                     .child(div().flex_1().min_w_0().h_full().flex().children(panes)),
             )
             .child(self.status_bar(cx))
-            .children(palette.map(|p| {
+            .when(show_login, |d| d.child(self.login.clone()))
+            .children(palette.filter(|_| !show_login).map(|p| {
                 div()
                     .id("palette-backdrop")
                     .absolute()
