@@ -22,6 +22,11 @@ fn draft_key(conv: &str, reply_to: &Option<String>) -> String {
     }
 }
 
+/// Nothing but white space, no-break spaces and zero-width characters.
+fn is_blank(s: &str) -> bool {
+    s.chars().all(|c| c.is_whitespace() || c.is_control() || matches!(c, '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}'))
+}
+
 pub enum ComposerEvent {
     /// A message was handed to the store.
     Sent,
@@ -93,13 +98,17 @@ impl Composer {
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let md = self.input.read(cx).value().to_string();
-        if md.trim().is_empty() {
+        if is_blank(&md) {
             if !md.is_empty() {
                 self.input.update(cx, |s, cx| s.clean(window, cx));
             }
             return;
         }
         let html = crate::markdown::to_teams_html(&md);
+        // Markdown that renders to nothing (e.g. only an empty comment).
+        if crate::html::plain_text(&html).trim().is_empty() && !html.contains("<img") {
+            return;
+        }
         let (conv, reply_to) = (self.conv.clone(), self.reply_to.clone());
         self.store.update(cx, |s, cx| s.send_message(conv, html, md, reply_to, cx));
         self.input.update(cx, |s, cx| s.clean(window, cx));
@@ -127,7 +136,7 @@ impl Render for Composer {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let preview = if self.preview {
             let md = self.input.read(cx).value().to_string();
-            let body: AnyElement = if md.trim().is_empty() {
+            let body: AnyElement = if is_blank(&md) {
                 div().text_color(c::text_faint()).child("Nichts zur Vorschau").into_any_element()
             } else {
                 crate::html::render(&crate::markdown::to_teams_html(&md), cx)

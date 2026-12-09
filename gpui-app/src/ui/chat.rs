@@ -10,6 +10,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{Sizable, spinner::Spinner};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -20,6 +21,7 @@ use crate::model::*;
 use crate::store::{Store, StoreEvent};
 use crate::theme::{self, c};
 use crate::ui::composer::{Composer, ComposerEvent};
+use crate::ui::emoji;
 use crate::ui::widgets::{avatar, clock, dot, ghost_button, presence_color, presence_label, short_time};
 use crate::ui::workspace::Workspace;
 
@@ -406,7 +408,7 @@ impl ChatView {
                 .get_mut(&conv)
                 .and_then(|tl| tl.messages.iter_mut().find(|m| m.id == msg_id))
             {
-                match m.reactions.iter().position(|r| r.emoji == emoji) {
+                match m.reactions.iter().position(|r| emoji::same(&r.emoji, &emoji)) {
                     Some(i) => {
                         let r = &mut m.reactions[i];
                         on = !r.mine;
@@ -574,7 +576,7 @@ impl ChatView {
                     .border_1()
                     .text_size(px(theme::TEXT_XS))
                     .cursor_pointer()
-                    .child(div().font_family(theme::EMOJI).child(r.emoji.clone()))
+                    .child(emoji::image(&r.emoji, 16., cx))
                     .child(r.count.to_string())
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_reaction(id.clone(), emoji.clone(), cx)));
                 if r.mine {
@@ -584,6 +586,68 @@ impl ChatView {
                 }
             })),
         )
+    }
+
+    /// The hover bar at a message's top right: the six quick reactions and
+    /// "Kopieren". Shown only while the pointer is over the message (the
+    /// `group` of the row).
+    fn action_bar(&self, m: &Message, group: &str, cx: &mut Context<Self>) -> Div {
+        let btn = |id: String| {
+            div()
+                .id(SharedString::from(id))
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(px(24.))
+                .min_w(px(24.))
+                .px(px(3.))
+                .rounded(px(4.))
+                .cursor_pointer()
+                .hover(|s| s.bg(c::hover()))
+        };
+        let mut bar = div()
+            .absolute()
+            .top(px(2.))
+            .right(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(1.))
+            .p(px(2.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(c::border_strong())
+            .bg(c::surface())
+            .shadow_sm()
+            .invisible()
+            .group_hover(SharedString::from(group.to_string()), |s| s.visible());
+        for (key, unicode) in emoji::QUICK {
+            let (id, uni) = (m.id.clone(), unicode.to_string());
+            bar = bar.child(
+                btn(format!("act-{key}-{}", m.id))
+                    .child(emoji::image(key, 18., cx))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_reaction(id.clone(), uni.clone(), cx);
+                    })),
+            );
+        }
+        let html = m.html.clone();
+        bar.child(div().w(px(1.)).h(px(16.)).mx(px(3.)).bg(c::border()))
+            .child(
+                btn(format!("act-copy-{}", m.id))
+                    .px(px(6.))
+                    .text_size(px(theme::TEXT_XS))
+                    .text_color(c::text_muted())
+                    .child("Kopieren")
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.stop_propagation();
+                        cx.write_to_clipboard(ClipboardItem::new_string(crate::html::plain_text(&html)));
+                    })),
+            )
+    }
+
+    fn actionable(m: &Message) -> bool {
+        !m.deleted && !m.system && m.send_state == SendState::Sent
     }
 
     /// Body, attachments and reactions of a message.
@@ -652,10 +716,19 @@ impl ChatView {
                 .child(strip_tags(&m.html))
                 .into_any_element();
         }
-        let mut row = div().flex().gap(px(10.)).px(px(8.)).py(px(if grouped { 2. } else { 6. })).rounded(px(6.));
+        let group = format!("row-{}", m.id);
+        let mut row = div()
+            .relative()
+            .group(SharedString::from(group.clone()))
+            .flex()
+            .gap(px(10.))
+            .px(px(8.))
+            .py(px(if grouped { 2. } else { 6. }))
+            .rounded(px(6.));
         if m.mine {
             row = row.bg(c::mine());
         }
+        let bar = Self::actionable(m).then(|| self.action_bar(m, &group, cx));
         let lead = if grouped { div().flex_none().w(px(28.)) } else { avatar(&m.sender, 28., false) };
         row.child(lead)
             .child(
@@ -666,13 +739,18 @@ impl ChatView {
                     .when(grouped && m.send_state != SendState::Sent, |d| d.child(self.byline(m)))
                     .child(self.content(m, cx)),
             )
+            .children(bar)
             .into_any_element()
     }
 
     fn post_card(&self, m: &Message, replies: u32, last: Option<Message>, cx: &mut Context<Self>) -> AnyElement {
         let root = m.id.clone();
+        let group = format!("row-{}", m.id);
+        let bar = Self::actionable(m).then(|| self.action_bar(m, &group, cx));
         let mut card = div()
             .id(SharedString::from(format!("post-{}", m.id)))
+            .relative()
+            .group(SharedString::from(group))
             .flex()
             .flex_col()
             .gap(px(4.))
@@ -723,15 +801,20 @@ impl ChatView {
                     .child(format!("{}: {} · {}", l.sender, truncate(&strip_tags(&l.html), 90), stamp(l.time_ms))),
             );
         }
-        card.child(foot).into_any_element()
+        card.child(foot).children(bar).into_any_element()
     }
 
     /// Thread entries: no avatars; replies indented 12px with a 2px rule.
     fn thread_row(&self, m: &Message, reply: bool, cx: &mut Context<Self>) -> AnyElement {
+        let group = format!("row-{}", m.id);
+        let bar = Self::actionable(m).then(|| self.action_bar(m, &group, cx));
         div()
+            .relative()
+            .group(SharedString::from(group))
             .when(reply, |d| d.pl(px(12.)).border_l_2().border_color(rgb(0x2A2E36)))
             .child(self.byline(m))
             .child(self.content(m, cx))
+            .children(bar)
             .into_any_element()
     }
 
@@ -822,8 +905,21 @@ impl Render for ChatView {
                 .child(text)
                 .into_any_element()
         } else {
-            list(self.list.clone(), cx.processor(|this, ix, window, cx| this.render_row(ix, window, cx)))
+            div()
                 .size_full()
+                .relative()
+                .child(
+                    list(self.list.clone(), cx.processor(|this, ix, window, cx| this.render_row(ix, window, cx)))
+                        .size_full(),
+                )
+                .child(
+                    Scrollbar::vertical(&self.list).mode(ScrollbarMode::Always).styles(|s| {
+                        s.thumb(|t| t.bg(c::text_faint()).width(px(6.)).radius(px(3.)))
+                            .thumb_hover(|t| t.bg(c::text_muted()))
+                            .thumb_active(|t| t.bg(c::text()))
+                            .track(|t| t.bg(gpui_kit::transparent_black()))
+                    }),
+                )
                 .into_any_element()
         };
         div()

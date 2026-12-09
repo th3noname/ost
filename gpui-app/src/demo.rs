@@ -115,7 +115,7 @@ fn messages(conv: &str) -> Vec<Message> {
         "19:plattform" => vec![
             msg(conv, "m0", "Mara Schulz", at(1, 17, 2), "<p>Morgen ist Release-Freeze, bitte alles bis 18 Uhr mergen.</p>"),
             Message {
-                reactions: vec![Reaction { emoji: "👍".into(), count: 3, mine: true }],
+                reactions: vec![Reaction { emoji: "👍".into(), count: 3, mine: true }, Reaction { emoji: "❤️".into(), count: 1, mine: false }, Reaction { emoji: "🎉".into(), count: 2, mine: false }],
                 ..msg(conv, "m1", "Jonas Keller", at(0, 11, 58), "<p>Flatpak baut wieder, der Cache war kaputt.</p>")
             },
             msg(conv, "m2", "Lea Wagner", at(0, 12, 2),

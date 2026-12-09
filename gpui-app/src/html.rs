@@ -17,6 +17,8 @@ use html5ever::tendril::{StrTendril, TendrilSink};
 use html5ever::tree_builder::{ElementFlags, NodeOrText, QuirksMode, TreeSink};
 use html5ever::{Attribute, ExpandedName, QualName, local_name, ns, parse_fragment};
 
+use gpui_kit::base::SelectableText;
+
 use crate::theme::{self, c};
 
 // ---------------------------------------------------------------------------
@@ -35,6 +37,9 @@ pub struct Inline {
     pub href: Option<String>,
     /// An @mention; `Some(true)` when it mentions you.
     pub mention: Option<bool>,
+    /// An inline emoji (Teams' `<emoji>` / `<img itemtype=…/Emoji>`): its
+    /// emoticon key; `text` is the Unicode alt text.
+    pub emoji: Option<String>,
 }
 
 impl Inline {
@@ -46,6 +51,8 @@ impl Inline {
             && self.code == o.code
             && self.href == o.href
             && self.mention == o.mention
+            && self.emoji.is_none()
+            && o.emoji.is_none()
     }
 }
 
@@ -313,6 +320,14 @@ impl Builder {
         }
     }
 
+    /// An emoji with its alt text (a run of its own: never merged).
+    fn emoji(&mut self, key: String, alt: &str, style: &Inline) {
+        let mut i = style.clone();
+        i.text = if alt.is_empty() { format!(":{key}:") } else { alt.to_string() };
+        i.emoji = Some(key);
+        self.cur.push(i);
+    }
+
     fn last_char(&self) -> Option<char> {
         self.cur.iter().rev().find_map(|i| i.text.chars().next_back())
     }
@@ -538,9 +553,23 @@ fn walk_element(node: &Rc<Node>, b: &mut Builder, style: &Inline, depth: usize) 
             }
             inline_with(b, st);
         }
+        "emoji" => {
+            let alt = node.attr("alt").unwrap_or_default();
+            match node.attr("id").or_else(|| node.attr("itemid")).filter(|k| !k.trim().is_empty()) {
+                Some(key) => b.emoji(key.trim().to_string(), &alt, style),
+                None => b.text(&alt, style),
+            }
+        }
         "img" => {
-            if let Some(alt) = node.attr("alt") {
-                b.text(&alt, style);
+            let alt = node.attr("alt");
+            let is_emoji = node.attr("itemtype").is_some_and(|t| t.ends_with("schema.skype.com/Emoji"));
+            match node.attr("itemid").filter(|k| is_emoji && !k.trim().is_empty()) {
+                Some(key) => b.emoji(key.trim().to_string(), alt.as_deref().unwrap_or(""), style),
+                None => {
+                    if let Some(alt) = alt {
+                        b.text(&alt, style);
+                    }
+                }
             }
         }
         t if BLOCKISH.contains(&t) => {
@@ -708,7 +737,7 @@ fn plain_blocks(blocks: &[Block], out: &mut String, indent: &str) {
 
 /// Renders a message body. Links open in the browser. The model is cached,
 /// so this is cheap to call on every repaint.
-pub fn render(html: &str, _cx: &App) -> AnyElement {
+pub fn render(html: &str, cx: &mut App) -> AnyElement {
     let key = key_of(html);
     let blocks = model(html);
     let mut ids = Ids { base: key.0 as usize, n: 0 };
@@ -718,7 +747,7 @@ pub fn render(html: &str, _cx: &App) -> AnyElement {
         .gap(px(4.))
         .w_full()
         .min_w_0()
-        .children(blocks.iter().map(|b| block(b, &mut ids)).collect::<Vec<_>>())
+        .children(blocks.iter().map(|b| block(b, &mut ids, cx)).collect::<Vec<_>>())
         .into_any_element()
 }
 
@@ -734,9 +763,9 @@ impl Ids {
     }
 }
 
-fn block(b: &Block, ids: &mut Ids) -> AnyElement {
+fn block(b: &Block, ids: &mut Ids, cx: &mut App) -> AnyElement {
     match b {
-        Block::Paragraph(runs) => text(runs, ids),
+        Block::Paragraph(runs) => text(runs, ids, cx),
         Block::Heading { level, runs } => {
             let size = match level {
                 1 => 16.,
@@ -747,7 +776,7 @@ fn block(b: &Block, ids: &mut Ids) -> AnyElement {
                 .w_full()
                 .text_size(px(size))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(text(runs, ids))
+                .child(text(runs, ids, cx))
                 .into_any_element()
         }
         Block::Code { text: code, .. } => div()
@@ -761,7 +790,7 @@ fn block(b: &Block, ids: &mut Ids) -> AnyElement {
             .py(px(8.))
             .font_family(theme::MONO)
             .text_size(px(12.))
-            .child(StyledText::new(code.clone()))
+            .child(SelectableText::new(ids.next(), code.clone()))
             .into_any_element(),
         Block::Quote(inner) => div()
             .flex()
@@ -773,7 +802,7 @@ fn block(b: &Block, ids: &mut Ids) -> AnyElement {
             .border_color(c::border_strong())
             .pl(px(10.))
             .text_color(c::text_muted())
-            .children(inner.iter().map(|x| block(x, ids)).collect::<Vec<_>>())
+            .children(inner.iter().map(|x| block(x, ids, cx)).collect::<Vec<_>>())
             .into_any_element(),
         Block::List { ordered, start, items } => div()
             .flex()
@@ -813,7 +842,7 @@ fn block(b: &Block, ids: &mut Ids) -> AnyElement {
                                     .gap(px(2.))
                                     .flex_1()
                                     .min_w_0()
-                                    .children(item.iter().map(|x| block(x, ids)).collect::<Vec<_>>()),
+                                    .children(item.iter().map(|x| block(x, ids, cx)).collect::<Vec<_>>()),
                             )
                     })
                     .collect::<Vec<_>>(),
@@ -857,7 +886,7 @@ fn block(b: &Block, ids: &mut Ids) -> AnyElement {
                                             d = d.border_r_1().border_color(c::border());
                                         }
                                         d.children(
-                                            cell.blocks.iter().map(|x| block(x, ids)).collect::<Vec<_>>(),
+                                            cell.blocks.iter().map(|x| block(x, ids, cx)).collect::<Vec<_>>(),
                                         )
                                     })
                                     .collect::<Vec<_>>(),
@@ -870,8 +899,47 @@ fn block(b: &Block, ids: &mut Ids) -> AnyElement {
     }
 }
 
-/// A paragraph of runs: one `StyledText`, clickable where it has links.
-fn text(runs: &[Inline], ids: &mut Ids) -> AnyElement {
+/// A paragraph of runs. With inline emoji it is a wrapping row of words
+/// and pictures; otherwise one text element.
+fn text(runs: &[Inline], ids: &mut Ids, cx: &mut App) -> AnyElement {
+    if runs.iter().any(|r| r.emoji.is_some()) {
+        return flow(runs, ids, cx);
+    }
+    flat(runs, ids)
+}
+
+/// Words and emoji pictures in a wrapping row. A paragraph of nothing but
+/// emoji draws them large, as Teams does.
+fn flow(runs: &[Inline], ids: &mut Ids, cx: &mut App) -> AnyElement {
+    let only_emoji = runs.iter().all(|r| r.emoji.is_some() || r.text.trim().is_empty());
+    let size = if only_emoji { 32. } else { 20. };
+    let mut row = div().flex().flex_row().flex_wrap().items_center().gap_x(px(0.)).w_full().min_w_0();
+    let space = || div().flex_none().w(px(4.));
+    for r in runs {
+        if let Some(key) = &r.emoji {
+            row = row.child(div().flex_none().mx(px(1.)).child(crate::ui::emoji::image_with(key, Some(&r.text), size, cx)));
+            continue;
+        }
+        for (li, line) in r.text.split('\n').enumerate() {
+            if li > 0 {
+                row = row.child(div().w_full().h(px(0.)));
+            }
+            if line.starts_with(' ') {
+                row = row.child(space());
+            }
+            for word in line.split(' ').filter(|w| !w.is_empty()) {
+                let run = Inline { text: word.to_string(), ..r.clone() };
+                row = row.child(div().flex_none().child(flat(std::slice::from_ref(&run), ids)));
+                row = row.child(space());
+            }
+        }
+    }
+    row.into_any_element()
+}
+
+/// A paragraph of runs: one `StyledText`, clickable where it has links and
+/// selectable with the mouse where it has neither links nor code.
+fn flat(runs: &[Inline], ids: &mut Ids) -> AnyElement {
     let mut s = String::new();
     let mut highlights: Vec<(std::ops::Range<usize>, HighlightStyle)> = Vec::new();
     let mut fonts: Vec<(std::ops::Range<usize>, SharedString)> = Vec::new();
@@ -922,6 +990,9 @@ fn text(runs: &[Inline], ids: &mut Ids) -> AnyElement {
         if styled {
             highlights.push((range, h));
         }
+    }
+    if hrefs.is_empty() && fonts.is_empty() {
+        return SelectableText::new(ids.next(), s).highlights(highlights).into_any_element();
     }
     let mut st = StyledText::new(s);
     if !highlights.is_empty() {
