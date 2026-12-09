@@ -113,6 +113,37 @@ fn msg(conv: &str, id: &str, sender: &str, ms: i64, html: &str) -> Message {
     }
 }
 
+/// A Power Automate style card: title, facts, picture, button.
+fn workflow_card() -> CardJson {
+    CardJson {
+        content_type: "application/vnd.microsoft.card.adaptive".into(),
+        content: serde_json::json!({
+            "type": "AdaptiveCard", "version": "1.5",
+            "body": [
+                {"type": "ColumnSet", "columns": [
+                    {"type": "Column", "width": "auto", "items": [
+                        {"type": "Image", "url": "https://example.invalid/aws.png", "altText": "AWS", "size": "Small", "style": "Person"}]},
+                    {"type": "Column", "width": "stretch", "items": [
+                        {"type": "TextBlock", "text": "Deployment **erfolgreich**", "size": "Medium", "weight": "Bolder", "wrap": true},
+                        {"type": "TextBlock", "text": "Pipeline release-prod · vor 2 Minuten", "isSubtle": true, "spacing": "None", "wrap": true}]}]},
+                {"type": "Container", "style": "good", "spacing": "Medium", "items": [
+                    {"type": "FactSet", "facts": [
+                        {"title": "Branch", "value": "main"},
+                        {"title": "Commit", "value": "a1b2c3d Release-Notes ergänzt"},
+                        {"title": "Dauer", "value": "4 min 12 s"}]}]},
+                {"type": "Image", "url": "https://example.invalid/chart.png", "altText": "Build-Verlauf", "size": "Stretch"},
+                {"type": "TextBlock", "text": "Details im [Run-Protokoll](https://example.invalid/run/1204).", "wrap": true, "size": "Small"}
+            ],
+            "actions": [
+                {"type": "Action.OpenUrl", "title": "Run öffnen", "url": "https://example.invalid/run/1204"},
+                {"type": "Action.ShowCard", "title": "Log", "card": {"type": "AdaptiveCard", "body": [
+                    {"type": "TextBlock", "text": "Alle 14 Schritte grün.", "wrap": true}]}},
+                {"type": "Action.Submit", "title": "Erneut ausführen"}
+            ]
+        }),
+    }
+}
+
 fn messages(conv: &str) -> Vec<Message> {
     match conv {
         "19:plattform" => vec![
@@ -126,6 +157,11 @@ fn messages(conv: &str) -> Vec<Message> {
             msg(conv, "m3", "Du", at(0, 12, 6), "<p>Ich übernehme den <b>Changelog</b>.<br>Deadline morgen 10 Uhr?</p>"),
             msg(conv, "m4", "Jonas Keller", at(0, 12, 10),
                 "<p>Passt. Ich prüfe vorher noch <code>cargo deny</code>:</p><ul><li>Lizenzen</li><li>Advisories</li></ul>"),
+            Message {
+                text: "Sent a card".into(),
+                cards: vec![workflow_card()],
+                ..msg(conv, "m5", "Shared User Workflow (AWS-Team)", at(0, 12, 14), "")
+            },
         ],
         "19:be-releases" => {
             let root = Message {

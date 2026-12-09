@@ -68,6 +68,9 @@ fn msg_sig(m: &Message, extra: u64) -> u64 {
         (&r.emoji, r.count, r.mine).hash(&mut h);
     }
     m.attachments.len().hash(&mut h);
+    if !m.cards.is_empty() {
+        (m.cards.len(), super::cards::epoch()).hash(&mut h);
+    }
     h.finish()
 }
 
@@ -155,6 +158,8 @@ pub struct ChatView {
     /// The composer's placeholder has the conversation's name.
     named: bool,
     _subs: Vec<Subscription>,
+    /// `cards::epoch()` the rows were measured at.
+    cards_epoch: u64,
 }
 
 impl ChatView {
@@ -243,6 +248,7 @@ impl ChatView {
             _composer_sub: composer_sub,
             older_req: None,
             named: false,
+            cards_epoch: 0,
             _subs: subs,
         };
         this.sync_rows(cx);
@@ -514,7 +520,7 @@ impl ChatView {
                 let heading = root_msg
                     .map(|m| match &m.subject {
                         Some(s) if !s.is_empty() => s.clone(),
-                        _ => truncate(&strip_tags(&m.html), 48),
+                        _ => truncate(&Self::plain(m), 48),
                     })
                     .unwrap_or_default();
                 let replies = tl.map(|t| t.messages.iter().filter(|m| m.root_id.as_deref() == Some(root.as_str())).count()).unwrap_or(0);
@@ -654,6 +660,16 @@ impl ChatView {
             )
     }
 
+    /// The message as one line of text (a card-only message: its card's first text).
+    fn plain(m: &Message) -> String {
+        let t = strip_tags(&m.html);
+        if t.trim().is_empty() && !m.cards.is_empty() {
+            super::cards::preview(&m.cards)
+        } else {
+            t
+        }
+    }
+
     fn actionable(m: &Message) -> bool {
         !m.deleted && !m.system && m.send_state == SendState::Sent
     }
@@ -665,11 +681,17 @@ impl ChatView {
         } else {
             crate::html::render(&m.html, cx)
         };
-        let mut col = div().flex().flex_col().min_w_0().child(div().min_w_0().child(body));
+        let mut col = div().flex().flex_col().min_w_0();
+        if m.deleted || !super::cards::body_is_placeholder(m) {
+            col = col.child(div().min_w_0().child(body));
+        }
         if m.edited && !m.deleted {
             col = col.child(div().text_size(px(theme::TEXT_XS)).text_color(c::text_faint()).child("(bearbeitet)"));
         }
         if !m.deleted {
+            if let Some(cards) = super::cards::render(m, cx) {
+                col = col.child(cards);
+            }
             for a in &m.attachments {
                 col = col.child(
                     div()
@@ -806,7 +828,7 @@ impl ChatView {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_color(c::text_faint())
-                    .child(format!("{}: {} · {}", l.sender, truncate(&strip_tags(&l.html), 90), stamp(l.time_ms))),
+                    .child(format!("{}: {} · {}", l.sender, truncate(&Self::plain(&l), 90), stamp(l.time_ms))),
             );
         }
         card.child(foot).children(bar).into_any_element()
@@ -890,6 +912,12 @@ impl ChatView {
 
 impl Render for ChatView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let epoch = super::cards::epoch();
+        if epoch != self.cards_epoch {
+            // A card toggled something: its row changed height.
+            self.cards_epoch = epoch;
+            self.sync_rows(cx);
+        }
         let loading = self.store.read(cx).data.timelines.get(&self.conv).is_none_or(|t| t.loading);
         let body: AnyElement = if self.rows.is_empty() {
             let (spin, text) = if loading {

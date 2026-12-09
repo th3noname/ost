@@ -114,6 +114,15 @@ pub struct Attachment {
     pub url: Option<String>,
 }
 
+/// One card of a message (bot / workflow / connector): its content type
+/// (`application/vnd.microsoft.card.adaptive`, `…card.hero`, …) and the raw
+/// JSON the engine parsed. Rendered by `ui::cards`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CardJson {
+    pub content_type: String,
+    pub content: serde_json::Value,
+}
+
 /// One message (or channel post / reply).
 #[derive(Clone, Debug, Default)]
 pub struct Message {
@@ -145,6 +154,8 @@ pub struct Message {
     /// Channel root posts: how many replies.
     pub reply_count: u32,
     pub send_state: SendState,
+    /// Cards under the body (empty for ordinary messages).
+    pub cards: Vec<CardJson>,
 }
 
 /// A loaded slice of one conversation.

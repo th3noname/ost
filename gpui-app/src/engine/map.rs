@@ -189,6 +189,15 @@ pub fn message_from_view(conv: &str, v: &MessageView) -> Message {
     if v.deleted {
         html.clear();
     }
+    let cards: Vec<CardJson> = if v.deleted {
+        Vec::new()
+    } else {
+        v.cards.iter().map(|c| CardJson { content_type: c.content_type.clone(), content: c.content.clone() }).collect()
+    };
+    // A message that is only cards: its text is the card's first line.
+    if !cards.is_empty() && matches!(text.as_str(), "" | "Sent a card") {
+        text = crate::ui::cards::preview(&cards);
+    }
     let attachments: Vec<Attachment> = v
         .files
         .iter()
@@ -226,6 +235,7 @@ pub fn message_from_view(conv: &str, v: &MessageView) -> Message {
             "failed" => SendState::Failed,
             _ => SendState::Sent,
         },
+        cards,
     }
 }
 
