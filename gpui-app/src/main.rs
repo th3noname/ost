@@ -93,7 +93,7 @@ fn main() {
             // gpui-component's init probes for its own default mono font
             // (DejaVu Sans Mono) before our theme names JetBrains Mono, and
             // logs when it isn't installed: noise for this app.
-            "warn,gpui::text_system=error,gpui_component::theme::mono_font=error".into()
+            "warn,ost_gpui=info,teams_cli::calling=info,teams_cli::trouter=info,gpui::text_system=error,gpui_component::theme::mono_font=error".into()
         }))
         .init();
     let args = args();
