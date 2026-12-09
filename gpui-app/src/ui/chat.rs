@@ -491,7 +491,10 @@ impl ChatView {
                             .flex()
                             .gap(px(6.))
                             .text_size(px(theme::TEXT_SM))
-                            .child(ghost_button("call", "Anrufen"))
+                            .child(ghost_button("call", "Anrufen").on_click({
+                                let (store, conv) = (self.store.clone(), self.conv.clone());
+                                move |_, _, cx| crate::ui::call::start_call(&store, &conv, cx)
+                            }))
                             .child(ghost_button("files", "Dateien")),
                     )
             }

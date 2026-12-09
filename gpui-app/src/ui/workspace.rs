@@ -76,6 +76,8 @@ pub struct Workspace {
     views: HashMap<PaneItem, AnyView>,
     sidebar: Entity<SidebarView>,
     login: Entity<crate::ui::login::LoginView>,
+    /// The call pane last opened by itself (a call that got connected).
+    last_call: Option<PaneItem>,
     palette: Option<Entity<Palette>>,
     focus: FocusHandle,
     ram_mb: Option<u64>,
@@ -100,6 +102,26 @@ impl Workspace {
         }));
         let ws = cx.weak_entity();
         let sidebar = cx.new(|cx| SidebarView::new(store.clone(), ws, cx));
+        // A call we placed or answered opens its pane by itself.
+        subs.push(cx.observe_in(&store, window, |this, store, window, cx| {
+            let id = store
+                .read(cx)
+                .data
+                .meeting
+                .as_ref()
+                .filter(|m| m.is_call && m.phase != CallPhase::Ringing)
+                .map(|m| m.id.clone());
+            match id {
+                Some(id) => {
+                    let item = PaneItem::Meeting(id);
+                    if this.last_call.as_ref() != Some(&item) {
+                        this.last_call = Some(item.clone());
+                        this.open(item, false, window, cx);
+                    }
+                }
+                None => this.last_call = None,
+            }
+        }));
         let login = cx.new(|cx| crate::ui::login::LoginView::new(store.clone(), cx));
         let ram_task = cx.spawn(async move |this, cx| {
             loop {
@@ -126,6 +148,7 @@ impl Workspace {
             views: HashMap::new(),
             sidebar,
             login,
+            last_call: None,
             palette: None,
             focus,
             ram_mb: read_rss_mb(),
@@ -708,6 +731,7 @@ impl Render for Workspace {
             )
             .child(self.status_bar(cx))
             .when(show_login, |d| d.child(self.login.clone()))
+            .when(!show_login, |d| d.children(crate::ui::call::incoming_card(&self.store, cx)))
             .children(palette.filter(|_| !show_login).map(|p| {
                 div()
                     .id("palette-backdrop")
