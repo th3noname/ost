@@ -64,12 +64,13 @@ env:
   # Files that are test code: the tests kept in files of their own, the
   # engine's test harness, the desktop's call-slot lint (a test), and the
   # QML cache key (build.rs's, compiled into the desktop for its tests only),
+  # build.rs's QML list check (desktop/src/qml_list.rs, the same),
   # the test harness's own checks (net_guard_test, video_item_test,
   # websso_redirect_test, backend_identity_mask_walk: test-harness builds
   # only, a feature no release enables), and the integration flows' mock
   # services (tools/mock-services: a program built only with test-support;
   # tools/lint/coverage_off.py checks that).
-  COVERAGE_TEST_CODE: '(_tests|/src/test_support|/tools/mock-services/[^/]+|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test|desktop/src/websso_redirect_test|desktop/src/backend_identity_mask_walk)\.rs$'
+  COVERAGE_TEST_CODE: '(_tests|/src/test_support|/tools/mock-services/[^/]+|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/qml_list|desktop/src/net_guard_test|desktop/src/video_item_test|desktop/src/websso_redirect_test|desktop/src/backend_identity_mask_walk)\.rs$'
   COVERAGE_PACKAGES: -p teams-cli -p ost-desktop -p ost-vfx
   # The unit tests and the integration flows' app share one build: the
   # same features for both (the test harness and teams-cli's test-support,
@@ -83,12 +84,12 @@ env:
   # The lowest line coverage (percent, to 0.1) the run passes with, on the
   # app-code figure with COVERAGE_IGNORE's files left out: raise it as
   # coverage grows, never lower it to pass.
-  COVERAGE_FLOOR: "87.2"
+  COVERAGE_FLOOR: "88.9"
   # Files that only run against hardware, a desktop portal, a live service
   # or the Qt thread with a signed-in account, each listed with its size
   # and reason in docs/testing/coverage.md. The run reports the app-code
   # figure with none of these left out too.
-  COVERAGE_IGNORE: '(desktop/src/(backend_qobject|backend_app_host|backend_calendar|backend_calling|backend_chat|backend_files|backend_settings|call_waiting|camera_feed|clip_mask|content_share|hfp_calls|key_typer|lock_watch|other_device|presenting|room_ble|video_item|window_tool)|src/calling/(audio|audio_test|call_test|camera|camera_controls|content_camera|hfp|hid_telephony|pw_defaults|remote_input|ringtone|screencast|system_sound))\.rs$'
+  COVERAGE_IGNORE: '(desktop/src/(backend_qobject|backend_app_host|backend_calendar|backend_calling|backend_chat|backend_files|backend_settings|call_waiting|camera_feed|clip_mask|content_share|hfp_calls|key_typer|lock_watch|other_device|presenting|room_ble|video_item|window_tool)|src/calling/(audio|audio_test|call_test|camera|camera_controls|content_camera|hfp|hid_telephony|pw_defaults|remote_input|ringtone|screencast|system_sound|vaapi))\.rs$'
   # Branch coverage's nightly, dated so a run is reproducible and a new
   # nightly can't break it unnoticed; move it forward by hand with
   # sanitizers.yml's and fuzz.yml's.
@@ -118,7 +119,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends llvm-21
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends llvm-21
       # The device fixtures' packages (tools/coverage/fixtures.sh), kept
       # between runs so installing them costs seconds.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -128,7 +129,7 @@ jobs:
       - name: Install the device fixtures (PipeWire, WirePlumber, a session bus)
         run: |
           mkdir -p fixture-debs/partial
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends \
             -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules python3-dbus python3-gi
       - name: Self-test the mock portal's app registration
         run: python3 -I tools/coverage/test_mock_portal.py
@@ -261,7 +262,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends curl
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends curl
           curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o /tmp/rustup-init "$RUSTUP_INIT_URL"
           echo "$RUSTUP_INIT_SHA256  /tmp/rustup-init" | sha256sum -c -
           chmod 755 /tmp/rustup-init
@@ -279,7 +280,7 @@ jobs:
       - name: Install the device fixtures (PipeWire, WirePlumber, a session bus)
         run: |
           mkdir -p fixture-debs/partial
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends \
             -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules python3-dbus python3-gi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:

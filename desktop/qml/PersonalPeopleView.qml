@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // A personal account's People app, as Teams for personal use shows it
 // (Teams 26304 on testpc2 and teams.live.com, 2026-11-28, TASK-0295):
@@ -93,14 +94,14 @@ Item {
             id: me
             x: 20; y: 167; width: parent.width - 40; height: 58; radius: root.th.radius
             color: meh.hovered ? root.th.rowHover : "transparent"
-            Avatar { x: 12; y: 15; size: 28; name: backend.userName; photoId: backend.userMri; presence: window.myPresence || "" }
-            Text { x: 48; y: 12; width: parent.width - 100; elide: Text.ElideRight; textFormat: Text.PlainText; text: backend.userName; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(me, root.th.text) }
+            Avatar { x: 12; y: 15; size: 28; name: Backends.core.userName; photoId: Backends.core.userMri; presence: window.myPresence || "" }
+            Text { x: 48; y: 12; width: parent.width - 100; elide: Text.ElideRight; textFormat: Text.PlainText; text: Backends.core.userName; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(me, root.th.text) }
             Text { x: 48; y: 31; text: qsTr("Your profile"); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(me, root.th.textSecondary) }
             HoverHandler { id: meh; cursorShape: Qt.PointingHandCursor }
             // (Not when More options is what's pressed.)
-            TapHandler { onTapped: (pt) => { const q = meMore.mapFromItem(me, pt.position); if (!meMore.contains(q)) root.openProfile(backend.userMri) } }
+            TapHandler { onTapped: (pt) => { const q = meMore.mapFromItem(me, pt.position); if (!meMore.contains(q)) root.openProfile(Backends.core.userMri) } }
             Accessible.role: Accessible.Button
-            Accessible.name: backend.userName + ", " + qsTr("Your profile")
+            Accessible.name: Backends.core.userName + ", " + qsTr("Your profile")
             // More options: Edit name and Change profile picture.
             RowTool {
                 id: meMore
@@ -126,7 +127,7 @@ Item {
                 Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Invite to Teams"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(invite, root.th.text) }
             }
             HoverHandler { id: ih; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: chatBackend.peopleInviteLink() }
+            TapHandler { onTapped: Backends.chat.peopleInviteLink() }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Invite to Teams")
         }
@@ -234,7 +235,7 @@ Item {
                             Text { id: inviteRowLabel; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Invite"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(inviteRow, root.th.text) }
                         }
                         HoverHandler { id: irh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { chatBackend.peopleInviteLink(); inviteRow.done = true; inviteDone.restart() } }
+                        TapHandler { onTapped: { Backends.chat.peopleInviteLink(); inviteRow.done = true; inviteDone.restart() } }
                         Timer { id: inviteDone; interval: 5000; onTriggered: inviteRow.done = false }
                         ToolTip.visible: irh.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Copy invite link")
                         Accessible.role: Accessible.Button
@@ -272,14 +273,14 @@ Item {
                             textFormat: Text.PlainText
                             text: crow.modelData.email || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(crow, table.link)
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: backend.openExternal("mailto:" + crow.modelData.email) }
+                            TapHandler { onTapped: Backends.core.openExternal("mailto:" + crow.modelData.email) }
                         }
                         RowTool {
                             id: copyTool
                             anchors.verticalCenter: parent.verticalCenter
                             property bool done: false
                             icon: done ? "checkmark-16" : "copy-16"; small: true; tip: qsTr("Copy")
-                            onClicked: { backend.copyHtml("", crow.modelData.email); done = true; copied.restart() }
+                            onClicked: { Backends.core.copyHtml("", crow.modelData.email); done = true; copied.restart() }
                             Timer { id: copied; interval: 500; onTriggered: copyTool.done = false }
                         }
                     }
@@ -466,7 +467,7 @@ Item {
         dialogWidth: 480
         onConfirmed: {
             const lang = Qt.locale().name.replace("_", "-").toLowerCase()
-            backend.openExternal("https://account.microsoft.com/profile?lang=" + encodeURIComponent(lang || "en-us") + "#main-content-landing-react")
+            Backends.core.openExternal("https://account.microsoft.com/profile?lang=" + encodeURIComponent(lang || "en-us") + "#main-content-landing-react")
         }
     }
     ProfilePictureDialog { id: pictureDialog }
@@ -485,7 +486,7 @@ Item {
         body: qsTr("Find people you know in Teams by installing the mobile app and syncing your phone contacts.")
         confirmText: qsTr("Learn more")
         cancelText: qsTr("Close")
-        onConfirmed: backend.openExternal("https://go.microsoft.com/fwlink/?linkid=2272231")
+        onConfirmed: Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2272231")
     }
 
     component NavRow: Rectangle {

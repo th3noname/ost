@@ -14,6 +14,8 @@ import com.ost.desktop
 // breaks, as a browser draws it.
 Item {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     required property TextEdit edit
     property var boxes: []
     property real border: 0.67
@@ -31,7 +33,7 @@ Item {
     }
     function refresh() {
         let r
-        try { r = JSON.parse(helper.codeBoxes(theme.mono)) } catch (e) { return }
+        try { r = JSON.parse(helper.codeBoxes(root.th.mono)) } catch (e) { return }
         dpr = r.dpr > 0 ? r.dpr : 1
         reshift()
         border = r.border
@@ -79,9 +81,9 @@ Item {
                 width: piece.width + (piece.modelData.open_start ? past : 0) + (piece.modelData.open_end ? past : 0)
                 height: piece.height
                 radius: 4
-                color: theme.inlineCodeFill
+                color: root.th.inlineCodeFill
                 border.width: root.border
-                border.color: theme.inlineCodeStroke
+                border.color: root.th.inlineCodeStroke
             }
         }
     }

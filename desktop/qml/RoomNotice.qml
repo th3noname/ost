@@ -11,6 +11,8 @@ import QtQuick.Effects
 // the explanation 14/20 #616161 at 12.7, 41.3, 296.7 wide.
 Item {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     signal dismissed()
     /// The explanation (Teams shows it the first three times).
     property bool body: true
@@ -21,19 +23,19 @@ Item {
         id: surface
         anchors.fill: parent
         radius: 8
-        color: theme.quoteFill
-        border.color: theme.quoteBorder; border.width: 0.67
+        color: root.th.quoteFill
+        border.color: root.th.quoteBorder; border.width: 0.67
     }
-    FluentIcon { x: 12; y: 12; name: "room-display-16"; size: 16; color: theme.text }
+    FluentIcon { x: 12; y: 12; name: "room-display-16"; size: 16; color: root.th.text }
     Text {
         x: 36; y: 12; height: 20; verticalAlignment: Text.AlignVCenter
         text: qsTr("Connected to a room device")
-        font.family: theme.font; font.pixelSize: 12
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 12
+        color: root.th.text
     }
     Item {
         x: 290.7; y: 14; width: 16; height: 16
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.textSecondary }
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.textSecondary }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.dismissed() }
         Accessible.role: Accessible.Button
@@ -45,8 +47,8 @@ Item {
         wrapMode: Text.WordWrap
         lineHeight: 20; lineHeightMode: Text.FixedHeight
         text: qsTr("Your gallery appears on the display. Controls and private data stay on this device.")
-        font.family: theme.font; font.pixelSize: 14
-        color: theme.textSecondary
+        font.family: root.th.font; font.pixelSize: 14
+        color: root.th.textSecondary
     }
     Accessible.role: Accessible.AlertMessage
     Accessible.name: qsTr("Connected to a room device")

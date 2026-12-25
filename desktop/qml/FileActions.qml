@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // A Files item's actions as Teams' OneDrive app and channel Files show
@@ -35,7 +36,7 @@ Item {
     readonly property string tag: "fa" + Math.floor(Math.random() * 1e9) + ":"
     /// Rename offers Copilot's Suggested names with a Copilot licence.
     readonly property bool renameSuggestions: {
-        try { return !!JSON.parse(chatBackend.composeCopilotJson || "{}").rename } catch (e) { return false }
+        try { return !!JSON.parse(Backends.chat.composeCopilotJson || "{}").rename } catch (e) { return false }
     }
     property var item: null
     readonly property bool menuOpen: menu.opened
@@ -64,7 +65,7 @@ Item {
     /// Copy link's first step (the file's sharing information) asked for
     /// ahead, when its menu opens or it is selected, so Copy link takes one
     /// round trip (TASK-0511). No link is made until you ask.
-    function prefetchSharing(it) { if (it && it.sp_item) filesBackend.shareAction("odprefetch:prefetch_info", JSON.stringify(ref(it)), "{}") }
+    function prefetchSharing(it) { if (it && it.sp_item) Backends.files.shareAction("odprefetch:prefetch_info", JSON.stringify(ref(it)), "{}") }
     /// One of your favorites (by its Graph id or its SharePoint id, as
     /// OneDrive's favorites list it).
     function isFavorite(it) {
@@ -181,7 +182,7 @@ Item {
         else if (label === "Duplicate") {
             jobCount = list.length
             notice("progress", count(jobCount, qsTr("Copying %1 item"), qsTr("Copying %1 items")))
-            filesBackend.driveAction(tag + "duplicate", JSON.stringify(item), JSON.stringify({ more: others }))
+            Backends.files.driveAction(tag + "duplicate", JSON.stringify(item), JSON.stringify({ more: others }))
         }
     }
     /// A folder, or several items: OneDrive's zip (docs/spec/zip-download.md).
@@ -190,17 +191,17 @@ Item {
     /// OneDrive's notices ("Updating {0}", "Pinned {0} to Quick access").
     property var quickAccess: []
     property var pendingPin: null
-    function loadQuickAccess() { filesBackend.driveAction(tag + "quick_access", "{}", "{}") }
+    function loadQuickAccess() { Backends.files.driveAction(tag + "quick_access", "{}", "{}") }
     function pinLibrary(lib, pin) {
         pendingPin = { title: lib.title || lib.label, pin: pin }
         notice("progress", qsTr("Updating %1").arg(lib.title || lib.label))
-        filesBackend.driveAction(tag + "quick_pin", "{}", JSON.stringify({ lib: lib, pin: pin }))
+        Backends.files.driveAction(tag + "quick_pin", "{}", JSON.stringify({ lib: lib, pin: pin }))
     }
     // Add shortcut: OneDrive's "Added {0} as a shortcut to {1}."
     property var pendingShortcut: null
     function addShortcut(it, place, placeName, extra) {
         pendingShortcut = { name: it.name, place: placeName }
-        filesBackend.driveAction(tag + "shortcut", JSON.stringify(it), JSON.stringify(Object.assign({ place: place }, extra)))
+        Backends.files.driveAction(tag + "shortcut", JSON.stringify(it), JSON.stringify(Object.assign({ place: place }, extra)))
     }
     property int zipCount: 0
     property string lastZip: ""
@@ -210,7 +211,7 @@ Item {
         const name = list.length === 1 ? list[0].name + ".zip" : "OneDrive_" + (++zipCount) + "_" + (d.getMonth() + 1) + "-" + d.getDate() + "-" + d.getFullYear() + ".zip"
         lastZip = name
         notice("progress", qsTr("Preparing %1 for download. This can take a moment.").arg(name))
-        filesBackend.driveAction(tag + "zip", JSON.stringify(list[0]), JSON.stringify({ more: list.slice(1), name: name }))
+        Backends.files.driveAction(tag + "zip", JSON.stringify(list[0]), JSON.stringify({ more: list.slice(1), name: name }))
     }
     // Folder color ▸: OneDrive's 4 x 4 grid of 24 px colours (40 apart, in
     // a 164 x 160 card), the current one ringed.
@@ -241,7 +242,7 @@ Item {
                             TapHandler {
                                 onTapped: {
                                     colorPicker.close(); menu.close()
-                                    filesBackend.driveAction(root.tag + "folder_color", JSON.stringify(root.item), JSON.stringify({ code: parent.modelData.code }))
+                                    Backends.files.driveAction(root.tag + "folder_color", JSON.stringify(root.item), JSON.stringify({ code: parent.modelData.code }))
                                 }
                             }
                             Accessible.role: Accessible.Button
@@ -256,8 +257,8 @@ Item {
     function act(label) {
         label = keyOf(label); const it = root.item
         if (!it) return
-        if (label === "Open in Text Editor" || label === "Open in browser" || label === "Open in OneDrive" || label === "Open in SharePoint") backend.openExternal(it.web_url)
-        else if (label === "Open in app") { notice("progress", qsTr("Opening %1").arg(it.name)); filesBackend.driveAction(tag + "open_app", JSON.stringify(it), "{}") }
+        if (label === "Open in Text Editor" || label === "Open in browser" || label === "Open in OneDrive" || label === "Open in SharePoint") Backends.core.openExternal(it.web_url)
+        else if (label === "Open in app") { notice("progress", qsTr("Opening %1").arg(it.name)); Backends.files.driveAction(tag + "open_app", JSON.stringify(it), "{}") }
         else if (label === "Share") share.openFor(ref(it), it.name, it.kind)
         else if (label === "Manage access") share.openManage(ref(it), it.name, it.kind)
         else if (label === "Copy link") copyLinkFor(it)
@@ -276,7 +277,7 @@ Item {
         else if (label === "Details") detailsItem(it)
         else if (label === "Preview") previewItem(it)
         else if (label === "Add to playlist") root.needPlaylists().openFor(it)
-        else if (label === "Duplicate") { jobCount = 1; notice("progress", qsTr("Copying %1 item").arg(1)); filesBackend.driveAction(tag + "duplicate", JSON.stringify(it), "{}") }
+        else if (label === "Duplicate") { jobCount = 1; notice("progress", qsTr("Copying %1 item").arg(1)); Backends.files.driveAction(tag + "duplicate", JSON.stringify(it), "{}") }
     }
 
     // The clipboard, without OST's own "Copied to clipboard" notice
@@ -303,7 +304,7 @@ Item {
     }
 
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, error) {
             if (!op.startsWith(root.tag)) return
             const kind = op.slice(root.tag.length)
@@ -345,7 +346,9 @@ Item {
             }
             if (kind === "open_app") {
                 if (error) root.notice("error", qsTr("The file couldn't be opened"), error)
-                else { toast.visible = false; backend.openLocalPath(v.path) }
+                // (The app edits a copy on this device: saying so keeps
+                // anyone from believing a saved change is in Teams.)
+                else { root.notice("done", qsTr("You're editing a copy. Changes you save don't go to Teams.")); Backends.core.openLocalPath(v.path) }
                 return
             }
             // OneDrive's strings: "Moved {0} item||Moved {0} items", "{0} item
@@ -440,7 +443,7 @@ Item {
                 text: toast.link
                 font.family: toast.th.font; font.pixelSize: 13; lineHeight: 17; lineHeightMode: Text.FixedHeight; color: toast.th.hc("#7F85F5", "#1AEBFF")
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { if (toast.linkUrl) backend.openExternal(toast.linkUrl); toast.visible = false } }
+                TapHandler { onTapped: { if (toast.linkUrl) Backends.core.openExternal(toast.linkUrl); toast.visible = false } }
                 Accessible.role: Accessible.Link
                 Accessible.name: text
             }
@@ -543,16 +546,16 @@ Item {
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         function openFor(it) { target = it; list = []; error = ""; open(); load() }
-        function load() { loading = true; filesBackend.driveAction(root.tag + "versions", JSON.stringify(target), "{}") }
+        function load() { loading = true; Backends.files.driveAction(root.tag + "versions", JSON.stringify(target), "{}") }
         function reply(kind, v, err) {
             if (kind === "versions") { loading = false; error = err || ""; list = err ? [] : (v || []); return }
             if (err) { root.notice("error", kind === "restore_version" ? qsTr("The version wasn't restored") : qsTr("The version wasn't deleted"), err); return }
             load(); root.changed()
         }
         function run(ver, label) {
-            if (label === "Open File") backend.openExternal(ver.url)
-            else if (label === "Restore") filesBackend.driveAction(root.tag + "restore_version", JSON.stringify(target), JSON.stringify({ label: ver.label }))
-            else if (label === "Delete Version") filesBackend.driveAction(root.tag + "delete_version", JSON.stringify(target), JSON.stringify({ label: ver.label }))
+            if (label === "Open File") Backends.core.openExternal(ver.url)
+            else if (label === "Restore") Backends.files.driveAction(root.tag + "restore_version", JSON.stringify(target), JSON.stringify({ label: ver.label }))
+            else if (label === "Delete Version") Backends.files.driveAction(root.tag + "delete_version", JSON.stringify(target), JSON.stringify({ label: ver.label }))
         }
         // What it shows, made when it first opens (TASK-0492).
         contentItem: Loader {
@@ -715,12 +718,12 @@ Item {
             tried = true
             if (!fr.name || !fr.name.text.trim() || busy) return
             busy = true
-            filesBackend.driveAction(root.tag + "file_request", JSON.stringify(target), JSON.stringify({ description: fr.name.text.trim() }))
+            Backends.files.driveAction(root.tag + "file_request", JSON.stringify(target), JSON.stringify({ description: fr.name.text.trim() }))
         }
         function send() {
             if (busy) return
             busy = true
-            filesBackend.driveAction(root.tag + "file_request", JSON.stringify(target), JSON.stringify({ description: fr.name.text.trim(), people: picked, message: fr.message.text }))
+            Backends.files.driveAction(root.tag + "file_request", JSON.stringify(target), JSON.stringify({ description: fr.name.text.trim(), people: picked, message: fr.message.text }))
         }
         function reply(kind, v, error) {
             busy = false
@@ -731,10 +734,10 @@ Item {
         function search(q) {
             query = q
             if (q.trim().length < 1) { found = []; return }
-            filesBackend.shareAction(root.tag + "frpeople", JSON.stringify(root.ref(target)), JSON.stringify({ query: q }))
+            Backends.files.shareAction(root.tag + "frpeople", JSON.stringify(root.ref(target)), JSON.stringify({ query: q }))
         }
         Connections {
-            target: filesBackend
+            target: Backends.files
             function onShareDone(op, result, error) {
                 if (op !== root.tag + "frpeople" || error) return
                 const v = JSON.parse(result)
@@ -769,7 +772,7 @@ Item {
                         Rectangle {
                             width: parent.width; height: 32; radius: 4
                             color: root.th.surface; border.width: 0.67; border.color: root.line
-                            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: frName.activeFocus ? 2 : 0.67; color: frName.activeFocus ? root.accent : root.strong }
+                            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: frName.activeFocus ? 2 : root.th.tableBorder; color: frName.activeFocus ? root.accent : root.strong }
                             TextInput {
                                 id: frName
                                 x: 8; width: parent.width - 16; anchors.verticalCenter: parent.verticalCenter
@@ -833,7 +836,7 @@ Item {
                         // To: picked people as pills, then the search box.
                         Rectangle {
                             width: parent.width; height: Math.max(32.67, toFlow.height + 4); color: "transparent"
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.accent }
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.accent }
                             Flow {
                                 id: toFlow
                                 width: parent.width; y: 2; spacing: 6
@@ -1010,14 +1013,14 @@ Item {
             suggReq++
             suggOpen = false; suggLoading = false; suggConfidential = false; suggNames = []; suggError = ""; suggThumb = ""
             suggOffered = root.renameSuggestions && dot > 0 && suggExts.indexOf(ext.slice(1).toLowerCase()) >= 0
-            if (suggOffered) filesBackend.driveAction(root.tag + "r" + suggReq + ":rename_check", JSON.stringify(it), "{}")
+            if (suggOffered) Backends.files.driveAction(root.tag + "r" + suggReq + ":rename_check", JSON.stringify(it), "{}")
             open()
             nameInput.selectAll(); nameInput.forceActiveFocus()
         }
         function suggest() {
             suggReq++
             suggLoading = true; suggNames = []; suggError = ""; suggThumb = ""
-            filesBackend.driveAction(root.tag + "r" + suggReq + ":rename_suggest", JSON.stringify(target), "{}")
+            Backends.files.driveAction(root.tag + "r" + suggReq + ":rename_suggest", JSON.stringify(target), "{}")
         }
         function toggleSugg() {
             if (suggConfidential) return
@@ -1039,13 +1042,13 @@ Item {
             if (!nameInput.text.trim()) return
             close()
             if (n === target.name) return
-            filesBackend.driveAction(root.tag + "rename", JSON.stringify(target), JSON.stringify({ name: n }))
+            Backends.files.driveAction(root.tag + "rename", JSON.stringify(target), JSON.stringify({ name: n }))
         }
         Rectangle {
             y: 33.67; width: parent.width - extText.width; height: 32; radius: 4
             color: root.th.pick("#FFFFFF", "#292929", "#000000")
             border.width: 0.67; border.color: root.line
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: nameInput.activeFocus ? 2 : 0.67; radius: 1; color: nameInput.activeFocus ? root.accent : root.strong }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: nameInput.activeFocus ? 2 : root.th.tableBorder; radius: 1; color: nameInput.activeFocus ? root.accent : root.strong }
             TextInput {
                 id: nameInput
                 x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
@@ -1287,7 +1290,7 @@ Item {
         function start(it, how) {
             target = it; url = ""; copied = false; busy = true; look = how; people = []; info = null; copyWhenMade = false; kind = 0; shareId = ""
             if (!it.sp_item) { url = it.web_url; scope = 3; edit = false; sentence = sentenceFor(3, false); busy = false; show(); return }
-            filesBackend.shareAction(root.tag + "info", JSON.stringify(root.ref(it)), "{}")
+            Backends.files.shareAction(root.tag + "info", JSON.stringify(root.ref(it)), "{}")
         }
         function sentenceFor(sc, ed) {
             return sc === 3 ? qsTr("People with existing access can use the link")
@@ -1304,10 +1307,10 @@ Item {
             }
             busy = true
             kind = sc === 0 ? (ed ? 5 : 4) : sc === 1 ? (ed ? 3 : 2) : 6
-            filesBackend.shareAction(root.tag + "link", JSON.stringify(root.ref(target)), JSON.stringify({ scope: sc, edit: ed, expiration: expiration, password: password, people: people }))
+            Backends.files.shareAction(root.tag + "link", JSON.stringify(root.ref(target)), JSON.stringify({ scope: sc, edit: ed, expiration: expiration, password: password, people: people }))
         }
         Connections {
-            target: filesBackend
+            target: Backends.files
             function onShareDone(op, result, error) {
                 if (!op.startsWith(root.tag) || !copyLink.target) return
                 const kind = op.slice(root.tag.length)
@@ -1372,7 +1375,7 @@ Item {
             Rectangle {
                 width: 358.05; height: 32; radius: 4
                 color: copyLink.th.pick("#FFFFFF", "#292929", "#000000"); border.width: 0.67; border.color: root.line
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.strong }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.strong }
                 // The link from its start, cut with "..." as OneDrive's box shows it.
                 Text {
                     x: 8; width: parent.width - 16; anchors.verticalCenter: parent.verticalCenter
@@ -1447,7 +1450,7 @@ Item {
                     required property int index
                     x: 4 + 18 * index; width: 28; height: 28; radius: 14
                     color: face.modelData.ring
-                    SharePointPicture { anchors.centerIn: parent; size: 24; source: backend; name: face.modelData.name; photoId: face.modelData.photo }
+                    SharePointPicture { anchors.centerIn: parent; size: 24; source: Backends.core; name: face.modelData.name; photoId: face.modelData.photo }
                     Accessible.ignored: true
                 }
             }
@@ -1504,7 +1507,7 @@ Item {
             trail = [{ name: qsTr("My files"), drive_id: "", item_id: "" }]
             open()
             load("", "")
-            filesBackend.driveAction(root.tag + "libraries", "{}", "{}")
+            Backends.files.driveAction(root.tag + "libraries", "{}", "{}")
             root.loadQuickAccess()
         }
         /// The Navigation Pane button folds the places into a 68-wide rail of
@@ -1522,7 +1525,7 @@ Item {
         readonly property ThumbFeed wideThumbs: ThumbFeed { size: "c304x171" }
         readonly property ThumbFeed tileThumbs: ThumbFeed { size: "medium" }
         property int seq: 0
-        function ask(op, args) { seq++; filesBackend.driveAction(root.tag + seq + ":" + op, "{}", JSON.stringify(args)) }
+        function ask(op, args) { seq++; Backends.files.driveAction(root.tag + seq + ":" + op, "{}", JSON.stringify(args)) }
         function load(d, i) { if (searching) pkSearch.text = ""; searching = false; newFolder = false; loading = true; ask("folders", { drive_id: d, item_id: i }) }
         /// Search ("Search in …"): its results replace the list, with All
         /// files / My files; New folder: an inline name row.
@@ -1552,14 +1555,14 @@ Item {
         property var peopleFound: []
         property bool peopleLoading: false
         property string peopleQuery: ""
-        function findPeople(q) { peopleQuery = q; peopleLoading = true; filesBackend.driveAction(root.tag + "people:picker_people", "{}", JSON.stringify({ query: q })) }
+        function findPeople(q) { peopleQuery = q; peopleLoading = true; Backends.files.driveAction(root.tag + "people:picker_people", "{}", JSON.stringify({ query: q })) }
         function setPerson(p) { searchPeople = p ? [p] : []; search(query, searchAll) }
         /// Location pictures by web address: {path} (a site's logo) or {oid}.
         property var locationPics: ({})
         function locationPicture(web, kind, author) {
             if (!web || locationPics[web] !== undefined) return
             const m = Object.assign({}, locationPics); m[web] = null; locationPics = m
-            filesBackend.driveAction(root.tag + "pic:location_picture", "{}", JSON.stringify({ web: web, kind: kind, author: author || "" }))
+            Backends.files.driveAction(root.tag + "pic:location_picture", "{}", JSON.stringify({ web: web, kind: kind, author: author || "" }))
         }
         function datesMenuForTest(o) { if (o) datesMenu.open(); else datesMenu.close() }
         function personMenuForTest(o) { if (o) { personMenu.open(); personSearch.text = ""; findPeople("") } else personMenu.close() }
@@ -1619,7 +1622,7 @@ Item {
             }
             const op = moving ? "move" : "copy"
             root.notice("progress", root.count(root.jobCount, moving ? qsTr("Moving %1 item") : qsTr("Copying %1 item"), moving ? qsTr("Moving %1 items") : qsTr("Copying %1 items")))
-            filesBackend.driveAction(root.tag + op, JSON.stringify(target), JSON.stringify({ dest: shown.here.web_url, more: root.jobCount > 1 ? root.others : [] }))
+            Backends.files.driveAction(root.tag + op, JSON.stringify(target), JSON.stringify({ dest: shown.here.web_url, more: root.jobCount > 1 ? root.others : [] }))
             close()
         }
 
@@ -2027,7 +2030,7 @@ Item {
                     PickHead { visible: pk.view === "compact"; width: 170; label: qsTr("Sharing") }
                     PickHead { visible: pk.view === "list" && !pk.searching; width: 200; label: qsTr("Activity") }
                 }
-                Rectangle { visible: pkHead.visible; y: 48.67; width: parent.width; height: 0.67; color: root.th.pick("#F0F0F0", "#333333", "#000000") }
+                Rectangle { visible: pkHead.visible; y: 48.67; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#333333", "#000000") }
                 // New folder: a name row at the top (Enter creates it, Esc drops it).
                 Rectangle {
                     id: nfRowItem
@@ -2144,7 +2147,7 @@ Item {
                             }
                         }
                     }
-                    Rectangle { y: 48.67; width: parent.width; height: 0.67; color: root.th.pick("#F0F0F0", "#333333", "#000000") }
+                    Rectangle { y: 48.67; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#333333", "#000000") }
                     ListView {
                         anchors { top: foundHead.bottom; topMargin: 1.67; left: parent.left; right: parent.right; bottom: parent.bottom }
                         clip: true
@@ -2556,7 +2559,7 @@ Item {
     function fileRequestForTest(it, name) { fileRequest.openFor(it); fileRequest.fr.name.text = name; fileRequest.next() }
     function fileRequestStateForTest() { return { open: fileRequest.opened, step: fileRequest.step, url: fileRequest.url ? "(link)" : "", share_id: fileRequest.shareId } }
     function shortcutForTest(it, place) { addShortcut(it, place, place === "shortcuts" ? "Shortcuts" : "My files", {}) }
-    function colorForTest(it, code) { item = it; filesBackend.driveAction(tag + "folder_color", JSON.stringify(it), JSON.stringify({ code: code })) }
+    function colorForTest(it, code) { item = it; Backends.files.driveAction(tag + "folder_color", JSON.stringify(it), JSON.stringify({ code: code })) }
     function closeAllForTest() { menu.close(); fileRequest.close(); colorPicker.close(); renameDialog.close(); deleteDialog.close(); copyLink.close(); if (picker) picker.close(); versions.close(); share.close(); if (playlists) playlists.close() }
     function shareOpenForTest() { return share.opened }
     function quickForTest() { return root.quickAccess.map(q => q.label + (q.pinned ? " (pinned)" : "") + (q.drive_id ? "" : " (no drive)")) }

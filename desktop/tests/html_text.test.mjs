@@ -5,7 +5,7 @@
 // audit, release candidate 3 L-5). `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tokens, rewriteTags, replaceInText, indexInText, afterNames, escape, escapeMarked } from "../qml/html_text.mjs";
+import { tokens, rewriteTags, replaceInText, indexInText, afterNames, escape, escapeMarked, plainText } from "../qml/html_text.mjs";
 
 
 test("tokens are tags, entities and text, in order, covering the whole HTML", () => {
@@ -88,4 +88,32 @@ test("a control row's people are links, each once, the longer name first", async
         personLinks("OST Test 1 added OST Test 10 and A<B to the chat.", people, esc, "s", n => n === "A<B" ? "!" : ""),
         "<a href=\"ost:person:0\" style=\"s\">OST Test 1</a> added <a href=\"ost:person:1\" style=\"s\">OST Test 10</a> and <a href=\"ost:person:2\" style=\"s\">A&lt;B</a>! to the chat.");
     assert.equal(personLinks("Nobody here.", people, esc, "s"), "Nobody here.");
+});
+
+// TASK-1109: an accessible name never reads markup. A system row's text
+// (a person as a link) read "<a href=\"ost:person:1\">Ada</a> added ..."
+// as its name; every name that could hold markup goes through plainText.
+test("plainText reads a system row as its words", () => {
+    assert.equal(plainText('<a href="ost:person:1" style="color:#5B5FC7">Ada Lovelace</a> added <a href="ost:person:2">Grace</a> to the chat.'),
+                 "Ada Lovelace added Grace to the chat.");
+    assert.equal(plainText("Meeting ended:&nbsp;<b>1h 2m</b>"), "Meeting ended: 1h 2m");
+});
+
+test("plainText decodes character references and keeps text that looks like markup once decoded", () => {
+    assert.equal(plainText("R&amp;D &lt;b&gt;bold&lt;/b&gt; &quot;q&quot; &#39;s&#x27; &#8212;"), "R&D <b>bold</b> \"q\" 's' \u2014");
+    assert.equal(plainText("&bogus; &#0; &#xD800; &#1114112;"), "&bogus;", "an unknown name stays; no NUL, surrogate or out-of-range character");
+});
+
+test("plainText puts a space for a break or block, none inside a word", () => {
+    assert.equal(plainText("one<br>two<br/>three"), "one two three");
+    assert.equal(plainText("<p>First</p><p>Second</p><ul><li>a</li><li>b</li></ul>"), "First Second a b");
+    assert.equal(plainText("bo<b>l</b>d <i>it</i>alic <span>x</span>y"), "bold italic xy");
+});
+
+test("plainText leaves plain text as it is, its white space collapsed", () => {
+    assert.equal(plainText("  Ada   joined\n the chat.  "), "Ada joined the chat.");
+    assert.equal(plainText("a < b and c > d"), "a < b and c > d");
+    assert.equal(plainText(""), "");
+    assert.equal(plainText(undefined), "");
+    assert.equal(plainText(null), "");
 });

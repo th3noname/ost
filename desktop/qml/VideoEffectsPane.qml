@@ -61,11 +61,26 @@ Rectangle {
     color: root.th.pane
 
     property string tab: "effects"
+    /// In a call without video effects (Teams' pane when the policy offers
+    /// no backgrounds, the organization no images and no effects app runs:
+    /// "Video settings") there's no Video effects tab, and the pane shows
+    /// Settings (TASK-0721).
+    readonly property bool effectsTab: !inCall || fx.effectsOn
+    readonly property string shownTab: tab === "effects" && !effectsTab ? "settings" : tab
     /// Teams' Show all view (the Backgrounds list with your uploads).
     property bool showAll: false
+    /// Style my room's view, opened by the Decorate tile (TASK-0778);
+    /// shown while the tile is offered.
+    property bool styleMyRoomOpen: false
+    readonly property bool styleMyRoomShown: styleMyRoomOpen && fx.showStyleMyRoom
     /// The info bar's text ("" hides it).
     property string notice: ""
     property bool previewing: false
+    /// Decorate started the preview (Generate with your camera off): it
+    /// ends it again when Decorate goes (back, saved, another tab, the pane
+    /// closed). A preview you had on already isn't Decorate's.
+    property bool decoratePreview: false
+    onPreviewingChanged: if (!previewing) decoratePreview = false
     property var cameras: []
     property string currentCamera: ""
     property var expanded: ({ backgrounds: true, filters: true, camera: true, appearance: true, advanced: true })
@@ -85,14 +100,16 @@ Rectangle {
     }
     onVisibleChanged: {
         if (visible) { reload(); flick.contentY = 0 }
-        else { setPreview(false); showAll = false; notice = "" }
+        else { setPreview(false); showAll = false; styleMyRoomOpen = false; notice = "" }
     }
     // Turning the camera on ends the private preview (the call's video
     // shows the effects now).
     onCameraOnChanged: if (cameraOn) setPreview(false)
     Component.onDestruction: if (previewing) callBackend.setCameraPreview(false)
 
-    readonly property bool footer: inCall && !cameraOn && !avatarPanel.visible
+    /// (Not under Decorate: its own Apply and turn on video, with the
+    /// picture, is the one there.)
+    readonly property bool footer: inCall && !cameraOn && !avatarPanel.visible && !smrView.visible
 
     Item {
         id: header
@@ -100,7 +117,8 @@ Rectangle {
         Text {
             x: 20.67; y: 17.67; height: 22
             verticalAlignment: Text.AlignVCenter
-            text: root.avatarsOnly ? qsTr("Avatars") : root.inCall ? qsTr("Video effects and settings") : qsTr("Video effects")
+            text: root.avatarsOnly ? qsTr("Avatars") : !root.inCall ? qsTr("Video effects") : root.fx.effectsOn ? qsTr("Video effects and settings")
+                : root.avatarsOffered ? qsTr("Video settings and avatar") : qsTr("Video settings")
             font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
             color: root.th.text
             Accessible.role: Accessible.Heading
@@ -119,7 +137,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close video effects and settings pane")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
     }
 
     // Fluent's TabList: 44 px tabs, 10 px padding, the chosen one's text
@@ -130,11 +148,11 @@ Rectangle {
         x: 8.67; y: header.y + header.height + 2
         height: visible ? 44 : 0
         Repeater {
-            model: [{ k: "effects", t: qsTr("Video effects") }].concat(root.avatarsOffered ? [{ k: "avatars", t: qsTr("Avatars") }] : []).concat([{ k: "settings", t: qsTr("Settings") }])
+            model: (root.effectsTab ? [{ k: "effects", t: qsTr("Video effects") }] : []).concat(root.avatarsOffered ? [{ k: "avatars", t: qsTr("Avatars") }] : []).concat([{ k: "settings", t: qsTr("Settings") }])
             Item {
                 id: tb
                 required property var modelData
-                readonly property bool chosen: root.tab === modelData.k
+                readonly property bool chosen: root.shownTab === modelData.k
                 width: tabText.implicitWidth + 20; height: 44
                 Text {
                     id: tabText
@@ -162,7 +180,7 @@ Rectangle {
     function refreshFrames() { if (avatarPanel.visible) avatarPanel.refreshFrame() }
     AvatarPanel {
         id: avatarPanel
-        visible: root.visible && (root.avatarsOnly || (root.inCall && root.tab === "avatars"))
+        visible: root.visible && (root.avatarsOnly || (root.inCall && root.shownTab === "avatars"))
         anchors { top: tabs.visible ? tabs.bottom : header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         inCall: root.inCall
         cameraOn: root.cameraOn
@@ -173,15 +191,44 @@ Rectangle {
         id: flick
         visible: !avatarPanel.visible
         anchors { top: tabs.visible ? tabs.bottom : header.bottom; topMargin: 10; left: parent.left; right: parent.right; bottom: foot.top }
-        contentHeight: (root.tab === "effects" || !root.inCall ? effectsCol.implicitHeight : settingsCol.implicitHeight) + 10
+        contentHeight: (smrView.visible ? smrView.implicitHeight : root.shownTab === "effects" || !root.inCall ? effectsCol.implicitHeight : settingsCol.implicitHeight) + 10
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
+        // Style my room, in place of the effects.
+        StyleMyRoomView {
+            id: smrView
+            objectName: "styleMyRoomView"
+            visible: root.styleMyRoomShown && (root.shownTab === "effects" || !root.inCall)
+            x: 2
+            th: root.th
+            inCall: root.inCall
+            onBack: { root.styleMyRoomOpen = false; flick.contentY = 0 }
+            // Generate needs your camera's picture: with your camera off,
+            // the pane's own preview (it shows in the view too).
+            onWantCamera: if (!root.cameraOn && !root.previewing) { root.setPreview(true); root.decoratePreview = root.previewing }
+            // Every way out of Decorate (back, saved, another tab, the pane
+            // closed) hides it: the preview it started stops with it, so the
+            // camera isn't left running while it reads off.
+            onVisibleChanged: if (!visible && root.decoratePreview) root.setPreview(false)
+            // A meeting's Start: your meeting video off first (CallWindow
+            // turns the camera off); it stays off when the view closes.
+            onVideoOff: root.turnOffVideo()
+            // Apply and save: the background is listed and chosen; the view
+            // goes back to the backgrounds, where it is the first of yours.
+            onSaved: id => root.fx.takeGenerated(id)
+            // In a meeting, Apply and turn on video, once the background is
+            // shown: the pane's preview stops and your camera goes on.
+            onTurnOnVideo: { root.setPreview(false); root.turnOnVideo() }
+            // A save given up (the view closed while it ran): listed among
+            // yours, not chosen.
+            onListed: root.fx.uploads = JSON.parse(Backends.call.videoUploads())
+        }
         // Video effects.
         Column {
             id: effectsCol
-            visible: root.tab === "effects" || !root.inCall
+            visible: !root.styleMyRoomShown && (root.shownTab === "effects" || !root.inCall)
             x: 2; width: 341.3
             // Show all: back to the main view.
             Item {
@@ -287,6 +334,16 @@ Rectangle {
                         onBlurPicked: kind => videoEffects.setBlur(kind)
                     }
                 }
+                // Teams' Style my room entry, after Blur (TASK-0778).
+                Cell {
+                    visible: root.fx.showStyleMyRoom
+                    EffectTile {
+                        objectName: "styleMyRoomTile"
+                        x: 4; y: 4
+                        kind: "decorate"; label: qsTr("Decorate", "calling:kap897t9e")
+                        onPicked: root.styleMyRoomOpen = true
+                    }
+                }
                 Cell {
                     visible: root.fx.showAdd
                     EffectTile {
@@ -312,9 +369,30 @@ Rectangle {
                         }
                     }
                 }
+                // The backgrounds Style my room made, newest first (in the
+                // grid and in Show all: Teams shows the one you saved first
+                // among yours), named by their theme; Remove as for uploads.
+                Repeater {
+                    model: root.fx.showUploads ? root.fx.generated : []
+                    Cell {
+                        id: genCell
+                        required property var modelData
+                        EffectTile {
+                            objectName: "generatedTile_" + genCell.modelData.id
+                            x: 4; y: 4
+                            thumb: genCell.modelData.thumb
+                            label: root.fx.generatedName(genCell.modelData)
+                            accessibleName: qsTr("%1 background effect").arg(root.fx.generatedName(genCell.modelData))
+                            removable: true
+                            selected: root.fx.applied === genCell.modelData.id
+                            onPicked: root.fx.setBackground(genCell.modelData.id)
+                            onRemoveRequested: root.notice = root.fx.removeUpload(genCell.modelData.id)
+                        }
+                    }
+                }
                 // Your uploads (Show all only), as Teams names them.
                 Repeater {
-                    model: root.showAll && root.fx.showUploads ? root.fx.uploads : []
+                    model: root.showAll && root.fx.showUploads ? root.fx.added : []
                     Cell {
                         id: uploadCell
                         required property var modelData
@@ -355,7 +433,7 @@ Rectangle {
             // "Green screen settings" (14/500, brand) and Teams' info
             // button, 8 above the grid's bottom padding ends.
             Item {
-                visible: !root.showAll && root.expanded.backgrounds
+                visible: !root.showAll && root.expanded.backgrounds && root.fx.greenScreenShown
                 width: 341.3; height: visible ? 28 : 0
                 Row {
                     x: 18.7; y: -8
@@ -440,7 +518,7 @@ Rectangle {
         // Settings.
         Column {
             id: settingsCol
-            visible: root.inCall && root.tab === "settings"
+            visible: root.inCall && root.shownTab === "settings"
             x: 4; width: 337.3
             SectionHeader { key: "camera"; title: qsTr("Camera") }
             Column {

@@ -153,6 +153,13 @@ Microsoft branding.
   once, queued and timed as Teams does; hovering holds one. On X11 OST
   places the window itself; on Wayland it is a layer-shell surface through
   KDE's LayerShellQt (KDE, Hyprland, sway and other wlroots desktops).
+  A banner takes the keyboard only when asked: a click in Send a quick
+  reply, or Ctrl+Alt+T (TASK-0802). Limit: a banner that appears under a
+  pointer that isn't moving gets the pointer only with the pointer's next
+  event, so a click without moving first goes to the window below; a
+  small move first (1 px is enough) and the click reaches the banner and
+  gives it the keyboard. Measured on sway 1.11 (wlroots 0.19.2) on
+  2026-12-25 UTC; not measured on Hyprland and KWin.
   On GNOME's Wayland, which has no layer shell, (or with
   OST_SYSTEM_NOTIFICATIONS=1) the desktop's own notifications are used
   instead. Channel posts notify only when they mention you.
@@ -443,6 +450,8 @@ ost-desktop '<link>'` opens it in another account's.
 | `OST_CALL_DUMPS=1` | Builds with teams-cli's `dev-hooks` feature only (the desktop's test-harness builds): `teams-cli call-test` and the recorder bot keep their raw data (received audio, the recorder's answers and push frames) in `$XDG_RUNTIME_DIR/ost`, owner-only. For protocol work only. |
 | `OST_VOICE_PROFILE_WAV=<file>` | Test-harness builds only: use that WAV as your voice profile's recording for Voice isolation instead of the Recognition service's (tests; e.g. `vfx/testdata/a_profile.wav`). Voice isolation's model is downloaded to `~/.cache/ost/models/` on first need and checked against its pinned SHA-256; until it's loaded, calls get standard noise suppression. |
 | `OST_CALLING_ENDPOINT_ID=<uuid>` / `OST_CHAT_ENDPOINT_ID=<uuid>` | This instance's calling endpoint id (Better Together pairs phones by it) and chat (Trouter) endpoint id, for a second instance of the same profile on one machine (the emulated phone). Without them both are kept in the profile (`calling-endpoint-id`, and `chat-endpoint-id` tied to the machine, so a copied profile makes a new one), as Teams keeps its endpoint across runs: Trouter delivers what it stored while OST was closed at the next start. Given only `OST_CALLING_ENDPOINT_ID`, the chat id is made from it, so a second instance never takes the first one's socket. |
+| `OST_TROUTER_FORGET_SAVED=<file>` | Test-harness builds only: when that file is there, the next chat push socket connect forgets its saved `v4/c` connection details and removes the file, so Trouter gives the socket a new address (as the older socket.io path does on every reconnect). A live check creates the file and cuts the socket during a meeting, to see a call whose pushes go to an address that's gone (TASK-0876). The log says `Trouter (test harness): forgetting the saved connection parameters, as asked`. Release builds don't hold it (CI's release-harness-off job checks). |
+| `OST_TROUTER_SOCKETIO=1` | Keep the chat push socket on Trouter's older socket.io path (`/v4/a`, `/socket.io/1/`) instead of Teams' `v4/c` (TASK-0823). On `v4/c` the socket's connection details from Trouter (where to connect next and its signed connection parameters) are kept owner-only in the profile's `chat-trouter-connection-<endpoint id>` (a second instance with its own endpoint id keeps its own), never logged, and removed on sign-out with the endpoint ids; with them Trouter delivers what it stored while OST was closed. OST falls back to socket.io by itself as Teams does: for one attempt after a `v4/c` socket fails while connecting, and on the fourth failed check request in a row. |
 | `OST_MIC_DEVICE=<name>` / `OST_SPEAKER_DEVICE=<name>` | This instance's microphone / speaker, by the name Settings lists or a PipeWire node name (tests with several instances sharing one settings file: a remap-source fed with test speech, a null sink whose monitor records what the call plays). |
 | `OST_DUMP_MIC=<file>` | Test-harness builds only: write the processed microphone, as sent in calls (raw s16le mono), to that file (diagnostics). |
 | `RUST_LOG=info` | Engine and backend logging (to stderr). Logging is kept to shapes and states, not message text or tokens. Both the log file and stderr take credentials out of every line before writing it (tokens, cookies, `Authorization` headers, secrets, signed-address parameters, meeting passcodes, sharing links; JSON fields by name, the rest by pattern, `teams_cli::redact`); the log file also loses e-mail addresses, phone numbers, names and message text. |
@@ -477,7 +486,7 @@ launch (`unrecognized option`, exit status 2), takes only `--help`,
 record where start-up and a chat switch spend the GUI thread), `OST_CQF_ALWAYS`, `OST_VOICE_PROFILE_WAV` and the engine's traffic-dump
 variables (`OST_TROUTER_DUMP_DIR`, `OST_DUMP_RTP`, `OST_DUMP_MIC`, `OST_CALL_DUMPS`,
 `OST_ICE_TRANSPORT_POLICY`, `OST_TURN_TRANSPORTS`, `OST_BWE_PROBING`,
-`OST_PICKER_DEBUG`, `TEAMS_EPCONV_URL`: teams-cli's `dev-hooks` feature,
+`OST_TROUTER_FORGET_SAVED`, `OST_PICKER_DEBUG`, `TEAMS_EPCONV_URL`: teams-cli's `dev-hooks` feature,
 which `test-harness` turns on), and `OST_TEST_TOKEN_LIFETIME` (seconds:
 the longest any new token is taken to last, to see the tokens refresh
 across an expiry in a live check). The harness's own QML is left out of it
@@ -509,7 +518,15 @@ and does the same). `sh tools/lint/lint.sh qml` (CI's Lint) fails on a
 mode's block in HarnessTimers.qml, a mode file whose `harness-flags` line
 doesn't name the flag its blocks run for, or an out-of-date
 `HarnessModes.qml`; CI's Build and test loads every mode file
-(`--harness-modes-check`). A test helper shared by several modes goes in
+(`--harness-modes-check`). A mode that needs no account says so in a
+line of its own after `harness-flags`, with its flags and the line that
+means it passed
+(`// harness-no-account: --meeting-chat-card-test=layouts => MCC-DONE 0`):
+Build and test then runs it offscreen in a never-signed-in home
+(`tools/ci/no-account-modes.sh`) and fails on an "is not a type" or
+"Cannot " line, a missing pass line, a crash or a hang, which catches a
+type or file the app's own module can't resolve (qmllint and the QML
+tests read desktop/qml directly; TASK-0942). A test helper shared by several modes goes in
 HarnessTimers.qml, never in Main.qml:
 `desktop/tests/main_qml_harness.test.mjs` fails when Main.qml reads a
 launch flag outside its short list of inline ones or declares a
@@ -543,6 +560,7 @@ account.
 | `--assume-focused` | Treat the offscreen window as focused (read receipts). |
 | `--nav-test` | Visit apps, then back and forward. |
 | `--draft-test` | Type a draft, switch chats, check it survives. |
+| `--draft-reply-test[=<channel>]` | With `--shots=<dir>`: a reply's draft in an OST Test Team channel (default OST threads test: its first thread; a posts channel: its newest post), from another chat: logs what Drafts shows for it (`DRAFTREPLY row`, `under channels`), opens the row as a click does and logs where it went and the text in the thread's or the post view's reply box (`DRAFTREPLY opened`); shots `dr-drafts`, `dr-opened`. Nothing is sent; the draft is cleared (TASK-1014). |
 | `--draft-format-test` | In the test group chat (or `--open-chat=<id>`), type a draft with every format and a table, switch chats and back, capture it and check its HTML came back as typed; nothing is sent. A second run with `--draft-format-restart` checks it after the restart, then clears the draft. |
 | `--presend-test[=<chat name>]` | With `--shots=<dir>`: in that chat (default OST Test 2), with the compose box in dry run so nothing can be sent, try Teams' pre-send checks: an empty box, spaces, 91 KB of text, a scheduled time in the past, a clip still uploading, a bot mention in a reply also sent to the channel, and a fine message. Logs `PRESEND <case> "<banner>" kept <n>` (and `PRESEND would send` for the fine one); pictures `presend-<case>.png`; then quits. |
 | `--attach-test` | With `--shots=<dir>`: Teams' Attach in the test group chat: the popover (and a search with no results), the cloud file picker's Home, Navigation Pane, People, Meetings, Media and My files, then ost-share-test.txt picked into the compose box. `--attach-send` sends it ("OST TEST 119"); `--attach-channel` does it in OST Test Team > OST layout test through Browse Teams and Channels ("OST TEST 121"). Logs ATTACH lines. |

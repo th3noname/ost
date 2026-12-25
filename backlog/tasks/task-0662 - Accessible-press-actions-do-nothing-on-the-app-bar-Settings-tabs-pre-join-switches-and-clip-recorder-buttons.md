@@ -3,11 +3,11 @@ id: TASK-0662
 title: >-
   Accessible press actions do nothing on the app bar, Settings tabs, pre-join
   switches and clip recorder buttons
-status: In Progress
+status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-10T11:18:00Z'
-updated_date: '2026-12-11T16:42:00Z'
+updated_date: '2026-12-24T03:10:00Z'
 labels:
   - accessibility
 dependencies: []
@@ -48,6 +48,8 @@ Not changed: the teleprompter's grip (moved with the arrow keys, no click action
 Live (testpc1 WSL, harness build of 87e0402f, --a11y-press-test): app bar Calendar opened; View more apps opened; its OneNote row opened OneNote and closed the flyout; Settings' Appearance tab opened; pre-join Microphone flipped by toggle and back by press; Camera's toggle asked once (no camera device there, so it stays off); the recorder's Close camera closed it.
 The first run found a View more apps row's body (inline FlyoutRow) hit "ReferenceError: root is not defined" (likely on a click too): the row now emits activated() and its user opens the entry (root.openFlyoutEntry).
 qmllint_pr_check.sh testpc1 364 384 (a95ee5f1): PASS, 0 above the baseline (Qt 6.10.2).
+
+- 2026-12-24 (test-infra, closing check on main c086318e5): HarnessMode_a11y_press_test.qml (--a11y-press-test) and the controls' press/toggle actions are on main.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

@@ -213,6 +213,10 @@ struct StreamMap {
     /// Evicted streams' (SRTP, SRTCP) replay state, oldest first.
     evicted: std::collections::HashMap<u32, (ReplayWindow, ReplayWindow)>,
     evicted_order: std::collections::VecDeque<u32>,
+    /// Streams evicted since [`SrtpStreams::take_evicted`] last ran, so
+    /// what the receiver keeps per SSRC goes with them (at most
+    /// `MAX_STREAMS`, the oldest dropped first, if no one takes them).
+    gone: std::collections::VecDeque<u32>,
 }
 
 impl StreamMap {
@@ -260,6 +264,10 @@ impl StreamMap {
             if self.evicted.insert(oldest, kept).is_none() {
                 self.evicted_order.push_back(oldest);
             }
+            if self.gone.len() >= MAX_STREAMS {
+                self.gone.pop_front();
+            }
+            self.gone.push_back(oldest);
             while self.evicted.len() > MAX_EVICTED {
                 match self.evicted_order.pop_front() {
                     Some(s) => {
@@ -297,7 +305,7 @@ pub struct SrtpStreams {
 }
 
 /// Most SSRCs tracked per direction (a peer can't make us grow without end).
-const MAX_STREAMS: usize = 64;
+pub const MAX_STREAMS: usize = 64;
 
 impl SrtpStreams {
     pub fn new(local: &SrtpKeyingMaterial, remote: &SrtpKeyingMaterial) -> Result<Self> {
@@ -371,6 +379,19 @@ impl SrtpStreams {
             ssrc,
             unprotect,
         )
+    }
+
+    /// The inbound RTP streams evicted since the last call, oldest first:
+    /// whatever the receiver keeps per SSRC goes with them, so it holds no
+    /// more SSRCs than this does, and a stream that comes back starts
+    /// clean.
+    pub fn take_evicted(&mut self) -> Vec<u32> {
+        self.inbound.gone.drain(..).collect()
+    }
+
+    /// How many inbound RTP streams are live (at most `MAX_STREAMS`).
+    pub fn inbound_len(&self) -> usize {
+        self.inbound.streams.len()
     }
 
     pub fn protect_rtcp(&mut self, rtcp: &[u8]) -> Result<Vec<u8>> {
@@ -1622,6 +1643,37 @@ mod tests {
         }
         assert!(rx.inbound.get(1).is_none());
         assert!(rx.unprotect(&old).is_err());
+    }
+
+    #[test]
+    fn each_eviction_is_reported_once_and_a_forged_packet_reports_none() {
+        let mut senders: std::collections::HashMap<u32, SrtpStreams> = Default::default();
+        let (_, mut rx) = pair();
+        let mut send = |ssrc: u32, seq: u16| {
+            let tx = senders.entry(ssrc).or_insert_with(|| pair().0);
+            tx.protect(&rtp_packet(ssrc, seq)).unwrap()
+        };
+        let mut reported = Vec::new();
+        for ssrc in 1..=3 * MAX_STREAMS as u32 {
+            rx.unprotect(&send(ssrc, 1)).unwrap();
+            reported.extend(rx.take_evicted());
+            assert!(rx.inbound_len() <= MAX_STREAMS);
+        }
+        // The first 2 * MAX_STREAMS went, in the order they came.
+        assert_eq!(reported, (1..=2 * MAX_STREAMS as u32).collect::<Vec<_>>());
+        assert!(rx.take_evicted().is_empty());
+        let mut bad = send(9999, 1);
+        let n = bad.len();
+        bad[n - 1] ^= 1;
+        assert!(rx.unprotect(&bad).is_err());
+        assert!(rx.take_evicted().is_empty());
+        // Not taken, at most MAX_STREAMS wait, the newest.
+        for ssrc in 10_000..10_000 + 3 * MAX_STREAMS as u32 {
+            rx.unprotect(&send(ssrc, 1)).unwrap();
+        }
+        let waiting = rx.take_evicted();
+        assert_eq!(waiting.len(), MAX_STREAMS);
+        assert_eq!(waiting.last(), Some(&(10_000 + 2 * MAX_STREAMS as u32 - 1)));
     }
 
     #[test]

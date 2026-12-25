@@ -26,8 +26,11 @@ crate turns on.
 | `rtp` | RTP headers and extensions, Teams' H.264 metadata, TWCC sequence numbers, x-much2 audio | `calling/rtp.rs`, `twcc.rs`, `much.rs` |
 | `rtcp` | RTCP compound packets and TWCC feedback, read by the send-side estimator | `calling/rtcp.rs`, `send_bwe.rs` |
 | `twcc_recorder` | Transport-wide sequence numbers recorded and reported | `calling/twcc.rs` |
+| `data_packets` | A meeting's data channel packets put back together into messages; what waits stays within its limits | `calling/datapacket.rs` |
 | `h264_fua` | H.264 RTP payloads (single NAL, FU-A) reassembled | `calling/video.rs` |
 | `h264_depacketizer` | H.264 RTP payloads (single NAL, STAP-A, FU-A) put back in order, then into access units (needs `--features video`) | `calling/webrtc_video.rs` |
+| `h264_headers` | A received H.264 stream through the GPU decoder's parsers (SPS, PPS and slice headers) and its picture buffer, checking that no surface is lost or used twice (needs `--features video`, Linux) | `calling/vaapi_h264_dec.rs` |
+| `mjpeg_headers` | A camera's MJPEG frames through the GPU decoder's JPEG header parser (needs `--features video`, Linux) | `calling/vaapi_jpeg.rs` |
 | `call_signaling` | Call invitations and callbacks (re-offers, transfers, parks) | `calling/incoming.rs`, `calling/mod.rs` |
 | `trouter_frame` | Trouter socket frames: the data frame decoded once (`DataFrame::parse`), the gzip and base64 layers, `chat_event_json`, call payloads and sync replies | `trouter/mod.rs`, `trouter/websocket.rs` |
 | `html_sanitizer` | Message HTML: `sanitize_core` through every entry point, `strip_html`, `body_for_display`, link previews, reader text | `api/messages.rs`, `api/chat.rs`, `calling/meeting_info.rs`, `api/url_preview.rs`, `api/reader_text.rs` |
@@ -55,8 +58,8 @@ cargo install cargo-fuzz --locked
 ```
 
 and the build dependencies of the engine (the desktop's `build-deb.sh
---deps-only` installs them; `h264_depacketizer` needs the camera and codec
-ones, the `video` feature). Then, from the repository root:
+--deps-only` installs them; `h264_depacketizer`, `h264_headers` and `mjpeg_headers` need
+the camera and codec ones, the `video` feature). Then, from the repository root:
 
 ```sh
 # one target until you stop it (Ctrl-C), with its seeds
@@ -99,6 +102,9 @@ cargo +nightly fuzz fmt --features video <target> fuzz/artifacts/<target>/crash-
   tests use (STUN, RTP, RTCP, TWCC feedback, H.264, SRTP packets as sent,
   generated SDP), written by
   `cargo test --manifest-path fuzz/Cargo.toml --features video --test write_seeds -- --ignored`.
+- `fuzz/seeds/h264_headers/testdata-*` are the first 4 KB (the parameter
+  sets and first slices) of the GPU decoder's test streams in
+  `src/calling/testdata/`.
 - `fuzz/regressions/<target>/` holds the minimized input of every fixed
   finding. Every run starts from them, and
   `cargo test --manifest-path fuzz/Cargo.toml --features video --test replay`

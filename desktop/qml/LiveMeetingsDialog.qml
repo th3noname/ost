@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import com.ost.desktop
 
 // Teams' "Live meetings" dialog (calendar-multimeeting-view-dialog), the
 // join bar's "View meetings" when more than one meeting has started; as
@@ -33,10 +34,10 @@ Popup {
     property var meetings: []
     // Who is in each call: Teams watches each live meeting's call while the
     // dialog shows (subscribedCallChangedEvent, joined without media).
-    readonly property var rosters: calendarBackend.liveMeetingRostersJson ? JSON.parse(calendarBackend.liveMeetingRostersJson) : ({})
-    onOpened: calendarBackend.watchLiveMeetings(JSON.stringify(meetings.map(m => ({ threadId: m.threadId, callId: m.callId || "" }))))
-    onClosed: calendarBackend.watchLiveMeetings("[]")
-    onMeetingsChanged: if (visible) calendarBackend.watchLiveMeetings(JSON.stringify(meetings.map(m => ({ threadId: m.threadId, callId: m.callId || "" }))))
+    readonly property var rosters: Backends.calendar.liveMeetingRostersJson ? JSON.parse(Backends.calendar.liveMeetingRostersJson) : ({})
+    onOpened: Backends.calendar.watchLiveMeetings(JSON.stringify(meetings.map(m => ({ threadId: m.threadId, callId: m.callId || "" }))))
+    onClosed: Backends.calendar.watchLiveMeetings("[]")
+    onMeetingsChanged: if (visible) Backends.calendar.watchLiveMeetings(JSON.stringify(meetings.map(m => ({ threadId: m.threadId, callId: m.callId || "" }))))
     signal joinMeeting(var meeting)
     signal openChat(var meeting)
 

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:06:00Z'
-updated_date: '2026-12-17T17:17:00Z'
+updated_date: '2026-12-22T06:01:00Z'
 labels:
   - parity
   - desktop
@@ -116,4 +116,40 @@ Built so far (2026-12-17, PR #425; merged as a partial):
   - Cause fixed: the recorder the preheat brings in is answered and recording within about a second, while the preheated call is still being placed; its roster event was dropped then (no call to note it on). The preheat now keeps those events and notes them on the call once it is.
   - Not covered here (its own task): A1, the first join to a freshly created meeting, got no pushed rosterUpdate at all for that call (its preheat took 9.4 s against about 4.7 s); the recorder's state, like everyone else's roster changes, depends on roster pushes arriving.
   - The source probe found no other source: the conversation's subscribe link answers 405, getAllParticipants 400 for every scope but "call" (whose answer has no endpoint metadata), searchParticipants 400.
+
+- AC #5 live result, copied here from #425's description so it isn't lost (2026-12-22): the 2026-12-17 19:32 UTC run matched Teams desktop's People pane (Presenters 1, Attendees 2, the unverified guest) with no names hidden in either client. test3's Meeting options never offered "Hide attendee names", despite the masking policy and a Teams Premium seat, and still didn't across 2-hourly checks through 2026-12-18. So the masked comparison is still open, as are AC #4's live check and the rest of AC #7. Until then the masking is covered by the unit and audit guards and --masked-meeting-test.
+- 2026-12-22: the meeting extras agent takes the live leftovers (the coordinator; the passkey agent is gone). First, read-only from Teams' code: why Meeting options doesn't offer "Hide attendee names" (its gate, licence check or ECS flag). Book a slot only once that's known, and before the Teams Premium trial ends on 2027-01-12. The live run needs a main build where the lobby and in-call chat panes read the right window (on main they don't yet; the fix is pending).
+
+- 2026-12-22, why Meeting options doesn't offer "Hide attendee names" (read-only, Teams 26334.1703.5459.7547's hashed assets, kept local):
+  - Teams has no client-side gate for it: no ECS flag, licence check or policy read decides whether it shows.
+  - The Events and webinar options form (events-scheduling-form chunk) shows the toggle (data-tid meeting-options-hide-attendee-names, string virtualEvents meetingoptions_hideAttendeeNames_title) only through isOptionVisible("hideAttendeeNames"). That field exists only when the meeting options service's metadata lists MaskIdentitiesForRole for the meeting (the oR/oU maps, with that entry's isPremium and isLocked).
+  - A plain meeting's Meeting options page is the service's own page, and its option list comes from the same service. OST's 2026-12-11 meeting_options read (24 options) had no MaskIdentitiesForRole.
+  - The only other appearance in the bundle is in the call (meetingCapability.maskIdentitiesForRole, the join alerts), once a meeting already hides names.
+  - So the gate is on Microsoft's side, per organizer and meeting: the service didn't list the option for ost-test3. That held with a Teams Premium trial seat, with AttendeeIdentityMasking Enabled applied (12-19 to 12-21), and with who can present not Everyone. It held for a plain meeting (ten checks through 12-18), a classic webinar draft and the new Events flow (2026-12-20).
+  - Microsoft's documentation says it should be available (#803's notes: events-licensing, the meetings and events feature comparison). The April 2026 licensing note says moved features "might not be available in your organization yet". So nothing the tenant can change is known to make it appear. A live slot is worth booking only once the service lists the option.
+  - Cheap check without a slot: OST's meeting_options read for a meeting organized by ost-test3 (no UI, no tenant change), looking for MaskIdentitiesForRole. Repeat it weekly and before the Teams Premium trial ends on 2027-01-12.
+
+- 2026-12-22, AC #4 plan (presenter limits; the live check still to run):
+  - The setting is tenant-wide (Global TeamsMeetingConfiguration LimitPresenterRolePermissions), so a window needs Randy's approval again. He approved one for 2026-12-14 11:00-11:15 UTC, which ran on test-infra's timers while every agent was stopped, so it went uncertified.
+  - Test-infra's REST PATCH set and revert timers are already validated (2026-12-13).
+  - In the window (about 15 minutes, after 0.6.1): ost-test3 organizes a test meeting and makes ost-test2 a presenter. Teams desktop 26334 (test2, testpc2) and OST (test2's second endpoint, built from main) join as that presenter. The check: meetingCapability.isPresenterCapabilitiesReduced read in both, and the presenter's controls compared side by side (Mute all, attendee mic and camera, the roles OST's unit tests cover).
+  - The revert is read back before the window ends.
+
+- 2026-12-22, AC #4 prepared for a short window. LimitPresenterRolePermissions exists only tenant-wide (Microsoft's presenter-role-reduction page), so the window is Randy's decision, put to him by the coordinator. Nothing is armed or booked until he says yes.
+  - Teams' rule (26334.1703.5459.7547's hashed assets): a presenter is limited when ECS Calling.enablePresenterCapabilitiesReduction (prod default true; this tenant's ECS doesn't set it) and meetingDetails.meetingCapability.isPresenterCapabilitiesReduced hold, and the viewer's meetingRole is Presenter. OST reads only the capability and the role, which matches while the ECS default holds.
+  - What the limit removes in Teams:
+    - a participant's tile and roster menu (getRestrictiveMenuItems): Mute participant, Disable/Allow mic, the hardware-out item, Disable/Allow camera, Lower hand;
+    - the participants pop-out's Mute participant;
+    - the roster's attendee restriction options (calling-roster's modalityRestrictionOption).
+  - In OST: Mute all, Lower all hands, the People pane's restriction options and Lower hand, the tile menu's Mute participant and Lower hand.
+  - Before the setting goes on: ost-test3 schedules a test meeting with who can present set to ost-test2 only, and the lobby bypassed. Then these join:
+    - ost-test3 as organizer, in its own Chrome on winpc;
+    - an anonymous guest as attendee ("Zed Guest"), mic on, hand raised, in its own Chrome on winpc;
+    - ost-test2 as presenter in Teams desktop (testpc2) and in OST from main (a second test2 endpoint).
+  - Before picture: both test2 clients' controls for the guest, listed and grabbed:
+    - the tile menu (⋯) and the roster entry's menu: Mute participant, Disable mic, Disable camera, Lower hand;
+    - the participants pane: Mute all, the attendee options, Lower all hands;
+    - the role items (Make an attendee or presenter, Remove from meeting), which the presenter-role-reduction page lists too.
+  - The window: test-infra arms the revert as a systemd timer first, then sets the value. The capability is per meeting and read at join, so both test2 clients leave and rejoin, and each reads its capability: OST's calls.callPresenterLimited and Teams' meetingCapability over CDP, read-only. Then the after picture of the same list. Then the revert, and test-infra's read-back.
+  - Clean-up: every client leaves, the meeting is ended and deleted, the guest's Chrome profile is removed, and Teams desktop ends on Light, muted.
 <!-- SECTION:NOTES:END -->

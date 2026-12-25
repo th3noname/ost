@@ -43,6 +43,7 @@ fn outgoing() -> Outgoing {
         reply_permission: String::new(),
         cross_post_channels: Vec::new(),
         in_channel: false,
+        local_files: Vec::new(),
     }
 }
 
@@ -71,6 +72,43 @@ async fn schedule_posts_the_draft_and_reads_its_id() {
     assert_eq!(schedule(&client, &outgoing(), 1).await.unwrap(), "");
     server.on("POST", DRAFTS, |_| Reply::status(400));
     assert!(schedule(&client, &outgoing(), 1).await.is_err());
+}
+
+/// TASK-1079: a post for other channels too is refused before any
+/// request, scheduled or edited (a scheduled draft can't cross-post, so it
+/// would reach this channel alone); a post for this channel goes.
+#[tokio::test]
+async fn a_post_for_other_channels_is_never_scheduled() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.on("POST", DRAFTS, |_| Reply::json(201, json!({"id": "333"})));
+    server.on("PUT", &format!("{DRAFTS}/1794321304556"), |_| {
+        Reply::status(200)
+    });
+    let mut o = outgoing();
+    o.conversation_id = "19:general@thread.tacv2".into();
+    o.subject = "Plans".into();
+    o.cross_post_channels = vec!["19:other@thread.tacv2".into()];
+    let err = schedule(&client, &o, 1_794_326_400_000).await.unwrap_err();
+    assert!(err.to_string().contains("other channels"), "{err}");
+    assert!(
+        edit(&client, "1794321304556", &o, 1_794_326_400_000)
+            .await
+            .is_err()
+    );
+    assert!(server.requests_to(DRAFTS).is_empty());
+    assert!(
+        server
+            .requests_to(&format!("{DRAFTS}/1794321304556"))
+            .is_empty()
+    );
+    // This channel alone: scheduled as before.
+    o.cross_post_channels.clear();
+    assert_eq!(
+        schedule(&client, &o, 1_794_326_400_000).await.unwrap(),
+        "333"
+    );
+    assert_eq!(server.requests_to(DRAFTS).len(), 1);
 }
 
 #[tokio::test]

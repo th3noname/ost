@@ -16,7 +16,8 @@
 #
 # FUZZ_FEATURES (default "video") are the fuzz crate's features: "video"
 # needs the camera and codec build dependencies; set it empty without them
-# (the h264_depacketizer target is then left out).
+# (the targets fuzz/Cargo.toml gives required-features = ["video"], such as
+# h264_depacketizer, h264_headers and mjpeg_headers, are then left out).
 set -eu
 secs=${1:?usage: fuzz/run.sh SECONDS [SHARD SHARDS] [TARGET...]}
 shift
@@ -33,7 +34,14 @@ toolchain=${FUZZ_TOOLCHAIN:-nightly}
 cd "$(dirname "$0")/.."
 
 all=$(cargo "+$toolchain" fuzz list)
-[ -n "$features" ] || all=$(printf '%s\n' "$all" | grep -vx h264_depacketizer)
+# Without the video feature, the targets that require it can't run: which
+# they are comes from fuzz/Cargo.toml, so a new one is left out too.
+if [ -z "$features" ]; then
+  video_only=$(awk '/^\[\[bin\]\]/ { name = "" }
+    /^name *= */ { gsub(/"/, "", $3); name = $3 }
+    /^required-features *=.*"video"/ && name != "" { print name }' fuzz/Cargo.toml)
+  all=$(printf '%s\n' "$all" | grep -vxF "$video_only" || true)
+fi
 if [ $# -gt 0 ]; then
   picked="$*"
 else

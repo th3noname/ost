@@ -12,13 +12,15 @@ import QtQuick
 // name is Teams' aria label for the trust level, "External unfamiliar".
 Rectangle {
     id: badge
+    /// The window's theme, typed: read it as badge.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     width: row.width + 10; height: 24; radius: 4
-    color: theme.pick("#616161", "#ADADAD", "#FFFFFF")
+    color: badge.th.pick("#616161", "#ADADAD", "#FFFFFF")
     Row {
         id: row
         x: 4; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "people-error-16-filled"; size: 16; color: theme.pick("#FFFFFF", "#000000", "#000000") }
-        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("External"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.pick("#FFFFFF", "#000000", "#000000") }
+        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "people-error-16-filled"; size: 16; color: badge.th.pick("#FFFFFF", "#000000", "#000000") }
+        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("External"); font.family: badge.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: badge.th.pick("#FFFFFF", "#000000", "#000000") }
     }
     Accessible.role: Accessible.StaticText
     Accessible.name: qsTr("External unfamiliar", "people:kgtydtx")

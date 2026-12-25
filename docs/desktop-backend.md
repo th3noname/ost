@@ -174,6 +174,22 @@ files compiled on cargo's jobs at once when it isn't. A Rust-side change of
 any domain, Backend included, now rebuilds in 240 s instead of 396 s (−39%;
 the build script 125 s instead of 285 s). A QML change compiles all of the
 QML again, but in parallel.
+**A memory limit per QML file (TASK-1017).** The same step reads each
+qmlcachegen's own peak memory (from its own wait4, on Linux and macOS) and
+names any QML file that needed more than `OST_QMLCACHEGEN_LIMIT_MB` (default
+2048) in a cargo warning. Qt 6.10.2's ahead-of-time compiler took 8.9 GB,
+every time, for the release branches' single 1.7 MB HarnessTimers.qml
+(TASK-0991; `--only-bytecode` 0.09 GB) and a 10 GB build box OOM-killed it;
+main is fine since TASK-0866 split that file (the largest is now about
+0.7 GB). A build at home only warns, whatever its Qt; CI sets
+`OST_QMLCACHEGEN_LIMIT_FAIL=1`, which turns a file over the limit into a
+failed build that names it. Each file's measured peak is kept with the
+outputs, so a build that reuses them (no QML changed) checks them against the
+current limit and switch as well. A qmlcachegen killed by a signal says so,
+with the memory it had reached. The vendored crate isn't a workspace member, and
+cargo won't build it in place from its own manifest (it sees the OST
+workspace above it), so its own tests run from a copy outside the tree:
+`cp -r vendor/qt-build-utils /tmp/qbu && cp Cargo.lock /tmp/qbu/ && (cd /tmp/qbu && cargo test ost_)` (its four tests).
 
 ## What the split does to start-up and idle memory
 

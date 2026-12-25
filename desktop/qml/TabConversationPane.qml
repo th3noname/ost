@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
+import com.ost.desktop
 
 // A channel tab's conversation, beside the channel (Teams' end-slot
 // conversation pane, measured on winpc 2026-11-09): 360 wide, a 0.67 px
@@ -43,16 +46,16 @@ Rectangle {
     property string openedChannel: ""
     property string openedRoot: ""
     onThreadKeyChanged: {
-        if (openedRoot) chatBackend.closeThreadWindow(openedChannel, openedRoot)
+        if (openedRoot) Backends.chat.closeThreadWindow(openedChannel, openedRoot)
         openedChannel = channelId; openedRoot = rootId
-        if (rootId) chatBackend.openThreadWindow(channelId, rootId)
+        if (rootId) Backends.chat.openThreadWindow(channelId, rootId)
     }
     onTabChanged: { starting = false; failed = false }
-    Component.onDestruction: if (openedRoot) chatBackend.closeThreadWindow(openedChannel, openedRoot)
+    Component.onDestruction: if (openedRoot) Backends.chat.closeThreadWindow(openedChannel, openedRoot)
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onChannelTabResultChanged() {
-            const r = JSON.parse(appHostBackend.channelTabResult || "{}")
+            const r = JSON.parse(Backends.appHost.channelTabResult || "{}")
             if (r.op !== "converse" || !tabConversation.tab || r.tab !== tabConversation.tab.id) return
             tabConversation.starting = false
             if (r.ok && r.root) { tabConversation.startedFor = r.tab; tabConversation.startedRoot = r.root } else tabConversation.failed = true
@@ -61,12 +64,12 @@ Rectangle {
     function start() {
         if (!tab || starting) return
         starting = true; failed = false
-        appHostBackend.channelTabChange("converse", teamId, channelId, tab.id, "")
+        Backends.appHost.channelTabChange("converse", teamId, channelId, tab.id, "")
     }
     function startForTest() { start() }
     function conversationForTest() { return thread }
 
-    Rectangle { width: 0.67; height: parent.height; color: tabConversation.th.divider; z: 5 }
+    Rectangle { width: tabConversation.th.tableBorder; height: parent.height; color: tabConversation.th.divider; z: 5 }
 
     // Before the conversation starts.
     Item {
@@ -93,7 +96,7 @@ Rectangle {
                 TapHandler { onTapped: tabConversation.closed() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: tabConversation.th.divider }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: tabConversation.th.tableBorder; color: tabConversation.th.divider }
         }
         Column {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -167,14 +170,14 @@ Rectangle {
                 myName: tabConversation.myName
                 linkedTabs: tabConversation.channelTabs
                 messages: {
-                    const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
+                    const all = Backends.chat.threadWindowsJson ? JSON.parse(Backends.chat.threadWindowsJson) : {}
                     return all[tabConversation.threadKey] || []
                 }
                 onClosePane: tabConversation.closed()
                 onOpenLinkedTab: id => tabConversation.openTab(id)
-                onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
-                onDeleteMessage: id => chatBackend.deleteMessage(id)
-                onEditMessage: (id, text) => chatBackend.editMessage(id, text)
+                onReact: (id, key, on) => Backends.chat.toggleReaction(id, key, on)
+                onDeleteMessage: id => Backends.chat.deleteMessage(id)
+                onEditMessage: (id, text) => Backends.chat.editMessage(id, text)
             }
         }
     }

@@ -2,9 +2,10 @@
 id: TASK-0890
 title: Don't list chats with no last message, as Teams' chat list rule does
 status: In Progress
-assignee: []
+assignee:
+  - '@claude-coverage'
 created_date: '2026-12-18T22:17:00Z'
-updated_date: '2026-12-19T16:06:00Z'
+updated_date: '2026-12-25T04:23:00Z'
 labels:
   - parity
   - desktop
@@ -52,4 +53,6 @@ Built so far (PR to follow): AC #1 and #2 done; AC #3 and #5 built with their un
   - Badge: OST 29, Teams web's folded Chats 27, at 12:24, 12:31 and 12:33. Teams' 27 bold chats are all among OST's 29; the two extras aren't in Teams web's rows at all, so Teams leaves them out of the list rather than muting them. Their cause is a task of its own.
 
 Built so far (#767, 2026-12-19): rule 1 (a chat with no last message isn't listed, Teams' exceptions kept, a chat you opened or made this sign-in listed), with its unit tests and the chat-empty flow in the Coverage job: AC #3. Rule 3 (Teams' declined-meeting condition, the RSVP and unhide time from the CSA sync, synced at each start and every 30 minutes as Teams does, an old kept file synced clean once), with its unit and net tests: AC #5's declined part; AC #5 stays open for the meeting chats Teams leaves out that aren't declined. Open: AC #4 (the badge, 29 against 27) and the live check that CSA's delta carries an RSVP-only change (membership blocked it on 2026-12-19).
+
+- Teams desktop beside it, 2026-12-25 00:17 UTC (slot A+B, testpc2, Teams 26334.1708 with its own store, OST Test 2): it lists the chats whose newest message is only a control message, which OST (main be65f3dcb) leaves out as fresh Teams does: OST TEST 908 new 1934 (no message), OST-TEST smri (User joined), seven 'Meeting with OST Test 2' meeting chats (User joined, 12/22 and 12/23) and OST cold-start check (User added). Kept as decided (as a fresh Teams); no code change.
 <!-- SECTION:NOTES:END -->

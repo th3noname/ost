@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' code block (code-block-editor-deserialized), in a message: a 32 px
@@ -66,7 +67,7 @@ Item {
             color: copyHover.hovered ? codeCard.th.menuHover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "copy-20"; size: 20; color: codeCard.th.onFill(hcFill6, codeCard.th.textStrong) }
             HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: backend.copyText(codeCard.code.text || "") }
+            TapHandler { onTapped: Backends.core.copyText(codeCard.code.text || "") }
             ToolTip.visible: copyHover.hovered
             ToolTip.text: qsTr("Copy")
             Accessible.role: Accessible.Button

@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Report a concern about someone on Teams free (a personal account's
@@ -59,10 +60,10 @@ Popup {
     function send() {
         if (!reason || sending) return
         sending = true; error = ""; seq++
-        backend.eventsRequest("tflReportUser", reqId, JSON.stringify({ mri: mri, category: reason, notes: details.text }))
+        Backends.core.eventsRequest("tflReportUser", reqId, JSON.stringify({ mri: mri, category: reason, notes: details.text }))
     }
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id !== root.reqId) return
             root.sending = false
@@ -167,7 +168,7 @@ Popup {
                 x: 25; y: parent.height - 85; width: 550; wrapMode: Text.Wrap
                 text: qsTr("Please do not provide any personal or sensitive information.") + " <a href=\"https://go.microsoft.com/fwlink/?LinkId=521839\">" + qsTr("Privacy and cookies") + "</a>"
                 textFormat: Text.StyledText; linkColor: root.th.brandForeground1
-                onLinkActivated: l => backend.openExternal(l)
+                onLinkActivated: l => Backends.core.openExternal(l)
                 font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             }
@@ -188,7 +189,7 @@ Popup {
                 width: parent.width; wrapMode: Text.Wrap
                 text: qsTr("Thank you for reporting a concern to Microsoft. We take your safety seriously and are investigating your submission in accordance with our %1.").arg("<a href=\"https://go.microsoft.com/fwlink/?linkid=2112224\">" + qsTr("Code of Conduct") + "</a>")
                 textFormat: Text.StyledText; linkColor: root.th.brandForeground1
-                onLinkActivated: l => backend.openExternal(l)
+                onLinkActivated: l => Backends.core.openExternal(l)
                 font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
             }
             Item { width: 1; height: 16 }

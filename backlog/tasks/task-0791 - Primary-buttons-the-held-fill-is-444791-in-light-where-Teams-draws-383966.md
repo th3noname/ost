@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-13T22:47:00Z'
-updated_date: '2026-12-13T23:27:00Z'
+updated_date: '2026-12-24T06:06:00Z'
 labels:
   - qml
   - bug
@@ -24,7 +24,7 @@ Teams' Fluent primary buttons are #383966 while held, in light and dark (BrandBa
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Each listed button's held fill matches Teams in light, dark and High contrast (checked against Teams)
-- [ ] #2 A test covers the held fill
+- [x] #2 A test covers the held fill
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -40,4 +40,6 @@ Teams' Fluent primary buttons are #383966 while held, in light and dark (BrandBa
 <!-- SECTION:NOTES:BEGIN -->
 - Measured in Teams web as OST Test 6 on 2026-12-13 on two Fluent primary buttons: a channel's Post in channel (light and dark) and the profile card's Check your own settings (light, dark and Teams' High contrast theme): held #383966 in light and dark, #1AEBFF in High contrast, the same BrandBackgroundPressed token. The listed surfaces are Fluent primary buttons (their QML comments name Fluent's primary button), so they take the same held fill.
 - ProfileCard and ContextlessDialog are TASK-0788's (their held fill never showed at all); that PR uses the same colours.
+
+Closing sweep 2026-12-24: #2 on main (2e8b33897): desktop/tests/tst_primary_button_pressed.qml (test_light, test_dark, test_highContrast) and brand_pressed.test.mjs. Not proven: #1, Teams was measured on two surfaces only (Post in channel, profile card), not each listed button's.
 <!-- SECTION:NOTES:END -->

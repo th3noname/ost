@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 
 // The title row of Teams' child windows (title-bar of the Help window and
@@ -29,6 +30,8 @@ import QtQuick.Window
 // moves down for it, as Teams' notification area pushes the page down.
 Rectangle {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property string title: ""
     /// The window kept on top.
     property bool pinned: false
@@ -55,7 +58,7 @@ Rectangle {
     implicitHeight: 32 + otherDevice.height
     height: implicitHeight
     // Teams' window chrome (#EBEBEB, measured).
-    color: theme.chrome
+    color: root.th.chrome
 
     // The app's zoom (the main window's), applied to this window.
     readonly property var app: typeof window !== "undefined" ? window : null
@@ -94,10 +97,10 @@ Rectangle {
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: root.title
-        font.family: theme.font; font.pixelSize: 12
+        font.family: root.th.font; font.pixelSize: 12
         font.weight: root.meetingTitle ? Font.DemiBold : Font.Normal
         // Teams greys the title while its window is inactive (#BDBDBD).
-        color: root.hostWindow && !root.hostWindow.active ? theme.disabled : theme.text
+        color: root.hostWindow && !root.hostWindow.active ? root.th.disabled : root.th.text
     }
     Row {
         id: trail
@@ -108,8 +111,8 @@ Rectangle {
         id: more
         anchors.right: parent.right; anchors.rightMargin: 8; y: 4.42
         width: 24; height: 23.33; radius: 4
-        color: moreHover.hovered || menu.opened ? theme.hover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(more, theme.textSecondary) }
+        color: moreHover.hovered || menu.opened ? root.th.hover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(more, root.th.textSecondary) }
         HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.settingsMenuForTest() }
         Accessible.role: Accessible.Button
@@ -126,15 +129,15 @@ Rectangle {
                 { zoom: true, label: qsTr("Zoom"), percent: root.zoomPercent },
                 { separator: true },
                 { label: qsTr("Report a problem"), icon: "bug-20", keys: "Ctrl+Alt+Shift+R" }]
-        onPicked: i => i === 0 ? root.togglePin() : backend.requestFeedback("problem", root.title, "")
+        onPicked: i => i === 0 ? root.togglePin() : Backends.core.requestFeedback("problem", root.title, "")
         onZoomPicked: a => root.zoomAction(a)
     }
     Shortcut { sequence: "Ctrl+Shift+T"; onActivated: root.togglePin() }
-    Shortcut { sequence: "Ctrl+Alt+Shift+R"; onActivated: backend.requestFeedback("problem", root.title, "") }
+    Shortcut { sequence: "Ctrl+Alt+Shift+R"; onActivated: Backends.core.requestFeedback("problem", root.title, "") }
     Shortcut { sequences: ["Ctrl+=", "Ctrl++"]; onActivated: root.zoomAction("in") }
     Shortcut { sequence: "Ctrl+-"; onActivated: root.zoomAction("out") }
     Shortcut { sequence: "Ctrl+0"; onActivated: root.zoomAction("reset") }
-    Rectangle { y: 31.33; width: parent.width; height: 0.67; color: Qt.rgba(0, 0, 0, 0.06) }
+    Rectangle { y: 31.33; width: parent.width; height: root.th.tableBorder; color: Qt.rgba(0, 0, 0, 0.06) }
     readonly property Item otherDeviceBanner: otherDevice
     OtherDeviceBanner { id: otherDevice; y: 32; width: parent.width }
 }

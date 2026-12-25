@@ -404,12 +404,22 @@ impl QtBuild {
                 .first()
                 .and_then(|p| p.qml_cache_path.parent())
                 .map(|d| d.join(format!(".ost-inputs-{qml_uri_underscores}")));
+            // OST (TASK-1017): each file's measured peak, kept with the stamp, so a
+            // build that reuses the outputs checks them against today's limit too.
+            let peaks_file = stamp.as_ref().map(|s| s.with_extension("peaks"));
+            let kept_peaks = peaks_file
+                .as_ref()
+                .and_then(|f| std::fs::read_to_string(f).ok())
+                .and_then(|text| qmlcachegen_peaks_parse(&text));
             let up_to_date = stamp
                 .as_ref()
                 .and_then(|s| std::fs::read_to_string(s).ok())
                 .is_some_and(|old| old == fingerprint)
+                && kept_peaks.is_some()
                 && products.iter().all(|p| p.qml_cache_path.is_file());
-            if !up_to_date {
+            if up_to_date {
+                qmlcachegen_memory_check(&kept_peaks.unwrap_or_default());
+            } else {
                 if let Some(s) = &stamp {
                     let _ = std::fs::remove_file(s);
                 }
@@ -420,15 +430,30 @@ impl QtBuild {
                     .unwrap_or(1)
                     .max(1);
                 let next = std::sync::atomic::AtomicUsize::new(0);
+                // OST (TASK-1017): each run's own peak memory, checked after the stage.
+                let peaks = std::sync::Mutex::new(Vec::new());
                 std::thread::scope(|scope| {
                     for _ in 0..jobs.min(qml_files.len()).max(1) {
                         scope.spawn(|| loop {
                             let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             let Some(file) = qml_files.get(i) else { break };
-                            qmlcachegen.compile(qml_cache_args.clone(), file.get_path());
+                            let (_, peak_kib) = qmlcachegen
+                                .compile_measured(qml_cache_args.clone(), file.get_path());
+                            if let Some(k) = peak_kib {
+                                peaks
+                                    .lock()
+                                    .expect("qmlcachegen peaks lock")
+                                    .push((file.get_path().to_path_buf(), k));
+                            }
                         });
                     }
                 });
+                let peaks = peaks.into_inner().expect("qmlcachegen peaks lock");
+                if let Some(f) = &peaks_file {
+                    std::fs::write(f, qmlcachegen_peaks_text(&peaks))
+                        .expect("Could not write qmlcachegen peaks");
+                }
+                qmlcachegen_memory_check(&peaks);
                 if let Some(s) = &stamp {
                     std::fs::write(s, &fingerprint).expect("Could not write qmlcachegen stamp");
                 }
@@ -440,9 +465,8 @@ impl QtBuild {
 
             // If there are no QML files there is nothing for qmlcachegen to run with
             if !qml_files.is_empty() {
-                qmlcachegen_file_paths.push(
-                    qmlcachegen.compile_loader(qml_cache_args.clone(), &qml_resource_paths),
-                );
+                qmlcachegen_file_paths
+                    .push(qmlcachegen.compile_loader(qml_cache_args.clone(), &qml_resource_paths));
             }
         }
 
@@ -554,4 +578,106 @@ fn qmlcachegen_inputs<'a>(
         add(&mut h, &std::fs::read(f).unwrap_or_default());
     }
     format!("{h:016x}")
+}
+
+/// OST (TASK-1017, from TASK-0991): every QML file whose qmlcachegen's own peak resident set size
+/// passed OST_QMLCACHEGEN_LIMIT_MB (default 2048) gets a cargo:warning naming it (Qt 6.10.2's
+/// ahead-of-time compiler took 8.9 GB for the release branches' unsplit 1.7 MB HarnessTimers.qml,
+/// and a 10 GB build box OOM-killed it). Only with OST_QMLCACHEGEN_LIMIT_FAIL=1, which CI sets, does
+/// such a file fail the build: somebody building at home with another Qt gets the warning, never a
+/// failed build.
+fn qmlcachegen_memory_check(peaks: &[(PathBuf, u64)]) {
+    println!("cargo::rerun-if-env-changed=OST_QMLCACHEGEN_LIMIT_MB");
+    println!("cargo::rerun-if-env-changed=OST_QMLCACHEGEN_LIMIT_FAIL");
+    let limit_mb = std::env::var("OST_QMLCACHEGEN_LIMIT_MB")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|&mb| mb > 0)
+        .unwrap_or(2048);
+    let fail = std::env::var("OST_QMLCACHEGEN_LIMIT_FAIL").is_ok_and(|v| v.trim() == "1");
+    let over = qmlcachegen_over_limit(peaks, limit_mb);
+    for line in &over {
+        println!("cargo::warning={line}");
+    }
+    assert!(
+        !fail || over.is_empty(),
+        "qmlcachegen needed more than {limit_mb} MB (OST_QMLCACHEGEN_LIMIT_MB) for {} QML file(s); split them (OST_QMLCACHEGEN_LIMIT_FAIL=1 makes this an error):\n{}",
+        over.len(),
+        over.join("\n")
+    );
+}
+
+/// The peaks file kept with the stamp: one "<KiB>\t<file>" line per measured file.
+fn qmlcachegen_peaks_text(peaks: &[(PathBuf, u64)]) -> String {
+    peaks
+        .iter()
+        .map(|(file, kib)| format!("{kib}\t{}\n", file.display()))
+        .collect()
+}
+
+/// [qmlcachegen_peaks_text] read back; None when a line is malformed (the outputs are
+/// then compiled and measured again).
+fn qmlcachegen_peaks_parse(text: &str) -> Option<Vec<(PathBuf, u64)>> {
+    text.lines()
+        .map(|line| {
+            let (kib, file) = line.split_once('\t')?;
+            Some((PathBuf::from(file), kib.parse().ok()?))
+        })
+        .collect()
+}
+
+/// The files above `limit_mb`, largest first, one line each: "<GB> GB for <file>".
+fn qmlcachegen_over_limit(peaks: &[(PathBuf, u64)], limit_mb: u64) -> Vec<String> {
+    let mut over: Vec<&(PathBuf, u64)> = peaks
+        .iter()
+        .filter(|(_, kib)| *kib > limit_mb * 1024)
+        .collect();
+    over.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    over.iter()
+        .map(|(file, kib)| {
+            format!(
+                "qmlcachegen needed {:.1} GB for {} (over OST_QMLCACHEGEN_LIMIT_MB={limit_mb}; TASK-1017)",
+                *kib as f64 / 1_048_576.0,
+                file.display()
+            )
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod ost_qmlcachegen_limit_tests {
+    use super::{qmlcachegen_over_limit, qmlcachegen_peaks_parse, qmlcachegen_peaks_text};
+    use std::path::PathBuf;
+
+    #[test]
+    fn only_files_over_the_limit_are_named_largest_first() {
+        let peaks = vec![
+            (PathBuf::from("qml/Main.qml"), 690_000),
+            (PathBuf::from("qml/HarnessTimers.qml"), 9_370_000),
+            (PathBuf::from("qml/CallWindow.qml"), 2_200_000),
+            (PathBuf::from("qml/Edge.qml"), 2048 * 1024),
+        ];
+        let over = qmlcachegen_over_limit(&peaks, 2048);
+        assert_eq!(over.len(), 2, "{over:?}");
+        assert!(
+            over[0].starts_with("qmlcachegen needed 8.9 GB for qml/HarnessTimers.qml"),
+            "{over:?}"
+        );
+        assert!(over[1].contains("qml/CallWindow.qml"), "{over:?}");
+        assert!(qmlcachegen_over_limit(&peaks, 10_000).is_empty());
+    }
+
+    #[test]
+    fn kept_peaks_read_back_so_a_reused_build_is_checked_too() {
+        let peaks = vec![
+            (PathBuf::from("qml/Main.qml"), 690_000),
+            (PathBuf::from("qml/a dir/HarnessTimers.qml"), 9_370_000),
+        ];
+        let back = qmlcachegen_peaks_parse(&qmlcachegen_peaks_text(&peaks)).expect("parses");
+        assert_eq!(back, peaks);
+        assert_eq!(qmlcachegen_over_limit(&back, 2048).len(), 1);
+        assert_eq!(qmlcachegen_peaks_parse(""), Some(vec![]));
+        assert_eq!(qmlcachegen_peaks_parse("12qml/Main.qml\n"), None);
+        assert_eq!(qmlcachegen_peaks_parse("x\tqml/Main.qml\n"), None);
+    }
 }

@@ -115,7 +115,7 @@ Item {
             Accessible.name: qsTr("Dismiss")
         }
         Accessible.role: Accessible.AlertMessage
-        Accessible.name: heading.text + " " + (root.failure ? root.failure.text : root.info ? root.info.text.replace(/<[^>]*>/g, "") : "")
+        Accessible.name: heading.text + " " + (root.failure ? root.failure.text : root.info ? root.th.plain(root.info.text) : "")
     }
 
     // Teams' recording consent dialogs (Fluent dialog, 600 wide, padding 32).

@@ -84,6 +84,11 @@ pub mod qobject {
         /// A calendar window closed: its range and events go.
         #[qinvokable]
         fn close_calendar_window(self: Pin<&mut CalendarBackend>, key: &QString);
+        /// The event form's words for a series' kept repeat (TASK-1065):
+        /// {read, recurrence, marks: [interval set, range set, start set],
+        /// start} to Teams' sentence for the rule a save sends ("" for none).
+        #[qinvokable]
+        fn kept_repeat_text(self: &CalendarBackend, args_json: &QString) -> QString;
         /// The calendar's actions, as Teams' calendar does them (src/api/calendar.rs):
         /// "detail" {id}, "respond" {id, response, send, note}, "schedule"
         /// {form}, "update" {id, form}, "cancel" {event, teamId, note, scope},
@@ -384,8 +389,8 @@ impl qobject::CalendarBackend {
             }
             .await;
             let msg = match result {
-                Ok(path) => {
-                    tracing::info!(path = %path.display(), "attendance report saved");
+                Ok(_) => {
+                    tracing::info!("attendance report saved");
                     file_downloaded(true)
                 }
                 Err(e) => {
@@ -555,6 +560,13 @@ impl qobject::CalendarBackend {
                 }
             }
         });
+    }
+
+    pub fn kept_repeat_text(&self, args_json: &QString) -> QString {
+        QString::from(calendar_logic::kept_repeat_text(
+            &args_json.to_string(),
+            &teams_cli::clock::local_zone(),
+        ))
     }
 
     pub fn close_calendar_window(mut self: Pin<&mut Self>, key: &QString) {
@@ -800,11 +812,17 @@ impl qobject::CalendarBackend {
                         } else {
                             // Opened in its app: kept in OST's cache, one of the
                             // folders open_local_path opens.
-                            let d = ost_cache_dir().join("attachments");
-                            std::fs::create_dir_all(&d)?;
-                            d
+                            // (This profile's own folder, gone at sign-out:
+                            // TASK-0996.)
+                            teams_cli::private_fs::account_dir("attachments")?
                         };
                         let path = teams_cli::api::files::save_unique(&dir, &s("name"), &bytes)?;
+                        // (Opened in its app: what OST wrote is recorded, so
+                        // one saved there since is kept at sign-out:
+                        // TASK-0998.)
+                        if !download && let Some(n) = path.file_name().and_then(|n| n.to_str()) {
+                            teams_cli::api::drive::record_copy(&dir, n);
+                        }
                         Ok(json!({ "path": path.display().to_string(), "download": download }))
                     }
                     // Tracking's Download as CSV (Outlook's event form): the
@@ -917,11 +935,24 @@ impl qobject::CalendarBackend {
                         Ok(json!({}))
                     }
                     // "start": Start meeting (joined now) rather than Get a
-                    // link to share.
+                    // link to share; the answer says which.
                     "meetNow" => {
+                        let start = args["start"].as_bool().unwrap_or(true);
                         let link = api::calendar::meet_now(&client, &s("subject")).await?;
-                        update_instant_meeting(link.clone(), s("subject"), args["start"].as_bool().unwrap_or(true));
-                        Ok(json!({ "joinUrl": link, "subject": s("subject") }))
+                        update_instant_meeting(link.clone(), s("subject"), start);
+                        Ok(json!({ "joinUrl": link, "subject": s("subject"), "start": start }))
+                    }
+                    // Start meeting after Get a link to share: that meeting,
+                    // not a new one (Teams' useStartInstantMeetingFromLink,
+                    // TASK-0976). Its chat gets its start time, as a Meet now
+                    // started at once does.
+                    "meetNowStart" => {
+                        let link = s("joinUrl");
+                        if api::calendar::meeting_thread_of(&link).is_none() {
+                            anyhow::bail!("Not a meeting link");
+                        }
+                        update_instant_meeting(link.clone(), s("subject"), true);
+                        Ok(json!({ "joinUrl": link, "subject": s("subject"), "start": true }))
                     }
                     // Meet ▸ Create a meeting link (Teams for personal use):
                     // a Meet now to share, its chat named.
@@ -1008,7 +1039,10 @@ impl qobject::CalendarBackend {
                     }
                     "schedule" => {
                         let form: api::calendar::MeetingForm = serde_json::from_value(args["form"].clone())?;
-                        let mut made = api::calendar::schedule(&client, &form, &me).await?;
+                        // (The Options pane's picks, set once it's made: TASK-1091.)
+                        let picked: Vec<(String, serde_json::Value)> = args["options"].as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+                        let picked: Vec<(&str, serde_json::Value)> = picked.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
+                        let mut made = api::calendar::schedule_with_options(&client, &form, &me, &picked).await?;
                         // (A work account's reads name events by Graph's
                         // immutable id: the copy shown at once takes it too,
                         // so opening or cancelling it works before a read.

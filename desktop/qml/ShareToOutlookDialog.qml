@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Share to Outlook (a chat message's ··· ▸ Share to Outlook), as Teams does
@@ -30,11 +31,11 @@ Item {
         busy = true
         events = events.concat(["start"])
         lastRequest = { threadId: root.threadId, messageId: m.id, bodyType: root.bodyType }
-        appHostBackend.appHostRequest("", root.threadId, "", "", "stoCreate", root.requestId + ":create", JSON.stringify({ messageId: m.id, bodyType: root.bodyType }))
+        Backends.appHost.appHostRequest("", root.threadId, "", "", "stoCreate", root.requestId + ":create", JSON.stringify({ messageId: m.id, bodyType: root.bodyType }))
     }
     function close() { if (dialog) dialog.close() }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onAppHostReply(id, json) {
             if (id === root.requestId + ":discard") { root.events = root.events.concat([JSON.parse(json).ok ? "discarded" : "discard failed"]); return }
             if (id !== root.requestId + ":create") return
@@ -59,7 +60,7 @@ Item {
             root.dialog.finished.connect(() => {
                 // Closed without sending: Teams discards the draft
                 // (deleteShareToOutlookEmailDraft).
-                if (root.emailId) appHostBackend.appHostRequest("", "", "", "", "stoDiscard", root.requestId + ":discard", JSON.stringify({ emailId: root.emailId }))
+                if (root.emailId) Backends.appHost.appHostRequest("", "", "", "", "stoDiscard", root.requestId + ":discard", JSON.stringify({ emailId: root.emailId }))
                 root.emailId = ""
                 var d = root.dialog; root.dialog = null
                 Qt.callLater(() => d.destroy())

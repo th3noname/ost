@@ -51,7 +51,7 @@ diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
 index 37e1cd4..4c3a938 100644
 --- a/src/core/CMakeLists.txt
 +++ b/src/core/CMakeLists.txt
-@@ -459,7 +459,6 @@ foreach(arch ${archs})
+@@ -458,7 +458,6 @@ foreach(arch ${archs})
                  use_gio=false
                  use_bundled_fontconfig=false
                  use_glib=false
@@ -59,7 +59,7 @@ index 37e1cd4..4c3a938 100644
                  is_cfi=false
                  use_ozone=true
                  ozone_auto_platforms=false
-@@ -468,6 +467,12 @@ foreach(arch ${archs})
+@@ -467,6 +466,12 @@ foreach(arch ${archs})
                  ozone_platform="qt"
                  ozone_extra_path="${CMAKE_CURRENT_LIST_DIR}/ozone/ozone_extra.gni"
              )
@@ -106,7 +106,7 @@ index e0cbe0a..24df845 100644
 +++ b/src/core/api/qwebenginewebauthuxrequest.cpp
 @@ -168,7 +168,10 @@
      \value Completed WebAuth request is completed. Close the WebAuth dialog.
-     \value [since 6.12] Discovery Authentication is requested. No devices are available, but once one is
+     \value [since 6.140] Discovery Authentication is requested. No devices are available, but once one is
             visible, for example by inserting a physical passkey device, authentication will
 -           continue.
 +           continue. When \l hybridQrCode is not empty, a phone can be used too: display the

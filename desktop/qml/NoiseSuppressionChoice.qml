@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 
+import com.ost.desktop
 // Teams' noise suppression choice in a call (358966 module 327752 `be`:
 // the Mic ▾ flyout and the Audio settings pane): under the Noise
 // suppression switch, where voice isolation is supported, a Fluent
@@ -23,13 +25,15 @@ import QtQuick
 // 4 down.
 Column {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The Noise suppression switch.
     property bool noiseOn: true
     /// The panes show the tooltips' info buttons; the flyout doesn't.
     property bool showInfo: false
     /// Joined with Room audio (Teams' isRoomAudioSelected).
     property bool roomAudio: false
-    readonly property var vi: callBackend.voiceIsolationJson ? JSON.parse(callBackend.voiceIsolationJson) : ({})
+    readonly property var vi: Backends.call.voiceIsolationJson ? JSON.parse(Backends.call.voiceIsolationJson) : ({})
     readonly property bool hasProfile: vi.profile === true
     readonly property bool isolation: hasProfile && vi.mode === "Pns"
     // Teams' useEffect: with Room audio, Voice isolation is put back to
@@ -42,13 +46,17 @@ Column {
     }
     function pick(mode) {
         console.warn("NOISE pick", mode)
-        settingsBackend.setSetting("noiseSuppressionMode", mode)
-        backend.applyVoiceIsolation()
+        Backends.settings.setSetting("noiseSuppressionMode", mode)
+        Backends.core.applyVoiceIsolation()
     }
     // Set from outside (the flyout's and pane's own InfoButton component).
     property Component infoButton: null
 
     Choice {
+        th: root.th
+        width: root.width
+        showInfo: root.showInfo
+        infoButton: root.infoButton
         label: qsTr("Background noise only")
         tooltip: qsTr("Enable this to enhance your microphone audio quality by removing background noise. <0>Learn more</0>").replace("<0>", "<a href=\"https://aka.ms/noisesuppression\">").replace("</0>", "</a>")
         checked: !root.isolation
@@ -56,6 +64,10 @@ Column {
         onPicked: root.pick("Auto")
     }
     Choice {
+        th: root.th
+        width: root.width
+        showInfo: root.showInfo
+        infoButton: root.infoButton
         label: qsTr("Voice isolation")
         tooltip: root.roomAudio ? qsTr("You are currently in a meeting with others nearby. Voice isolation is disabled for you to ensure everyone is heard.")
                                 : qsTr("Isolate your voice from background noise and other voices while speaking. Only your voice will be audible.")
@@ -66,23 +78,28 @@ Column {
 
     component Choice: Item {
         id: ch
+        /// The window's theme (the choice group's): read it as ch.th.<token>.
+        property Theme th
+        /// The group's info button, shown after the label when asked for.
+        property bool showInfo: false
+        property Component infoButton: null
         property string label
         property string tooltip
         property bool checked
         property bool usable: true
         signal picked()
-        width: root.width; height: 32
+        height: 32
         // Fluent's indicator: a thin ring (brand when picked, #616161 not,
         // the disabled stroke when off) and the 10 px dot.
         Rectangle {
             x: 8; y: 8; width: 16; height: 16; radius: 8
             color: "transparent"
             border.width: 0.67
-            border.color: !ch.usable ? theme.divider : ch.checked ? theme.checkedFill : hover.hovered ? theme.textStrong : theme.textSecondary
+            border.color: !ch.usable ? ch.th.divider : ch.checked ? ch.th.checkedFill : hover.hovered ? ch.th.textStrong : ch.th.textSecondary
             Rectangle {
                 visible: ch.checked
                 anchors.centerIn: parent; width: 10; height: 10; radius: 5
-                color: ch.usable ? theme.brandFill : theme.disabled
+                color: ch.usable ? ch.th.brandFill : ch.th.disabled
             }
         }
         // The radio itself (indicator and label) takes the click; the
@@ -100,13 +117,13 @@ Column {
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: ch.label
-                font.family: theme.font; font.pixelSize: 14
-                color: ch.usable ? theme.text : theme.disabled
+                font.family: ch.th.font; font.pixelSize: 14
+                color: ch.usable ? ch.th.text : ch.th.disabled
             }
             Loader {
                 y: -2
-                active: root.showInfo && !!root.infoButton
-                sourceComponent: root.infoButton
+                active: ch.showInfo && !!ch.infoButton
+                sourceComponent: ch.infoButton
                 onLoaded: item.info = Qt.binding(() => ch.tooltip)
             }
         }

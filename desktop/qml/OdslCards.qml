@@ -1,7 +1,9 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Shapes
 
@@ -31,6 +33,8 @@ import QtQuick.Shapes
 // The dates are the due date's local day, as Teams' new Date(due) gives.
 Column {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property var message: ({})
     property var host: null
     spacing: 8
@@ -47,39 +51,45 @@ Column {
         return out
     }
     readonly property bool shown: cards.length > 0
-    readonly property var peopleNames: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
-    function nameOf(mri) { return mri === backend.userMri ? backend.userName : (root.peopleNames[mri] || "") }
+    readonly property var peopleNames: Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({})
+    function nameOf(mri) { return mri === Backends.core.userMri ? Backends.core.userName : (root.peopleNames[mri] || "") }
     function str(c, key, dflt) { return (c && c.strings && c.strings[key]) || dflt }
     function day(due) { if (!due) return ""; const d = new Date(due); return isNaN(d) ? "" : (d.getMonth() + 1) + "/" + d.getDate() }
     function invoke(e, result) {
         if (root.host) root.host.suggestedAction(root.message, { kind: "odsl", statement: e.st.raw, statementIndex: e.si, suggestedActionIndex: e.ai, result: result })
     }
 
+    /// The Loader that draws one entry; its item reads the entry typed.
+    component EntryLoader: Loader { property var entry }
+
     Repeater {
         model: root.cards
-        Loader {
+        EntryLoader {
             required property var modelData
             width: root.width
             sourceComponent: modelData.c.kind === "plan" ? planComp : modelData.c.kind === "tasks" ? tasksComp : questionsComp
-            property var entry: modelData
+            entry: modelData
         }
     }
 
     // A due date: the calendar glyph and M/d.
     component DueDate: Row {
+        id: dueDate
+        /// The window's theme, typed: read it as dueDate.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string due
         spacing: 4
         height: 20
         Item {
             width: 24; height: 20
-            FluentIcon { anchors.centerIn: parent; size: 14; name: "calendar-ltr-16"; color: theme.pick("#BDBDBD", "#5C5C5C", "#FFFFFF") }
+            FluentIcon { anchors.centerIn: parent; size: 14; name: "calendar-ltr-16"; color: dueDate.th.pick("#BDBDBD", "#5C5C5C", "#FFFFFF") }
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: root.day(parent.due)
-            font.family: theme.font; font.pixelSize: 12; font.weight: Font.Medium
-            color: theme.text
+            font.family: dueDate.th.font; font.pixelSize: 12; font.weight: Font.Medium
+            color: dueDate.th.text
         }
         Accessible.role: Accessible.StaticText
         Accessible.name: qsTr("Due on %1", "messaging:kzaxss4q").replace("{{date}}", root.day(due))
@@ -87,6 +97,8 @@ Column {
     // A small Fluent button (24 tall, padding 0 8, 12 px).
     component SmallButton: Rectangle {
         id: btn
+        /// The window's theme, typed: read it as btn.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string label
         property string glyph
         property bool primary: false
@@ -94,20 +106,20 @@ Column {
         signal clicked()
         width: Math.max(glyph && !label ? 37.3 : 64, btnRow.implicitWidth + 17.3)
         height: 24; radius: 4
-        color: !enabled_ ? theme.bgDisabled : primary ? (btnHover.hovered ? theme.brandHover : theme.brandFill) : btnHover.hovered ? theme.rowHover : theme.surface
+        color: !enabled_ ? btn.th.bgDisabled : primary ? (btnHover.hovered ? btn.th.brandHover : btn.th.brandFill) : btnHover.hovered ? btn.th.rowHover : btn.th.surface
         border.width: 0.67
-        border.color: primary || !enabled_ ? "transparent" : theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+        border.color: primary || !enabled_ ? "transparent" : btn.th.pick("#D1D1D1", "#666666", "#FFFFFF")
         Row {
             id: btnRow
             anchors.centerIn: parent; spacing: 4
-            FluentIcon { visible: btn.glyph !== ""; anchors.verticalCenter: parent.verticalCenter; size: 20; name: btn.glyph; color: btn.enabled_ ? theme.onFill(btn, btn.primary ? "white" : theme.text) : theme.disabled }
+            FluentIcon { visible: btn.glyph !== ""; anchors.verticalCenter: parent.verticalCenter; size: 20; name: btn.glyph; color: btn.enabled_ ? btn.th.onFill(btn, btn.primary ? "white" : btn.th.text) : btn.th.disabled }
             Text {
                 visible: btn.label !== ""
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: btn.label
-                font.family: theme.font; font.pixelSize: 12
-                color: btn.enabled_ ? theme.onFill(btn, btn.primary ? "white" : theme.text) : theme.disabled
+                font.family: btn.th.font; font.pixelSize: 12
+                color: btn.enabled_ ? btn.th.onFill(btn, btn.primary ? "white" : btn.th.text) : btn.th.disabled
             }
         }
         HoverHandler { id: btnHover; enabled: btn.enabled_; cursorShape: Qt.PointingHandCursor }
@@ -119,7 +131,7 @@ Column {
         id: planComp
         Column {
             id: plan
-            readonly property var e: parent ? parent.entry : null
+            readonly property var e: (parent as EntryLoader)?.entry ?? null
             readonly property var c: e ? e.c : ({})
             readonly property bool saved: c.state === "SAVED"
             readonly property bool busy: c.action_status === "SAVING" || c.action_status === "DISCARDING"
@@ -146,9 +158,9 @@ Column {
                 Rectangle {
                     anchors.fill: parent
                     radius: 8
-                    color: theme.surface
+                    color: root.th.surface
                     border.width: plan.saved ? 0.67 : 0
-                    border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+                    border.color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
                 }
                 // The draft's dashed edge.
                 Shape {
@@ -157,7 +169,7 @@ Column {
                     preferredRendererType: Shape.CurveRenderer
                     ShapePath {
                         strokeWidth: 0.67
-                        strokeColor: theme.pick("#BDBDBD", "#5C5C5C", "#FFFFFF")
+                        strokeColor: root.th.pick("#BDBDBD", "#5C5C5C", "#FFFFFF")
                         fillColor: "transparent"
                         strokeStyle: ShapePath.DashLine
                         dashPattern: [4, 3]
@@ -170,8 +182,8 @@ Column {
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: plan.c.title || ""
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                    color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                    color: root.th.textSecondary
                     Accessible.role: Accessible.Heading
                 }
                 Flickable {
@@ -197,7 +209,7 @@ Column {
                                 Item {
                                     visible: taskRow.modelData.parent
                                     y: 4; width: 16; height: 20
-                                    FluentIcon { anchors.centerIn: parent; size: 12; name: plan.collapsed[taskRow.modelData.t.task_id] ? "chevron-right-12" : "chevron-down-12"; color: theme.text }
+                                    FluentIcon { anchors.centerIn: parent; size: 12; name: plan.collapsed[taskRow.modelData.t.task_id] ? "chevron-right-12" : "chevron-down-12"; color: root.th.text }
                                     TapHandler {
                                         onTapped: { const o = Object.assign({}, plan.collapsed); o[taskRow.modelData.t.task_id] = !o[taskRow.modelData.t.task_id]; plan.collapsed = o }
                                     }
@@ -211,16 +223,16 @@ Column {
                                     textFormat: Text.PlainText
                                     text: taskRow.modelData.t.title
                                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                    font.family: theme.font; font.pixelSize: 14
+                                    font.family: root.th.font; font.pixelSize: 14
                                     font.weight: taskRow.modelData.parent ? Font.DemiBold : Font.Normal
-                                    color: theme.text
+                                    color: root.th.text
                                 }
                                 DueDate {
                                     visible: !!taskRow.modelData.t.due
                                     x: taskTitle.x; y: taskTitle.y + taskTitle.height + 4
                                     due: taskRow.modelData.t.due
                                 }
-                                Rectangle { y: parent.height - 0.67; width: parent.width; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+                                Rectangle { y: parent.height - 0.67; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
                             }
                         }
                     }
@@ -258,7 +270,7 @@ Column {
                     visible: plan.saved
                     glyph: "open-20"
                     label: root.str(plan.c, "ODSL_VIEW_IN_PLANNER_LABEL", qsTr("View in Planner", "messaging:kd5n2nr8"))
-                    onClicked: if (plan.c.plan_link) backend.openExternal(plan.c.plan_link)
+                    onClicked: if (plan.c.plan_link) Backends.core.openExternal(plan.c.plan_link)
                 }
             }
         }
@@ -268,7 +280,7 @@ Column {
         id: tasksComp
         Column {
             id: tasks
-            readonly property var e: parent ? parent.entry : null
+            readonly property var e: (parent as EntryLoader)?.entry ?? null
             readonly property var c: e ? e.c : ({})
             width: parent ? parent.width : 0
             spacing: 8
@@ -281,27 +293,27 @@ Column {
                     width: tasks.width
                     height: 8 + 19.3 + 4 + taskLink.height + 4 + 22.5 + 8 + 1.34
                     radius: 8
-                    color: theme.surface
-                    border.width: 0.67; border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+                    color: root.th.surface
+                    border.width: 0.67; border.color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
                     // The status tag.
                     Rectangle {
                         id: tag
                         x: 12.67; y: 8.67
                         width: tagRow.implicitWidth + 14 + 1.34; height: 19.3; radius: 4
-                        color: theme.pick("#F5F5F5", "#333333", "#000000")
+                        color: root.th.pick("#F5F5F5", "#333333", "#000000")
                         Row {
                             id: tagRow
                             anchors.centerIn: parent; spacing: 4
                             FluentIcon {
                                 anchors.verticalCenter: parent.verticalCenter; size: 12
                                 name: taskCard.status === "done" ? "checkmark-circle-16-filled" : taskCard.status === "progress" ? "circle-12" : "clock-12"
-                                color: taskCard.status === "done" ? theme.pick("#107C10", "#54B054", "#3FF23F") : theme.text
+                                color: taskCard.status === "done" ? root.th.pick("#107C10", "#54B054", "#3FF23F") : root.th.text
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: taskCard.status === "done" ? qsTr("Completed", "messaging:k98ed46r9") : taskCard.status === "progress" ? qsTr("In progress", "messaging:k2bo8zkqt") : qsTr("Not started", "messaging:k1a0xblcv")
-                                font.family: theme.font; font.pixelSize: 10
-                                color: theme.textStrong
+                                font.family: root.th.font; font.pixelSize: 10
+                                color: root.th.textStrong
                             }
                         }
                         Accessible.role: Accessible.StaticText
@@ -316,11 +328,11 @@ Column {
                         textFormat: Text.PlainText
                         text: taskCard.modelData.title
                         lineHeight: 16; lineHeightMode: Text.FixedHeight
-                        font.family: theme.font; font.pixelSize: 12
+                        font.family: root.th.font; font.pixelSize: 12
                         font.underline: linkHover.hovered
-                        color: theme.text
+                        color: root.th.text
                         HoverHandler { id: linkHover; enabled: !!taskCard.modelData.link; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { enabled: !!taskCard.modelData.link; onTapped: backend.openExternal(taskCard.modelData.link) }
+                        TapHandler { enabled: !!taskCard.modelData.link; onTapped: Backends.core.openExternal(taskCard.modelData.link) }
                         Accessible.role: Accessible.Link; Accessible.name: text
                     }
                     Row {
@@ -345,7 +357,7 @@ Column {
         id: questionsComp
         Column {
             id: ql
-            readonly property var e: parent ? parent.entry : null
+            readonly property var e: (parent as EntryLoader)?.entry ?? null
             readonly property var c: e ? e.c : ({})
             // Grouped by topic, in first-seen order.
             readonly property var groups: {
@@ -371,8 +383,8 @@ Column {
                         width: parent.width; wrapMode: Text.Wrap
                         textFormat: Text.PlainText
                         text: group.modelData.topic
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                        color: theme.text
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                        color: root.th.text
                     }
                     Repeater {
                         model: group.modelData.questions
@@ -382,11 +394,11 @@ Column {
                             width: group.width; wrapMode: Text.Wrap
                             textFormat: Text.StyledText
                             readonly property string who: (modelData.from || []).map(f => root.nameOf(f) || qsTr("Unknown user", "messaging:k5wwwkm51")).join(", ")
-                            text: (index + 1) + ". " + theme.esc(modelData.question)
-                                + (who ? " <font color=\"" + theme.textSecondary + "\">- " + theme.esc(who) + "</font>" : "")
+                            text: (index + 1) + ". " + root.th.esc(modelData.question)
+                                + (who ? " <font color=\"" + root.th.textSecondary + "\">- " + root.th.esc(who) + "</font>" : "")
                             lineHeight: 20; lineHeightMode: Text.FixedHeight
-                            font.family: theme.font; font.pixelSize: 14
-                            color: theme.text
+                            font.family: root.th.font; font.pixelSize: 14
+                            color: root.th.text
                         }
                     }
                 }

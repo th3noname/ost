@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Window
+import com.ost.desktop
 
 // Teams' "Activity in other accounts and orgs" (MTMA hub v2; measured on
 // winpc 2026-11-22 with OST Test 2 added to ost-test1): at the bottom of
@@ -52,10 +53,10 @@ Item {
     // every 5 s took the GUI thread ~40 ms each time; TASK-0492.)
     property string stamp: ""
     function refresh() {
-        const st = backend.hubStamp()
+        const st = Backends.core.hubStamp()
         if (st === stamp) return
         stamp = st
-        const a = backend.otherAccountsHubJson(), p = backend.pinnedOrgsJson()
+        const a = Backends.core.otherAccountsHubJson(), p = Backends.core.pinnedOrgsJson()
         if (a !== accountsText) { accountsText = a; try { accounts = JSON.parse(a) } catch (e) { accounts = [] } }
         if (p !== pinnedText) { pinnedText = p; try { pinned = JSON.parse(p) } catch (e) { pinned = [] } }
         // (an open org flyout follows its account's latest summary)
@@ -69,12 +70,12 @@ Item {
     function showOrg(account) { refresh(); flyout.tenant = account; flyout.openBeside() }
     function hide() { flyout.close(); simpleFlyout.close() }
     function pinOrg(account, on) {
-        backend.setOrgPinned(account.upn, on)
+        Backends.core.setOrgPinned(account.upn, on)
         refresh()
     }
     // (--pin-org)
     function pinFirstForTest() { const a = hubAccounts[0]; if (a) pinOrg(a, true); return a ? a.upn : "" }
-    function unpinAllForTest() { pinned.forEach(p => backend.setOrgPinned(p.upn, false)); refresh() }
+    function unpinAllForTest() { pinned.forEach(p => Backends.core.setOrgPinned(p.upn, false)); refresh() }
     function orgFlyoutForTest(i) { const p = pinned[i || 0]; if (p) showOrg(p); return !!p }
     // The flyout's parts (its list, footer and menus), once what it shows
     // is made; hubParts() makes it first.
@@ -128,10 +129,10 @@ Item {
     }
     function pick(account, item) {
         flyout.close()
-        if (item.kind === "chat") backend.openInAccount(account.profile, item.id, item.title)
-        else if (item.thread) backend.openInAccount(account.profile, item.thread, item.subtitle || item.actorName || "")
-        else if (item.actorOid) backend.openInAccount(account.profile, "chatwith:" + item.actorOid, item.actorName || "")
-        else backend.switchAccount(account.profile)
+        if (item.kind === "chat") Backends.core.openInAccount(account.profile, item.id, item.title)
+        else if (item.thread) Backends.core.openInAccount(account.profile, item.thread, item.subtitle || item.actorName || "")
+        else if (item.actorOid) Backends.core.openInAccount(account.profile, "chatwith:" + item.actorOid, item.actorName || "")
+        else Backends.core.switchAccount(account.profile)
     }
 
     // ---- the pinned orgs' tiles (Teams' launch tile, measured on winpc
@@ -231,7 +232,7 @@ Item {
     // the address 12, Switch and Pin), then a line per kind of activity
     // waiting there ("Unread chat messages", with its glyph in a 24 px
     // circle). Switch, or a line, opens that account's window. ----
-    readonly property bool simple: backend.personalAccount
+    readonly property bool simple: Backends.core.personalAccount
     /// The kinds of activity an account has waiting, as Teams words them.
     function kinds(a) {
         const items = (a.items || []).filter(i => i.unread)
@@ -283,7 +284,7 @@ Item {
                         width: parent.width; height: 54
                         Text { x: 16.67; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Activity in other accounts and orgs"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                     }
-                    Rectangle { width: parent.width; height: 0.67; color: root.th.divider }
+                    Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                     Repeater {
                         model: root.hubAccounts
                         Column {
@@ -316,7 +317,7 @@ Item {
                                     border.color: root.th.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 1
                                     Text { anchors.centerIn: parent; text: qsTr("Switch"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(switchBtn, root.th.text) }
                                     HoverHandler { id: swh; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: { simpleFlyout.close(); backend.switchAccount(sa.modelData.profile) } }
+                                    TapHandler { onTapped: { simpleFlyout.close(); Backends.core.switchAccount(sa.modelData.profile) } }
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Switch to %1").arg(sa.orgName)
                                 }
@@ -341,7 +342,7 @@ Item {
                                     }
                                     Text { x: 47; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: kindRow.modelData.label; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(kindRow, root.th.text) }
                                     HoverHandler { id: krh; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: { simpleFlyout.close(); backend.switchAccount(sa.modelData.profile) } }
+                                    TapHandler { onTapped: { simpleFlyout.close(); Backends.core.switchAccount(sa.modelData.profile) } }
                                     Accessible.role: Accessible.Button
                                     Accessible.name: kindRow.modelData.label
                                 }
@@ -444,7 +445,7 @@ Item {
                             onClicked: tenantMenu.opened ? tenantMenu.close() : tenantMenu.open()
                         }
                     }
-                    Rectangle { y: flyout.top; width: parent.width; height: 0.67; color: flyout.tenant ? root.th.stroke : root.th.divider }
+                    Rectangle { y: flyout.top; width: parent.width; height: root.th.tableBorder; color: flyout.tenant ? root.th.stroke : root.th.divider }
                     // The pills and Filter.
                     Row {
                         x: 16.67; y: flyout.top + 16.67
@@ -538,8 +539,8 @@ Item {
                                     x: 12.67; width: 352.67
                                     entry: modelData
                                     onPicked: root.pick(acct.modelData, modelData)
-                                    onCallBack: { flyout.close(); backend.openInAccount(acct.modelData.profile, "callback:" + modelData.actorOid, modelData.actorName || "") }
-                                    onChatWith: { flyout.close(); backend.openInAccount(acct.modelData.profile, "chatwith:" + modelData.actorOid, modelData.actorName || "") }
+                                    onCallBack: { flyout.close(); Backends.core.openInAccount(acct.modelData.profile, "callback:" + modelData.actorOid, modelData.actorName || "") }
+                                    onChatWith: { flyout.close(); Backends.core.openInAccount(acct.modelData.profile, "chatwith:" + modelData.actorOid, modelData.actorName || "") }
                                 }
                             }
                             Text {
@@ -556,7 +557,7 @@ Item {
                         id: footer
                         visible: flyout.scrolls
                         y: parent.height - 36.67; width: parent.width; height: 36.67
-                        Rectangle { width: parent.width; height: 0.67; color: root.th.divider }
+                        Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                         Row {
                             visible: !list.atYEnd
                             x: 16; anchors.verticalCenter: parent.verticalCenter
@@ -645,7 +646,7 @@ Item {
                             HubMenuRow {
                                 width: 238.67; icon: "arrow-right-20"; label: qsTr("Switch")
                                 disabled: !!flyout.tenant && !!flyout.tenant.current
-                                onClicked: { const p = flyout.tenant.profile; tenantMenu.close(); flyout.close(); backend.switchAccount(p) }
+                                onClicked: { const p = flyout.tenant.profile; tenantMenu.close(); flyout.close(); Backends.core.switchAccount(p) }
                             }
                             HubMenuRow {
                                 width: 238.67; icon: "pin-off-20"; label: qsTr("Unpin this org", "nova:k7lm8c4le")
@@ -687,7 +688,7 @@ Item {
                                     contentItem: Column {
                                         HubMenuRow {
                                             width: 238.67; icon: "arrow-right-20"; label: qsTr("Switch")
-                                            onClicked: { switchMenu.close(); orgMenu.close(); flyout.close(); backend.switchAccount(orgMenu.account.profile) }
+                                            onClicked: { switchMenu.close(); orgMenu.close(); flyout.close(); Backends.core.switchAccount(orgMenu.account.profile) }
                                         }
                                         // Its own app bar tile; off at two pinned orgs.
                                         HubMenuRow {

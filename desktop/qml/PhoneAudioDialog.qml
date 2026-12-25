@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls
 
 // Teams' "Use phone for audio" dialog (pstn-dialog-manager, measured in
@@ -66,22 +67,22 @@ Item {
     // formats it then); what Call me would do.
     function typeForTest(t) { numberBox.text = t; numberBox.forceActiveFocus() }
     function blurForTest() { numberBox.focus = false; card.forceActiveFocus() }
-    function stateForTest() { return JSON.stringify({ view: view, header: header, subheader: subheader, number: numberBox.text, callMe: JSON.parse(callBackend.phoneNumberCheck(numberBox.text)).enabled, favorites: favorites.length }) }
+    function stateForTest() { return JSON.stringify({ view: view, header: header, subheader: subheader, number: numberBox.text, callMe: JSON.parse(Backends.call.phoneNumberCheck(numberBox.text)).enabled, favorites: favorites.length }) }
     function callMe() {
-        const check = JSON.parse(callBackend.phoneNumberCheck(numberBox.text))
+        const check = JSON.parse(Backends.call.phoneNumberCheck(numberBox.text))
         if (!check.enabled) return
         saveFavorite(check.display)
-        callBackend.callMeBack(numberBox.text)
+        Backends.call.callMeBack(numberBox.text)
     }
     // Teams keeps up to ten numbers you had it call (pstn_favorite_numbers).
     readonly property var favorites: {
-        const v = settingsBackend.setting("phoneFavorites")
+        const v = Backends.settings.setting("phoneFavorites")
         return v ? v.split(",").filter(s => s.length > 0).slice(0, 10) : []
     }
     function saveFavorite(n) {
         const list = favorites
         if (!n || list.indexOf(n) >= 0) return
-        settingsBackend.setSetting("phoneFavorites", list.concat([n]).join(","))
+        Backends.settings.setSetting("phoneFavorites", list.concat([n]).join(","))
     }
 
     readonly property string header: calling ? qsTr("We are calling your phone")
@@ -169,7 +170,7 @@ Item {
                         selectByMouse: true
                         clip: true
                         // Teams formats the number once the box loses focus.
-                        onActiveFocusChanged: if (!activeFocus && text.length > 0) text = JSON.parse(callBackend.phoneNumberCheck(text)).display
+                        onActiveFocusChanged: if (!activeFocus && text.length > 0) text = JSON.parse(Backends.call.phoneNumberCheck(text)).display
                         onAccepted: root.callMe()
                         Keys.onEscapePressed: root.close()
                         Text {
@@ -198,7 +199,7 @@ Item {
                 Item { width: 1; height: 20 }
                 Rectangle {
                     id: callMeButton
-                    readonly property bool usable: JSON.parse(callBackend.phoneNumberCheck(numberBox.text)).enabled
+                    readonly property bool usable: JSON.parse(Backends.call.phoneNumberCheck(numberBox.text)).enabled
                     width: parent.width; height: 32; radius: 4
                     color: !usable ? root.th.bgDisabled : cmHover.hovered ? root.th.brandHover : root.th.brandFill
                     Text {
@@ -263,7 +264,7 @@ Item {
                         font.underline: tollHover.hovered
                         color: root.th.brandLink
                         HoverHandler { id: tollHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: backend.openExternal("tel:" + root.dial.toll) }
+                        TapHandler { onTapped: Backends.core.openExternal("tel:" + root.dial.toll) }
                         Accessible.role: Accessible.Link
                         Accessible.name: root.dial ? root.dial.tollAria : ""
                     }
@@ -284,7 +285,7 @@ Item {
                         font.underline: tollFreeHover.hovered
                         color: root.th.brandLink
                         HoverHandler { id: tollFreeHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: backend.openExternal("tel:" + root.dial.tollFree) }
+                        TapHandler { onTapped: Backends.core.openExternal("tel:" + root.dial.tollFree) }
                         Accessible.role: Accessible.Link
                         Accessible.name: root.dial ? root.dial.tollFreeAria : ""
                     }
@@ -303,7 +304,7 @@ Item {
                     font.underline: localHover.hovered
                     color: root.th.brandLink
                     HoverHandler { id: localHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.openExternal(root.dial.localNumbersUrl) }
+                    TapHandler { onTapped: Backends.core.openExternal(root.dial.localNumbersUrl) }
                     Accessible.role: Accessible.Link
                     Accessible.name: text
                 }
@@ -361,7 +362,7 @@ Item {
                         border.color: root.th.stroke; border.width: 1
                         Text { id: discText; anchors.centerIn: parent; text: qsTr("Disconnect"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
                         HoverHandler { id: discHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { callBackend.disconnectPhoneAudio(); root.close() } }
+                        TapHandler { onTapped: { Backends.call.disconnectPhoneAudio(); root.close() } }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Disconnect")
                     }

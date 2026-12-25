@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // The Events form's people and room pickers (Co-organizers, Presenters,
@@ -62,12 +63,12 @@ Item {
         if (!q) { results = []; searched = false; drop.close(); return }
         const id = "picker" + kind + (++seq)
         pending = id
-        if (kind === "rooms") backend.eventsRequest("searchRooms", id, JSON.stringify({ query: q, start: start, end: end, zone: zone }))
-        else backend.eventsRequest("searchPeople", id, JSON.stringify({ kind: kind, query: q }))
+        if (kind === "rooms") Backends.core.eventsRequest("searchRooms", id, JSON.stringify({ query: q, start: start, end: end, zone: zone }))
+        else Backends.core.eventsRequest("searchPeople", id, JSON.stringify({ kind: kind, query: q }))
     }
     function focusField() { input.forceActiveFocus() }
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id !== root.pending) return
             root.pending = ""

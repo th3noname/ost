@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
@@ -38,7 +39,7 @@ Item {
     function setPreview(on) {
         if (on === previewing) return
         previewing = on
-        callBackend.setCameraPreview(on)
+        Backends.call.setCameraPreview(on)
     }
     onVisibleChanged: if (!visible) setPreview(false)
 
@@ -153,7 +154,7 @@ Item {
             Row {
                 anchors.centerIn: parent
                 spacing: 8
-                BusyIndicator { width: 16; height: 16; running: !!videoEffects.avatarId && videoEffects.avatarCamera && root.applying && !callBackend.avatarDrawing(); visible: running }
+                BusyIndicator { width: 16; height: 16; running: !!videoEffects.avatarId && videoEffects.avatarCamera && root.applying && !Backends.call.avatarDrawing(); visible: running }
                 Text { text: qsTr("Apply avatars"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(applyButton, "white") }
             }
             HoverHandler { id: apHover; cursorShape: Qt.PointingHandCursor }

@@ -185,20 +185,18 @@ fn converting_at_half_size_is_converting_then_halving() {
 }
 
 /// A Motion JPEG frame (64x32, 4:2:0, ffmpeg's testsrc2 pattern) decoded
-/// at half size: what decoding at full size and then halving gives.
+/// at half size on the CPU: what decoding at full size and then halving
+/// gives. (Where the GPU decodes it, the frame is full size, for
+/// `camera::fit` to bring down; its chroma differs a little.)
 #[test]
 fn motion_jpeg_at_half_size_is_decoding_then_halving() {
     use crate::calling::webrtc_video::scale_i420;
     let jpeg = include_bytes!("testdata/test64x32.jpg");
-    let planes = [Plane {
-        data: jpeg,
-        stride: 0,
-    }];
-    let full = to_i420(PixelFormat::Mjpg, 0, 0, &planes).unwrap();
+    let full = mjpg_to_i420_cpu(jpeg, None).unwrap();
     assert_eq!((full.width, full.height), (64, 32));
-    let half = to_i420_for(PixelFormat::Mjpg, 0, 0, &planes, (32, 16)).unwrap();
+    let half = mjpg_to_i420_cpu(jpeg, Some((32, 16))).unwrap();
     assert_eq!((half.width, half.height), (32, 16));
     assert_eq!(half.data, scale_i420(&full.data, 64, 32, 32, 16));
-    let other = to_i420_for(PixelFormat::Mjpg, 0, 0, &planes, (48, 24)).unwrap();
+    let other = mjpg_to_i420_cpu(jpeg, Some((48, 24))).unwrap();
     assert_eq!(other.data, full.data);
 }

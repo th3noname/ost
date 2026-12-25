@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtCore
 import "calendar_layout.js" as Layout
@@ -69,16 +70,16 @@ Rectangle {
         if (!teamId || !channelId || !days.length) return
         generation++; loading = true
         const from = days[0], to = addDays(days[days.length - 1], 1)
-        chatBackend.channelAction("channel-meetings", teamId, channelId, JSON.stringify({ organizer: "", gen: generation, pane: instanceKey, from: from.getTime(), to: to.getTime() }))
+        Backends.chat.channelAction("channel-meetings", teamId, channelId, JSON.stringify({ organizer: "", gen: generation, pane: instanceKey, from: from.getTime(), to: to.getTime() }))
     }
     onDaysChanged: if (visible) load()
     onVisibleChanged: if (visible) { load(); scrollToWork() }
     onChannelIdChanged: { meetings = []; if (visible) load() }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
             let r = {}
-            try { r = JSON.parse(chatBackend.channelActionResult || "{}") } catch (e) { return }
+            try { r = JSON.parse(Backends.chat.channelActionResult || "{}") } catch (e) { return }
             if (r.op !== "channel-meetings" || r.channel !== tab.channelId) return
             if (r.ok && r.data && (r.data.gen !== tab.generation || r.data.pane !== tab.instanceKey)) return
             if (!r.ok && !tab.loading) return

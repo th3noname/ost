@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
+import com.ost.desktop
 
 // A content-sharing session on the meeting stage, as Teams' stage shows it
 // (docs/spec/content-sharing.md): Microsoft Whiteboard (whiteboard-renderer:
@@ -53,9 +56,9 @@ Item {
                 const extra = cq < 0 ? [] : cu.slice(cq + 1).split("&").filter(p => p && !have[p.split("=")[0]])
                 if (extra.length) base += (q >= 0 ? "&" : "?") + extra.join("&")
             }
-            const extra = { meetingType: String(meetingType), meetingTenantId: backend.tenantId() }
+            const extra = { meetingType: String(meetingType), meetingTenantId: Backends.core.tenantId() }
             if (!mine) extra.participantTimestamp = String(Date.now())
-            return callBackend.contentBoardFrameUrl(base, mine, JSON.stringify(extra))
+            return Backends.call.contentBoardFrameUrl(base, mine, JSON.stringify(extra))
         }
         // Excel Live (calling-app): the session's page without its
         // subEntityId (that goes in the TeamsJS context), with isPresenter
@@ -64,7 +67,7 @@ Item {
             const u = String(session.content.url || "")
             // Framed as Microsoft's Excel app: only Excel's own pages (a
             // session's address comes from whoever started it).
-            if (!u || !callBackend.contentStageFrameAllowed(kind, u)) return ""
+            if (!u || !Backends.call.contentStageFrameAllowed(kind, u)) return ""
             const q = u.indexOf("?")
             const params = q < 0 ? [] : u.slice(q + 1).split("&").filter(p => p.split("=")[0] !== "subEntityId")
             params.push("isPresenter=" + (mine ? "true" : "false"), "shareToStageId=" + encodeURIComponent(session.sessionId || ""))
@@ -101,7 +104,7 @@ Item {
     function pushBoard(force) {
         if (mine || !boardLoader.item || !stateObj.url || (stateObj.url === sentUrl && !force)) return
         // Whiteboard's own boards only (as the frame itself).
-        if (!callBackend.contentStageFrameAllowed(kind, String(stateObj.url))) return
+        if (!Backends.call.contentStageFrameAllowed(kind, String(stateObj.url))) return
         sentUrl = stateObj.url
         const board = boardLoader.item as WebApp
         board.sendFrameMessage("whiteboardUrlChanged", stateObj.passThrough !== undefined && stateObj.passThrough !== null
@@ -162,7 +165,7 @@ Item {
             layout: root.pptLayout
             cameoKey: root.pptCameoKey
             onNavigated: state => root.pptNavigated(state)
-            onTakeControlRequested: callBackend.contentTakeControl(root.session.correlationId)
+            onTakeControlRequested: Backends.call.contentTakeControl(root.session.correlationId)
         }
     }
     // Teams' "Loading…" while the session has no board yet.

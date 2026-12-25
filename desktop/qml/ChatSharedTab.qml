@@ -448,7 +448,7 @@ Item {
                     Head { width: 164; label: qsTr("Date shared"); sortDown: true; leftPad: 12 }
                     Head { width: 200; label: qsTr("Shared by") }
                 }
-                Rectangle { y: 56; width: parent.width; height: 0.67; color: root.cardEdge }
+                Rectangle { y: 56; width: parent.width; height: root.ui.tableBorder; color: root.cardEdge }
                 Column {
                     y: 56
                     Repeater {
@@ -465,7 +465,7 @@ Item {
                             width: grid.width; height: 56
                             color: picked ? root.ui.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : hot ? root.ui.pick("#F5F5F5", "#333333", "#000000") : "transparent"
                             radius: index === root.tableRows.length - 1 ? 4 : 0
-                            Rectangle { visible: row.index > 0; width: parent.width; height: 0.67; color: root.ui.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
+                            Rectangle { visible: row.index > 0; width: parent.width; height: root.ui.tableBorder; color: root.ui.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
                             HoverHandler { id: rh }
                             TapHandler { onTapped: root.open(row.it) }
                             // The keyboard: Tab reaches each row (Teams' grid

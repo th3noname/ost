@@ -549,6 +549,28 @@ pub(super) fn apply_control_event(
     Some(fx)
 }
 
+/// Every data source of the roster's participants (their own and their
+/// share's), sorted, once each.
+pub(super) fn all_data_sources(roster: &[teams_cli::calling::roster::Participant]) -> Vec<u32> {
+    let all: std::collections::BTreeSet<u32> = roster
+        .iter()
+        .flat_map(|p| p.data_sources.iter().chain(p.share_data_source.iter()))
+        .map(|d| *d as u32)
+        .collect();
+    all.into_iter().collect()
+}
+
+/// The data sources to tell the call's media, if not what it was told last
+/// (`told`: nothing after a call or held call comes into the window, so
+/// its whole roster is told again then).
+pub(super) fn roster_to_tell(
+    told: &[u32],
+    roster: &[teams_cli::calling::roster::Participant],
+) -> Option<Vec<u32>> {
+    let known = all_data_sources(roster);
+    (known != told).then_some(known)
+}
+
 /// The roster changed: the data sources of those who left (their control
 /// ends), and the presenter's we watch (its share's, or its first).
 pub(super) fn roster_sources(

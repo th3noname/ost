@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 
@@ -27,6 +29,8 @@ import QtQuick.Controls
 // the right and bottom) brings you back.
 Rectangle {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// [{id, kind, userId, name, text, atMs}], oldest first.
     property var entries: []
     /// The meeting's people ({id, name, guest, suspected}), for avatars and
@@ -45,7 +49,7 @@ Rectangle {
     signal closed()
     signal switchToCaptions()
     signal languageSettings()
-    color: theme.pane
+    color: root.th.pane
 
     property bool barDismissed: false
     readonly property bool barShown: captionsAvailable && !barDismissed
@@ -75,7 +79,7 @@ Rectangle {
         const p = person(id)
         return p ? !!p.guest : (id || "").startsWith("8:teamsvisitor:")
     }
-    function timeText(ms) { return theme.time(new Date(ms)) }
+    function timeText(ms) { return root.th.time(new Date(ms)) }
 
     Item {
         id: header
@@ -84,8 +88,8 @@ Rectangle {
             x: 20.67; y: 16.67; height: 22
             verticalAlignment: Text.AlignVCenter
             text: qsTr("Transcript")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
@@ -93,8 +97,8 @@ Rectangle {
             id: hcFill1
             visible: root.languageSettingsAvailable
             x: parent.width - 84; y: 13; width: 32; height: 31.33; radius: 4
-            color: langHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "translate-auto-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+            color: langHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "translate-auto-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
             HoverHandler { id: langHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.languageSettings() }
             ToolTip.visible: langHover.hovered
@@ -106,8 +110,8 @@ Rectangle {
         Rectangle {
             id: hcFill2
             x: parent.width - 52; y: 13; width: 32; height: 31.33; radius: 4
-            color: closeHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(hcFill2, theme.textStrong) }
+            color: closeHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFill2, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.closed() }
             ToolTip.visible: closeHover.hovered
@@ -116,7 +120,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
     }
 
     // "Follow the conversation better in real time by using live
@@ -127,20 +131,20 @@ Rectangle {
         visible: root.barShown
         anchors.top: header.bottom
         width: parent.width; height: visible ? 84 : 0
-        FluentIcon { x: 12.67; y: 10; name: "info-20-filled"; size: 20; color: theme.textSecondary }
+        FluentIcon { x: 12.67; y: 10; name: "info-20-filled"; size: 20; color: root.th.textSecondary }
         Text {
             x: 40.67; y: 10; width: 283.33
             text: qsTr("Follow the conversation better in real time by using live captions.")
             wrapMode: Text.Wrap
-            font.family: theme.font; font.pixelSize: 14
+            font.family: root.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
         Rectangle {
             id: hcFill3
             x: 324; y: 10.83; width: 24; height: 23.33; radius: 4
-            color: dismissHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill3, theme.textStrong) }
+            color: dismissHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill3, root.th.textStrong) }
             HoverHandler { id: dismissHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.barDismissed = true }
             Accessible.role: Accessible.Button
@@ -150,14 +154,14 @@ Rectangle {
             id: hcFill4
             anchors.right: parent.right; anchors.rightMargin: 12
             y: 55; height: 23.33; width: switchText.implicitWidth + 16; radius: 4
-            color: switchHover.hovered ? theme.menuHover : theme.surface
-            border.width: 0.67; border.color: switchHover.hovered ? theme.strokeHover : theme.stroke
+            color: switchHover.hovered ? root.th.menuHover : root.th.surface
+            border.width: 0.67; border.color: switchHover.hovered ? root.th.strokeHover : root.th.stroke
             Text {
                 id: switchText
                 anchors.centerIn: parent
                 text: qsTr("Switch to live captions")
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: theme.onFill(hcFill4, theme.text)
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: root.th.onFill(hcFill4, root.th.text)
             }
             HoverHandler { id: switchHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.switchToCaptions() }
@@ -188,13 +192,13 @@ Rectangle {
         header: Item {
             visible: list.count > 0
             width: list.width; height: visible ? 32 : 0
-            FluentIcon { x: 21.67; y: 14; name: "info-16-regular"; size: 16; color: theme.textStrong }
+            FluentIcon { x: 21.67; y: 14; name: "info-16-regular"; size: 16; color: root.th.textStrong }
             Text {
                 x: 47.67; y: 12; height: 20
                 verticalAlignment: Text.AlignVCenter
                 text: qsTr("AI-generated content may be incorrect")
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.text
             }
         }
 
@@ -214,7 +218,7 @@ Rectangle {
             FluentIcon {
                 visible: !row.speech
                 x: 21.67; y: 11
-                name: "record-20"; size: 16; color: theme.textStrong
+                name: "record-20"; size: 16; color: root.th.textStrong
             }
             Text {
                 visible: !row.speech
@@ -224,8 +228,8 @@ Rectangle {
                 text: row.modelData.kind === "started"
                     ? qsTr("%1 started transcription").arg(root.nameOf(row.modelData))
                     : qsTr("%1 stopped transcription").arg(root.nameOf(row.modelData))
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.text
             }
 
             // Speech: avatar and name over a run of what someone said.
@@ -244,15 +248,15 @@ Rectangle {
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: root.nameOf(row.modelData)
-                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                    color: root.th.text
                 }
                 Item { visible: guestGlyph.visible; width: 4; height: 1 }
                 FluentIcon {
                     id: guestGlyph
                     visible: row.speech && root.isGuest(row.modelData.userId)
                     anchors.verticalCenter: parent.verticalCenter
-                    name: "person-unverified-16-filled"; size: 16; color: theme.text
+                    name: "person-unverified-16-filled"; size: 16; color: root.th.text
                     Accessible.role: Accessible.Graphic
                     Accessible.name: qsTr("Unverified")
                 }
@@ -261,8 +265,8 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: root.timeText(row.modelData.atMs)
-                    font.family: theme.font; font.pixelSize: 12
-                    color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: 12
+                    color: root.th.textSecondary
                 }
             }
             // Selectable, as Teams' is; 20 px lines.
@@ -273,17 +277,17 @@ Rectangle {
                 height: row.speech ? implicitHeight : 0
                 readOnly: true
                 selectByMouse: true
-                selectionColor: theme.selectionFill
-                selectedTextColor: theme.text
+                selectionColor: root.th.selectionFill
+                selectedTextColor: root.th.text
                 wrapMode: TextEdit.Wrap
                 textFormat: TextEdit.RichText
                 text: row.speech
                     ? "<style>p { line-height: 20px; -qt-line-height-type: fixed; margin: 0; }</style><p>"
-                      + theme.esc(root.filterProfanity ? (row.modelData.text || row.modelData.rawText || "")
+                      + root.th.esc(root.filterProfanity ? (row.modelData.text || row.modelData.rawText || "")
                                                           : (row.modelData.rawText || row.modelData.text || "")) + "</p>"
                     : ""
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.text
             }
             Accessible.role: Accessible.ListItem
             Accessible.name: speech ? (root.nameOf(modelData) + ", " + root.timeText(modelData.atMs) + ": " + modelData.text) : ""
@@ -299,17 +303,17 @@ Rectangle {
         visible: list.contentHeight > list.height && !list.atYEnd
         anchors { right: parent.right; rightMargin: 20; bottom: parent.bottom; bottomMargin: 20 }
         width: goRow.implicitWidth + 13; height: 28; radius: 4
-        color: goHover.hovered ? theme.brandHover : theme.brandFill
+        color: goHover.hovered ? root.th.brandHover : root.th.brandFill
         Row {
             id: goRow
             x: 5; anchors.verticalCenter: parent.verticalCenter
             spacing: 4
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-down-20-filled"; size: 20; color: theme.onFill(hcFill5, theme.textOnBrand) }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-down-20-filled"; size: 20; color: root.th.onFill(hcFill5, root.th.textOnBrand) }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Go to current")
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: theme.onFill(hcFill5, theme.textOnBrand)
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: root.th.onFill(hcFill5, root.th.textOnBrand)
             }
         }
         HoverHandler { id: goHover; cursorShape: Qt.PointingHandCursor }

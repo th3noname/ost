@@ -3,11 +3,11 @@ id: TASK-0608
 title: >-
   Chat list filters and header as Teams: saved filter choice, no-match text,
   Ctrl+Alt+Q, new-items dot, 200-at-once limit
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-15T04:56:00Z'
+updated_date: '2026-12-24T21:24:00Z'
 labels:
   - parity
   - desktop
@@ -72,4 +72,17 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
   - Unread is kept on the device and restored (#1);
   - Ctrl+Alt+Q toggles Unmuted and back (#3).
   - The new-items dot (#4) was only logged: false for OST Test 2, which has visited Settings, as Teams' first-run rule says. The dot's first-run case wasn't seen, so the task stays In Progress until a fresh profile shows it.
+
+- 2026-12-24 (test-infra, closing check on main c086318e5): AC #4 unticked. The rule is built (ChatList.qml newItemsToTry: firstTimeOptedInAt within 7 days and Settings not visited gives the dot and "More list options. New items to try"), but no test exercises it and live only the no-dot case was seen (OST Test 2 has visited Settings), as the 2026-12-15 note says. It needs a fresh profile inside its first 7 days, or a QML test that sets firstTimeOptedInAt and hasUserVisitedSettings and checks the dot and the name. ACs #1-3 and #5-8 have their evidence above.
+
+- 2026-12-24 (test-infra, on main 8372797ac): AC #4 has its test now. desktop/tests/tst_chat_list_new_items.qml (63afd8d28, on main) sets simpleCollabUserSettings and checks the ··· button's dot and its name, as Teams 26304's first-run rule (firstTimeOptedInAt within 7 days and Customize view not yet opened): within 2 days and not visited, the dot shows and the name is "More list options. New items to try"; visited, after 8 days, or never opted in (no value, "0", null), no dot and "More list options".
+  - Base (GitHub, qml-tests chat_list_new_items), run 51669069810: drill-verdict "BASE OK: 4 ran, 0 failed".
+  - Drill: ChatList.qml's newItemsToTry with 9 days instead of 7, run 51669077275: "RED: qmltestrunner::ChatListNewItems::test_after_7_days_no_dot" (5 passed, 1 failed).
+  - Live, only the no-dot case was seen (OST Test 2 has opened Customize view, 2026-12-15); the dot's own case is covered by the test, as the 2026-12-24 note asked.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The chat list's filters and header behave as Teams 26304's: the pill choice is kept on the device where Teams keeps it, a filter with no match shows Teams' text with Clear filters and announces Filter active, Ctrl+Alt+Q toggles Unmuted, adding people follows Teams' 250-member limit with no 200-at-once message, New items has New community where Teams shows it, and the earlier gaps (tags, result kinds) are closed and compared with Teams desktop on the test PCs. The ··· button's new-items dot and its name follow Teams' first-run rule (7 days from opting in, until Customize view is opened), with a QML test and a red drill (runs 51669069810 and 51669077275).
+<!-- SECTION:FINAL_SUMMARY:END -->

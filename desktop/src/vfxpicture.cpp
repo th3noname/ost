@@ -6,6 +6,7 @@
 // four times as wide as it is tall. It is kept as a JPEG, with a 280 px
 // wide JPEG thumbnail for its tile (Teams' <uuid>.jpeg and
 // <uuid>_thumb.jpeg). src/video_effects.rs names and lists them.
+#include <QtCore/QBuffer>
 #include <QtCore/QFile>
 #include <QtGui/QImage>
 #include <QtGui/QImageReader>
@@ -82,4 +83,24 @@ extern "C" int ost_picture_to_jpeg(const char *src, const char *dst, int quality
     if (h)
         *h = img.height();
     return img.save(QString::fromUtf8(dst), "JPEG", quality) ? 0 : 3;
+}
+
+// Style my room's still (TASK-0778, src/style_my_room.rs): the camera's
+// RGBA picture scaled to cover out_w x out_h, centred and cut to it, as a
+// JPEG in memory (never a file), handed to `sink`. False when it can't be.
+extern "C" bool ost_still_to_jpeg(const unsigned char *rgba, int width, int height, int out_w, int out_h, int quality,
+                                  void *ctx, void (*sink)(void *, const unsigned char *, size_t)) noexcept
+{
+    if (!rgba || width <= 0 || height <= 0 || out_w <= 0 || out_h <= 0 || !sink)
+        return false;
+    const QImage image(rgba, width, height, qsizetype(width) * 4, QImage::Format_RGBA8888);
+    const QImage scaled = image.scaled(out_w, out_h, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+    const QImage cut = scaled.copy((scaled.width() - out_w) / 2, (scaled.height() - out_h) / 2, out_w, out_h)
+                               .convertToFormat(QImage::Format_RGB888);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    if (!buffer.open(QIODevice::WriteOnly) || !cut.save(&buffer, "JPEG", quality))
+        return false;
+    sink(ctx, reinterpret_cast<const unsigned char *>(bytes.constData()), size_t(bytes.size()));
+    return true;
 }

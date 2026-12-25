@@ -9,8 +9,9 @@
 #   pwcam.sh start [--name N] [--pattern smpte|ball|snow|black|file:PATH] [--size WxH] [--fps F]
 #       smpte (default) scrolls, so frames differ; file: an image (held) or a video (played once)
 #   pwcam.sh stop [--name N]      pwcam.sh status      pwcam.sh shot [--name N] FILE.png
-#   pwcam.sh selftest             start, check the node, grab two frames, check they show the
-#                                 pattern and move, stop
+#   pwcam.sh selftest             start, check the node, read it after 2 s idle (no backlog burst,
+#                                 steady rate), grab two frames, check they show the pattern and
+#                                 move, stop
 set -euo pipefail
 run=${XDG_RUNTIME_DIR:-/tmp}
 name=ost-testcam pattern=smpte size=1280x720 fps=30
@@ -49,14 +50,22 @@ start() {
     file:*) local f=${pattern#file:}; [ -r "$f" ] || { echo "pwcam: cannot read $f" >&2; exit 2; }
       case ${f,,} in
         *.png|*.jpg|*.jpeg) src=(filesrc "location=$f" ! decodebin ! imagefreeze is-live=true);;
-        *) src=(filesrc "location=$f" ! decodebin);;
+        # a video is not live: identity paces it to the clock for the leaky queue below. It
+        # still holds until the first reader and then sends the frames it owes at once (2 s:
+        # ~95 frames in the 1st second, then 30 a second; testpc1 2026-12-23): start the reader first
+        *) src=(filesrc "location=$f" ! decodebin ! identity sync=true);;
       esac;;
     *) echo "pwcam: unknown --pattern $pattern" >&2; exit 2;;
   esac
   # gst-launch joins its arguments and parses them again: the structure goes in quotes, with the
   # description's own quotes escaped
   local props="props,media.class=(string)Video/Source,media.role=(string)Camera,node.name=(string)$name,node.description=(string)\\\"OST test camera ($name)\\\""
+  # The leaky queue keeps the source from blocking while nobody reads the node: pipewiresink holds
+  # the pipeline then, and a live source catches up when a reader comes, sending every missed frame
+  # at once (20 s idle at 30 fps: 599 stale frames in the reader's first half second, measured on
+  # testpc1 2026-12-23). With the queue the reader gets the rate from the first frame.
   setsid gst-launch-1.0 -q "${src[@]}" ! videoconvert ! videoscale ! videorate ! "$caps" ! \
+    queue leaky=downstream max-size-buffers=3 max-size-bytes=0 max-size-time=0 ! \
     pipewiresink mode=provide "client-name=$name" "stream-properties=\"$props\"" >"$run/pwcam-$name.log" 2>&1 < /dev/null &
   echo $! > "$pidf"
   local _; for _ in $(seq 50); do [ -n "$(node_json)" ] && break; sleep 0.1; done
@@ -87,6 +96,19 @@ selftest() {
   start >/dev/null || { echo "  FAIL start"; exit 1; }
   local nj; nj=$(node_json); echo "  node $nj"
   if [[ $nj == *'"class": "Video/Source"'* && $nj == *'"role": "Camera"'* ]]; then echo "  ok   Video/Source, role Camera"; else echo "  FAIL node class/role"; ok=0; fi
+  # idle first: a source that blocked while nobody read it bursts its backlog at the first reader
+  sleep 2
+  local rate; rate=$(timeout 3 gst-launch-1.0 -v pipewiresrc "target-object=$name" ! videoconvert ! fakesink sync=false silent=false 2>&1 | python3 -I -c '
+import sys, time
+t0 = time.monotonic(); first = total = 0
+for line in sys.stdin:
+    if "chain" in line:
+        total += 1; first += time.monotonic() - t0 < 1.0
+print(first, total)') || true
+  local first=${rate% *} total=${rate#* }
+  if [ "${first:-x}" -le $((fps * 3 / 2)) ] 2>/dev/null && [ "$total" -ge $((fps * 2)) ]; then
+    echo "  ok   rate: $first frames in the 1st second, $total in 3 s at $fps fps"
+  else echo "  FAIL rate: ${first:-?} frames in the 1st second (at most $((fps * 3 / 2))), ${total:-?} in 3 s (at least $((fps * 2)))"; ok=0; fi
   args=("$d/a.png"); shot >/dev/null; sleep 0.7; args=("$d/b.png"); shot >/dev/null
   if [ -s "$d/a.png" ] && [ -s "$d/b.png" ]; then
     python3 -I - "$d/a.png" "$d/b.png" <<'PY' || ok=0
@@ -135,5 +157,5 @@ status() {
 
 case $cmd in
   start) start;; stop) stop;; shot) shot;; status) status;; selftest) selftest;;
-  *) sed -n '4,14p' "$0"; exit 2;;
+  *) sed -n '4,15p' "$0"; exit 2;;
 esac

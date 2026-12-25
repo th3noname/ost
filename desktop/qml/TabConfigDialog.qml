@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' tab configuration dialog (platform-modal app-configuration
@@ -98,7 +99,7 @@ Popup {
         if (v.length > 128) return qsTr("Tab name cannot exceed %1 characters.").arg(128)
         return ""
     }
-    readonly property string urlError: backend.websiteUrlError(urlField.text)
+    readonly property string urlError: Backends.core.websiteUrlError(urlField.text)
     /// The Website app is configured here; any other app's configuration
     /// is its own page, which Teams embeds in this dialog (24.7, 75.9,
     /// 550.7 x 452.8) and which turns Save on through TeamsJS
@@ -144,17 +145,17 @@ Popup {
         conversationId = id; teamId = team || ""; channel = isChannel
         saving = false; failure = ""; appValid = false; appSettings = null
         takeAppName()
-        if (!app.name) appHostBackend.appAboutLoad(t.app_id)
+        if (!app.name) Backends.appHost.appAboutLoad(t.app_id)
         open()
     }
     // The app's name (the dialog's header) from its definition.
     function takeAppName() {
-        const r = appHostBackend.appAboutJson ? JSON.parse(appHostBackend.appAboutJson) : null
+        const r = Backends.appHost.appAboutJson ? JSON.parse(Backends.appHost.appAboutJson) : null
         if (root.updating && r && r.app === root.app.id && r.about && r.about.name)
             root.app = Object.assign({}, root.app, { name: r.about.name, icon: root.app.icon || r.about.icon || "" })
     }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         enabled: root.update && root.opened && !root.app.name
         function onAppAboutJsonChanged() { root.takeAppName() }
     }
@@ -165,10 +166,10 @@ Popup {
     function appUpdated(settings) {
         const s = Object.assign({}, settings || appSettings || {})
         delete s.suggestedDisplayName
-        appHostBackend.appHostRequest(app.id, conversationId, "", updating.id, "saveTab", updateCall, JSON.stringify({ settings: s }))
+        Backends.appHost.appHostRequest(app.id, conversationId, "", updating.id, "saveTab", updateCall, JSON.stringify({ settings: s }))
     }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         enabled: root.update && root.saving
         function onAppHostReply(id, json) {
             if (id !== root.updateCall) return
@@ -181,19 +182,19 @@ Popup {
     function save() {
         if (!valid || saving) return
         saving = true; failure = ""
-        if (website) appHostBackend.addWebsiteTab(teamId, conversationId, nameField.text.trim(), urlField.text, post.checked && !meetingPost)
+        if (website) Backends.appHost.addWebsiteTab(teamId, conversationId, nameField.text.trim(), urlField.text, post.checked && !meetingPost)
         else if (root.calendarApp) root.appSaved({ suggestedDisplayName: root.nameField.text.trim() })
         else configPage.item.requestSave()
     }
     function appSaved(settings) {
-        appHostBackend.addAppTab(teamId, conversationId, app.id, app.name || "", JSON.stringify(settings || appSettings || {}), post.checked && !meetingPost)
+        Backends.appHost.addAppTab(teamId, conversationId, app.id, app.name || "", JSON.stringify(settings || appSettings || {}), post.checked && !meetingPost)
     }
     onOpened: if (root.calendarApp) nameField.forceActiveFocus(); else urlField.forceActiveFocus()
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         enabled: root.opened && root.saving
         function onChannelTabResultChanged() {
-            const r = JSON.parse(appHostBackend.channelTabResult || "{}")
+            const r = JSON.parse(Backends.appHost.channelTabResult || "{}")
             if (r.op !== "add" || r.conversation !== root.conversationId) return
             root.saving = false
             if (r.ok) { root.close(); root.saved(r.tab) }
@@ -249,7 +250,7 @@ Popup {
         Rectangle {
             id: iconBox
             y: 3.6; width: 36; height: 36; radius: 18; color: root.th.quoteFill; clip: true
-            Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(root.app && root.app.icon ? root.app.icon : "") }
+            Image { anchors.fill: parent; source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(root.app && root.app.icon ? root.app.icon : "") }
                 sourceSize: Qt.size(72, 72); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
             RoundedCorners { anchors.fill: parent; radius: 18; background: root.th.surface }
         }

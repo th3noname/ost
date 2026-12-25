@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Teams' meeting recap card under a meeting's ended row (its recap
 // chiclet, meeting-recap-chiclet-app; measured on winpc 2026-11-20 in
@@ -62,7 +63,7 @@ Item {
         // Teams' dash_space_separated_format ("{{value1}} - {{value2}}").
         return qsTr("%1 - %2", "calendar:k6vk7q5v3").arg(first).arg(second)
     }
-    function durationText(s) { return backend.durationText("call", s) }
+    function durationText(s) { return Backends.core.durationText("call", s) }
     FluentSurface { anchors.fill: parent; depth: 4; radius: 8; color: root.th.surface }
     Text {
         x: 20.7; y: 14.7; width: root.narrow ? root.width - 41.4 : shareBtn.x - x - 8
@@ -123,7 +124,7 @@ Item {
             width: 20; height: 32
             topRightRadius: 4; bottomRightRadius: 4
             color: triggerHover.hovered ? root.th.brandHover : root.th.brandFill
-            Rectangle { width: 0.67; height: parent.height; color: Qt.rgba(1, 1, 1, 0.4) }
+            Rectangle { width: root.th.tableBorder; height: parent.height; color: Qt.rgba(1, 1, 1, 0.4) }
             FluentIcon { anchors.centerIn: parent; name: "chevron-down-12"; size: 12; color: root.th.textOnBrand }
             HoverHandler { id: triggerHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { const p = recapBtn.mapToItem(Overlay.overlay, 0, recapBtn.height + 4); recapMenu.x = p.x; recapMenu.y = p.y; recapMenu.open() } }
@@ -139,7 +140,7 @@ Item {
     }
     // The line under the buttons (narrow: Teams' 1 px #E0E0E0, 12 under
     // them, on testpc1 at 100%; a 0.67 line doesn't show there).
-    Rectangle { x: 20.7; y: root.narrow ? 102.7 : 66.7; width: root.width - 41.4; height: root.narrow ? 1 : 0.67; color: root.th.divider }
+    Rectangle { x: 20.7; y: root.narrow ? 102.7 : 66.7; width: root.width - 41.4; height: root.narrow ? 1 : root.th.tableBorder; color: root.th.divider }
     // Narrow: the files chip (Teams' "1 file").
     Row {
         visible: root.narrow

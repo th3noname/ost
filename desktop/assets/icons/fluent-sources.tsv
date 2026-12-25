@@ -321,6 +321,7 @@ clipboard-20.svg	1.1.347	assets/Clipboard/SVG/ic_fluent_clipboard_20_regular.svg
 clipboard-task-list-20.svg	1.1.347	assets/Clipboard Task List/SVG/ic_fluent_clipboard_task_list_20_regular_ltr.svg	-
 clipboard-task-list-ltr-24-filled.svg	1.1.347	assets/Clipboard Task List LTR/SVG/ic_fluent_clipboard_task_list_ltr_24_filled.svg	-
 clipboard-task-list-ltr-24.svg	1.1.347	assets/Clipboard Task List LTR/SVG/ic_fluent_clipboard_task_list_ltr_24_regular.svg	-
+clover-20.svg	1.1.347	assets/Clover/SVG/ic_fluent_clover_20_regular.svg	-
 clock-12-filled.svg	1.1.347	assets/Clock/SVG/ic_fluent_clock_12_filled.svg	-
 clock-12.svg	1.1.347	assets/Clock/SVG/ic_fluent_clock_12_regular.svg	-
 clock-16.svg	1.1.347	assets/Clock/SVG/ic_fluent_clock_16_regular.svg	-
@@ -371,6 +372,7 @@ copilot-send-16.svg	1.1.347	assets/Arrow Right/SVG/ic_fluent_arrow_right_20_regu
 copy-16.svg	1.1.347	assets/Copy/SVG/ic_fluent_copy_16_regular.svg	-
 copy-20.svg	1.1.347	assets/Copy/SVG/ic_fluent_copy_20_regular.svg	-
 copy-add-20.svg	1.1.347	assets/Copy Add/SVG/ic_fluent_copy_add_20_regular.svg	-
+copy-select-20.svg	1.1.347	assets/Copy Select/SVG/ic_fluent_copy_select_20_regular.svg	-
 cursor-click-20.svg	1.1.347	assets/Cursor Click/SVG/ic_fluent_cursor_click_20_regular.svg	-
 cut-20.svg	1.1.347	assets/Cut/SVG/ic_fluent_cut_20_regular.svg	-
 dark-theme-20.svg	1.1.347	assets/Dark Theme/SVG/ic_fluent_dark_theme_20_regular.svg	-
@@ -1105,3 +1107,13 @@ weather-drizzle-20.svg	1.1.347	assets/Weather Drizzle/SVG/ic_fluent_weather_driz
 drop-16.svg	1.1.347	assets/Drop/SVG/ic_fluent_drop_16_regular.svg	-
 stack-20.svg	1.1.347	assets/Stack/SVG/ic_fluent_stack_20_regular.svg	-
 stack-off-20-filled.svg	1.1.347	assets/Stack Off/SVG/ic_fluent_stack_off_20_filled.svg	-
+voicemail-16.svg	1.1.347	assets/Voicemail/SVG/ic_fluent_voicemail_16_regular.svg	-
+alert-urgent-16.svg	1.1.347	assets/Alert Urgent/SVG/ic_fluent_alert_urgent_16_regular.svg	-
+channel-16.svg	1.1.347	assets/Channel/SVG/ic_fluent_channel_16_regular.svg	-
+people-add-16.svg	1.1.347	assets/People Add/SVG/ic_fluent_people_add_16_regular.svg	-
+ribbon-16.svg	1.1.347	assets/Ribbon/SVG/ic_fluent_ribbon_16_regular.svg	-
+channel-share-16.svg	1.1.347	assets/Channel Share/SVG/ic_fluent_channel_share_16_regular.svg	-
+channel-dismiss-16.svg	1.1.347	assets/Channel Dismiss/SVG/ic_fluent_channel_dismiss_16_regular.svg	-
+location-ripple-16.svg	1.1.347	assets/Location Ripple/SVG/ic_fluent_location_ripple_16_regular.svg	-
+apps-16.svg	1.1.347	assets/Apps/SVG/ic_fluent_apps_16_regular.svg	-
+chat-cursor-16.svg	1.1.347	assets/Chat Cursor/SVG/ic_fluent_chat_cursor_16_regular.svg	-

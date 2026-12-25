@@ -16,8 +16,14 @@
 //!
 //! A message split into several packets carries its source and recipients
 //! in the first; the rest follow in sequence.
+//!
+//! What waits to be put together is bounded ([`Limits`]): so many bytes
+//! per sender and in all (past them the oldest unfinished message goes
+//! first), and an unfinished message goes after a few seconds by our own
+//! clock.
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 const BASE_HEADER_LEN: usize = 11;
 const VERSION: u8 = 0x10;
@@ -65,9 +71,36 @@ pub fn data_id(packet: &[u8]) -> Option<u8> {
         .then(|| packet[2] & DATA_ID_MASK)
 }
 
+/// How much may wait to be put together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Bytes of unfinished messages from one data source.
+    pub per_sender: usize,
+    /// Bytes of unfinished messages in all.
+    pub total: usize,
+    /// How long an unfinished message waits for its next piece, from its
+    /// first (our clock).
+    pub expiry: Duration,
+}
+
+impl Default for Limits {
+    /// Teams' messages on this channel are a few kilobytes (control,
+    /// captions, real-time text); a message in up to 256 packets of
+    /// 64 KiB each could be 16 MiB.
+    fn default() -> Self {
+        Self {
+            per_sender: 256 * 1024,
+            total: 1024 * 1024,
+            expiry: Duration::from_secs(5),
+        }
+    }
+}
+
 /// A message still arriving in pieces.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Pending {
+    /// When its first packet came (our clock).
+    started: Instant,
     remaining: u8,
     next_seq: u16,
     source_id: u32,
@@ -81,6 +114,7 @@ struct Pending {
 #[derive(Debug, Default)]
 pub struct Depacketizer {
     pending: HashMap<u8, Pending>,
+    limits: Limits,
 }
 
 impl Depacketizer {
@@ -88,8 +122,47 @@ impl Depacketizer {
         Self::default()
     }
 
+    /// With other limits than the default (tests and the fuzz target use
+    /// small ones).
+    pub fn with_limits(limits: Limits) -> Self {
+        Self {
+            pending: HashMap::new(),
+            limits,
+        }
+    }
+
+    /// Bytes of unfinished messages waiting, in all.
+    pub fn pending_bytes(&self) -> usize {
+        self.pending.values().map(|p| p.payload.len()).sum()
+    }
+
+    /// Bytes of unfinished messages waiting from data source `source`.
+    pub fn pending_bytes_from(&self, source: u32) -> usize {
+        self.pending
+            .values()
+            .filter(|p| p.source_id == source)
+            .map(|p| p.payload.len())
+            .sum()
+    }
+
+    /// The oldest unfinished message's age at `now`, if one waits.
+    pub fn oldest_pending(&self, now: Instant) -> Option<Duration> {
+        self.pending
+            .values()
+            .map(|p| now.saturating_duration_since(p.started))
+            .max()
+    }
+
     /// Take a packet; returns the message it completes.
     pub fn push(&mut self, packet: &[u8]) -> Option<Message> {
+        self.push_at(packet, Instant::now())
+    }
+
+    /// Take a packet that came at `now`; returns the message it completes.
+    pub fn push_at(&mut self, packet: &[u8], now: Instant) -> Option<Message> {
+        let expiry = self.limits.expiry;
+        self.pending
+            .retain(|_, p| now.saturating_duration_since(p.started) <= expiry);
         let data_id = data_id(packet)?;
         let header_len = (usize::from(packet[0] & 0x0f) << 8) | usize::from(packet[1]);
         if header_len < BASE_HEADER_LEN || packet.len() < header_len {
@@ -110,6 +183,7 @@ impl Depacketizer {
             self.pending.insert(
                 data_id,
                 Pending {
+                    started: now,
                     remaining: packet[5],
                     next_seq: seq,
                     source_id: at(6),
@@ -133,6 +207,25 @@ impl Depacketizer {
         p.parts += 1;
         p.payload.extend_from_slice(&packet[header_len..]);
         if p.remaining > 0 {
+            let source = p.source_id;
+            if self.pending_bytes_from(source) > self.limits.per_sender {
+                tracing::debug!(data_id, source, "data channel message too large: dropped");
+                self.pending.remove(&data_id);
+                return None;
+            }
+            // Past the total, the oldest unfinished messages go first.
+            while self.pending_bytes() > self.limits.total {
+                let oldest = self
+                    .pending
+                    .iter()
+                    .min_by_key(|(_, p)| p.started)
+                    .map(|(id, _)| *id)?;
+                tracing::debug!(
+                    data_id = oldest,
+                    "data channel messages waiting past the limit: oldest dropped"
+                );
+                self.pending.remove(&oldest);
+            }
             return None;
         }
         let p = self.pending.remove(&data_id)?;
@@ -206,5 +299,75 @@ mod tests {
         assert!(d.push(&first).is_none());
         assert!(d.push(&third).is_none());
         assert!(d.push(&second).is_none());
+    }
+
+    /// The first of a message in `parts` packets from `source` on
+    /// `data_id`, then its continuations, each with `len` bytes.
+    fn pieces(data_id: u8, source: u32, parts: u8, len: usize) -> Vec<Vec<u8>> {
+        (0..parts)
+            .map(|i| {
+                let mut p = packetize(data_id, u16::from(i), source, &[], &vec![b'x'; len]);
+                p[5] = parts - 1 - i;
+                if i > 0 {
+                    p[2] &= !START;
+                }
+                p
+            })
+            .collect()
+    }
+
+    /// What waits is bounded per sender and in all, the oldest going
+    /// first, and nothing waits past the expiry (counted, our clock given).
+    #[test]
+    fn unfinished_messages_are_bounded_by_sender_total_and_age() {
+        let limits = Limits {
+            per_sender: 1000,
+            total: 2500,
+            expiry: Duration::from_secs(5),
+        };
+        let t0 = Instant::now();
+        let mut d = Depacketizer::with_limits(limits);
+        // One sender's message past its limit goes; another's stays.
+        for p in &pieces(1, 7, 3, 300)[..2] {
+            assert!(d.push_at(p, t0).is_none());
+        }
+        let big = pieces(2, 9, 20, 100);
+        for p in &big[..12] {
+            assert!(d.push_at(p, t0).is_none());
+            assert!(d.pending_bytes_from(9) <= 1000);
+        }
+        // Dropped at 1100; its later pieces have nothing to join.
+        assert_eq!(d.pending_bytes_from(9), 0);
+        assert_eq!(d.pending_bytes_from(7), 600);
+        // Many senders on every data id: never more than the total.
+        let mut at = t0;
+        for id in 0..64u8 {
+            at += Duration::from_millis(10);
+            for p in &pieces(id, 100 + u32::from(id), 5, 200)[..4] {
+                d.push_at(p, at);
+                assert!(d.pending_bytes() <= 2500);
+                assert!(d.pending_bytes_from(100 + u32::from(id)) <= 1000);
+            }
+        }
+        assert_eq!(d.pending_bytes_from(100), 0, "the oldest went first");
+        // The newest stayed: data id 63's message
+        // finishes.
+        let last = pieces(63, 163, 5, 200);
+        let mut done = None;
+        for p in &last[4..] {
+            done = d.push_at(p, at);
+        }
+        assert_eq!(done.map(|m| m.payload.len()), Some(5 * 200));
+        // Past the expiry, nothing unfinished waits.
+        let late = at + Duration::from_secs(6);
+        assert!(d.push_at(b"not a packet", late).is_none());
+        assert_eq!(d.pending_bytes(), 0);
+        assert_eq!(d.oldest_pending(late), None);
+        // A message whose pieces come too far apart is dropped, not joined.
+        let slow = pieces(5, 11, 2, 10);
+        assert!(d.push_at(&slow[0], t0).is_none());
+        assert!(d.push_at(&slow[1], t0 + Duration::from_secs(6)).is_none());
+        // The defaults.
+        assert_eq!(Depacketizer::new().limits, Limits::default());
     }
 }

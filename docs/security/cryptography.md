@@ -69,7 +69,7 @@ used. See "Windows and macOS" below.
 
 | What | Library | Version in the packages (2026-12-03) |
 |---|---|---|
-| HTTPS (reqwest 0.13) and WebSockets (tokio-tungstenite 0.30) | native-tls 0.2.18 → the **system OpenSSL**, never bundled (build-appimage.sh excludes libssl and libcrypto) | Ubuntu 26.04: 3.5.5. Ubuntu 26.10: 3.5 or later. Debian testing: 3.6.5. Fedora 45: 4.0.3 (crypto-policies). openSUSE Tumbleweed: 3.5.3. Arch: 4.1.0. Flatpak (freedesktop 25.08 base): 3.5.7 |
+| HTTPS (reqwest 0.13) and WebSockets (tokio-tungstenite 0.30) | native-tls 0.2.18 → the **system OpenSSL**, never bundled (build-appimage.sh excludes libssl and libcrypto) | Ubuntu 26.04: 3.5.5. Ubuntu 26.10: 3.5 or later. Debian testing: 3.6.5. Fedora 45: 4.0.3 (crypto-policies). openSUSE Tumbleweed: 3.5.3 from 0.6.3 (0.2.1 to 0.6.2 linked LibreSSL 4.4 instead: "openSUSE before 0.6.3" below). Arch: 4.1.0. Flatpak (freedesktop 25.08 base): 3.5.7 |
 | Call media DTLS, the E2EE security code | `openssl` crate 0.10.82 → the same system OpenSSL | as above |
 | SRTP, STUN and TURN integrity, Flatpak token sealing, hashes | RustCrypto: `aes` 0.9, `ctr` 0.10, `hmac` 0.13, `sha1` 0.11, `sha2` 0.11, `md-5` 0.11 | Cargo.lock |
 | Random numbers | `getrandom` 0.4 (Linux `getrandom(2)`); OpenSSL's DRBG for DTLS keys | |
@@ -157,6 +157,36 @@ TLS versions:
 | Windows 11, native SChannel (reference only: OST doesn't use it) | Windows 11 25H2 build 26200, `curl.exe` (SChannel) | Offers x25519, secp256r1, secp384r1, with TLS 1.3. **No ML-KEM**; Cloudflare's trace shows `kex=X25519`. | n/a |
 | macOS 15.7.9 (reference only: no macOS build) | URLSession and Security.framework; `curl` (LibreSSL 3.3.6) | `kex=X25519`, TLS 1.3. **No ML-KEM** (Apple adds it in macOS 26). | n/a |
 | QtWebEngine 6.10.2 (Chromium 134) | BoringSSL, not configurable by OST | `kex=X25519MLKEM768`, TLS 1.3 (Cloudflare's trace, from a QtWebEngine page under WSL on testpc1). Microsoft's servers pick classical groups as above. | Unchanged |
+
+### openSUSE before 0.6.3
+
+The openSUSE Tumbleweed .rpm of every release from 0.2.1 to 0.6.2 linked
+**LibreSSL 4.4** (`libssl.so.60`, `libcrypto.so.57`), not OpenSSL. Nobody
+chose it. The spec asked for `pkgconfig(openssl)`, which Tumbleweed's
+`libressl-devel`, `libopenssl-3-devel`, `libopenssl-devel` and
+`aws-lc-devel` all provide, and zypper picked `libressl-devel` (a dry run
+in opensuse/tumbleweed, 2026-12-22). So on openSUSE, OST's HTTPS,
+WebSockets and call DTLS ran on LibreSSL.
+
+From 0.6.3 the spec names `libopenssl-3-devel` and conflicts with
+`libressl-devel`. Every release now checks the TLS library each package
+links (`desktop/packaging/check-tls-library.sh`); the 0.6.1 Tumbleweed
+rpms fail that check. An update from 0.6.2 or earlier leaves
+`libssl60` and `libcrypto57` installed; OST no longer uses them.
+
+Measured with LibreSSL 4.4.1 in opensuse/tumbleweed (2026-12-22), OST's
+own tests plus HTTPS requests made the way OST makes them (reqwest). The
+same run with OpenSSL 3.5.3 passes all 77 tests and refuses every bad host:
+
+| What | With LibreSSL 4.4.1 |
+|---|---|
+| Calls | DTLS-SRTP works: a full call over DTLS-SRTP carrying Opus both ways, the DTLS server role against an OpenSSL client, the data channel and AEAD-GCM SRTP all pass. An echo call from the 0.6.1 Tumbleweed rpm connected. |
+| Certificate checks | Expired, self-signed, wrong-host, untrusted-root and incomplete-chain certificates are refused. |
+| Protocol versions and ciphers | TLS 1.0, TLS 1.1, RC4, 3DES and NULL ciphers are refused; TLS 1.2 works. |
+| Post-quantum key exchange | Offered: Cloudflare's trace shows `kex=X25519MLKEM768`. |
+| 1024-bit Diffie-Hellman | Accepted (dh1024.badssl.com). OpenSSL 3.5.3 in the same container refuses it ("dh key too small"). Microsoft's endpoints use ECDHE, not DHE. |
+| OST's own reports | Empty. LibreSSL has no `SSL_CTRL_GET_GROUPS` (90) or `SSL_CTRL_GET_NEGOTIATED_GROUP` (134), so the startup log's "key exchange offered" list was empty and said "post-quantum hybrid first: no", and calls' DTLS logs had no group. |
+| `teams-cli tls-check` | Failed every host with "unable to get local issuer certificate": its own connector found no CA bundle under LibreSSL. OST's HTTPS finds openSUSE's bundle itself, so it wasn't affected. With OpenSSL 3.5.3 in the same container, every host passes. |
 
 ### Windows and macOS: SChannel, Security.framework and rustls
 
@@ -315,7 +345,7 @@ Columns:
 | Data channel (remote control, meeting control) | SCTP inside the same DTLS session | `sctp-proto` over OpenSSL DTLS | Microsoft | as DTLS |
 | E2EE security code | SHA-512 of the sorted DTLS fingerprints, then PBKDF2-HMAC-SHA-512 (16384 iterations, empty salt, 64 bytes); the last 16 bytes are shown | OpenSSL | **Microsoft** (Teams' formula) | no |
 | ICE connectivity checks | STUN MESSAGE-INTEGRITY HMAC-SHA1 (ICE password). FINGERPRINT is CRC-32, which isn't cryptographic | RustCrypto | Microsoft (RFC 8445/8489) | no |
-| TURN relays | Long-term credential key MD5(user:realm:password), then HMAC-SHA1 per message | RustCrypto `md-5`, `hmac`, `sha1` | **Microsoft** (RFC 8656, Teams' relays) | no (MD5 is a protocol-mandated key derivation, not a signature) |
+| TURN relays | Long-term credential key MD5(user:realm:password), then HMAC-SHA1 per message | RustCrypto `md-5`, `hmac`, `sha1` | **Microsoft** (RFC 8656, Teams' relays) | no (MD5 is a protocol-mandated key derivation, not a signature). Risks and limits: [below](#md5-in-turn-and-hmac-sha1-in-stun-risks-and-what-limits-them) |
 
 ### Hashes and random numbers inside OST
 
@@ -336,6 +366,96 @@ Columns:
 | Flatpak | The bundle is unsigned and is checked through SHA256SUMS, SHA512SUMS and the attestations. Runtimes come from Flathub, verified with Flathub's OpenPGP key, pinned by SHA-256 in release.yml | flatpak job | distribution (Flathub) | yes |
 | .deb and .rpm packages, build containers | The distributions' signed archives (OpenPGP, RSA) for every build dependency. OST's packages are verified through the release files above | release.yml | distribution | yes |
 | Updates | OST doesn't install updates. It only asks api.github.com for the newest release version (HTTPS). Packages update through the distribution, Flatpak or AUR | `src/api/updates.rs` | OST, then the package manager | as TLS |
+
+## MD5 in TURN and HMAC-SHA1 in STUN: risks and what limits them
+
+**Where they are used.**
+
+- *TURN (Teams' media relays).* A call that goes through a relay
+  allocates there (`src/calling/turn.rs`). The relay checks each request
+  with MESSAGE-INTEGRITY: HMAC-SHA1 under the long-term key
+  MD5(username:realm:password). The username and password are the relays'
+  TRAP token (`src/calling/relays.rs`), and the realm is `rtcmedia`.
+- *STUN in ICE.* ICE connectivity checks carry MESSAGE-INTEGRITY, HMAC-SHA1
+  keyed with the ICE password (`a=ice-pwd`) from the call's SDP
+  (RFC 8445).
+
+**Why OST can't choose anything else.**
+
+- TURN's specification (RFC 8656, with STUN in RFC 8489) keeps the MD5
+  long-term key as the default. Its SHA-256 alternative is an option the
+  server must offer, through a PASSWORD-ALGORITHMS attribute and a nonce
+  cookie.
+- On 2026-12-08, an unauthenticated Allocate to
+  `worldaz.relay.teams.microsoft.com:3478` was answered with REALM
+  `rtcmedia` and a NONCE, but with neither of those. So Teams' relays
+  accept only the MD5 key.
+- RFC 8656 is the TURN that Teams' relays and WebRTC clients speak. OST
+  has to speak it to use Microsoft's relays at all.
+- Whether Teams' peers accept STUN's MESSAGE-INTEGRITY-SHA256 in ICE
+  checks has not been tested.
+
+**What someone could do.**
+
+- *Guess the relay password offline.* OST allocates on UDP, TCP and TLS
+  at once and keeps one (`relays::allocate`). So each relayed call sends
+  a signed Allocate in the clear over UDP and TCP, even when TLS works.
+  - Someone on the network path who captures one has the username, realm,
+    nonce and HMAC, and can test password guesses against them offline.
+  - How hard that is depends on the password's length and randomness.
+    Microsoft generates the password, and its length and randomness have
+    not been measured, so how hard the guess is isn't known.
+- *Use the relays as this account.* With a recovered password, someone
+  could allocate on Teams' relays as this account until the token
+  expires. That uses Microsoft's relay capacity under the account's name.
+  - Per RFC 8656 an allocation belongs to the client's own address and
+    port. So someone at another address can't refresh or delete OST's
+    allocation.
+  - Allocations of their own could reach a per-account quota, if the
+    relays have one, and keep a call from getting a relay. This has not
+    been tried against Teams' relays.
+- *What they could **not** do: read or change call media.*
+  - The relay only forwards packets. Media is SRTP, with keys that never
+    touch TURN.
+  - With DTLS-SRTP, the keys come from a DTLS handshake whose certificate
+    fingerprint arrives in TLS-protected signalling. With SDES, the keys
+    are sent in that signalling.
+  - The TURN password gives no access to either.
+- *HMAC-SHA1 itself.* HMAC's security doesn't rest on SHA-1's collision
+  resistance, which is what is broken. No practical forgery of HMAC-SHA1
+  is known.
+  - For ICE, the key is the ICE password, which only the two ends see, in
+    TLS-protected signalling.
+  - An on-path attacker without it can't forge a connectivity check that
+    OST accepts.
+
+**What limits the risk.**
+
+- *Where the credentials come from.* OST fetches the TRAP token from
+  `https://teams.microsoft.com/trap/tokens` over HTTPS. The request
+  carries the account's calling token, which is marked sensitive in the
+  request headers. The username and password are Microsoft's; OST never
+  chooses or stores them on disk. They are kept in memory only, for the
+  account.
+- *How long they last.* The TRAP answer gives the token's lifetime
+  (`expires`). A capture of a personal account's answer showed 604800
+  seconds (7 days). A work account's lifetime hasn't been recorded here.
+- *When OST renews them.* OST fetches the token again after
+  max(expires − 9720 min, expires × 4 %), which is Teams' own rule
+  (`relays::refresh_after`). For a 7-day token that is about 6.7 hours.
+  Microsoft decides whether a new token also means a new password. That
+  isn't known.
+- *TURN over TLS.* OST tries `turns:` on TLS 443 for every relayed call,
+  alongside UDP 3478 and TCP 443.
+  - TLS is at least 1.2, and the relay's certificate is checked against
+    the system's roots (native-tls).
+  - UDP is kept when it works, as Teams does. So the TLS connection
+    protects the messages it carries, but not the UDP and TCP Allocates
+    sent at the same time.
+- *The log masks them.* `Credentials`' debug output shows only the realm
+  and expiry. OST logs the token's lifetime, never the username or
+  password. The log scrubber (`src/redact.rs`) removes any `…password`
+  or `credential` field.
 
 ## What's quantum-vulnerable and dictated by Microsoft
 

@@ -58,7 +58,7 @@ Popup {
     }
     onClosed: {
         countdown.stop()
-        if (started && !finished) callBackend.faceCaptureCancel()
+        if (started && !finished) Backends.call.faceCaptureCancel()
         started = false
     }
     Keys.onEscapePressed: close()
@@ -79,7 +79,7 @@ Popup {
     /// The camera picked here (its ID), "" for Settings'.
     property string pickedId: ""
     function loadCameras() {
-        const d = JSON.parse(callBackend.videoDevices())
+        const d = JSON.parse(Backends.call.videoDevices())
         cameras = d.devices || []
     }
     /// What opens: the picked camera, or "" for Settings > Devices' one.
@@ -109,11 +109,11 @@ Popup {
     }
     /// Take the photo from the camera's newest picture.
     function shoot() {
-        const path = backend.capturePath("face-" + root.pose.toLowerCase() + ".jpg")
+        const path = Backends.core.capturePath("face-" + root.pose.toLowerCase() + ".jpg")
         if (!feed.saveFrame(path)) { console.warn("FACE capture: no picture"); root.error = "UnspecifiedFailure"; root.learning = false; countdown.restartPose(); return }
         root.capturedSource = "file://" + path
         root.learning = true
-        callBackend.faceCaptureSubmit(path, root.pose)
+        Backends.call.faceCaptureSubmit(path, root.pose)
     }
     /// For the harness: submit this photo instead of the camera's.
     property string testPhoto: ""
@@ -121,7 +121,7 @@ Popup {
     function cameraForTest(photo) { return { cameras: cameras.map(c => c.name), chosen: cameraId, open: feed.camera, running: feed.running, photo: !!photo && feed.saveFrame(photo) } }
 
     Connections {
-        target: callBackend
+        target: Backends.call
         enabled: root.opened && root.started
         function onFaceCaptureResult(result) {
             root.learning = false
@@ -153,7 +153,7 @@ Popup {
             stop()
             if (root.testPhoto) {
                 root.learning = true
-                callBackend.faceCaptureSubmit(root.testPhoto, root.pose)
+                Backends.call.faceCaptureSubmit(root.testPhoto, root.pose)
             } else {
                 root.shoot()
             }

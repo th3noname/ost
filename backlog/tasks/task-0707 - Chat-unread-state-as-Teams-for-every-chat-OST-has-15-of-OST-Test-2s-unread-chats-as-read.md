@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T00:47:00Z'
-updated_date: '2026-12-18T23:02:00Z'
+updated_date: '2026-12-24T06:25:00Z'
 labels:
   - parity
   - desktop
@@ -24,7 +24,7 @@ Measured on 2026-12-12 at 00:40 UTC on testpc2, OST Test 2 (TASK-0609 AC #5):
 
 OST has these as read; Teams has them unread:
 - 7 "OST and OST Test 3" group chats;
-- "+1 805-697-1662 and OST";
+- "+1 805-555-0100 and OST";
 - OST TEST 513 recording consent, OST TEST 350 copy;
 - OST TEST 348 ost, OST TEST 348 invite B, OST TEST 348 invite;
 - "Event group: Quarterly all-hands", OST large chat test.
@@ -46,11 +46,11 @@ It makes every count built on unread wrong: the bold rows, the dots, the folded 
 <!-- SECTION:NOTES:BEGIN -->
 - 2026-12-12 03:20–03:35 UTC, testpc2, OST Test 2 (OST_DEBUG_UNREAD=1 dumps, Teams desktop 26304's worker code):
   - Cause 1, fixed: OST takes the list's unread state from load_server_unread → unread_chat_ids. That read only the chat service's first slice of conversations (pageSize=100, latest changed first). The CSA list's own is_unread can't stand in: its view has no consumption horizons. unread_chat_ids now follows `_metadata.backwardLink` through every slice (at most 20; a later slice failing keeps what came). A pushed change still reads only the first slice (check_unread). With all slices, OST TEST 348 ost, OST TEST 348 invite, OST TEST 348 invite B, OST large chat test, OST TEST 513 recording consent and "Quarterly all-hands" come out unread, as in Teams: 6 of the 15.
-  - Cause 2, still open (AC #1, #3): the 7 "OST and OST Test 3" chats, "+1 805-697-1662 and OST" and OST TEST 350 copy have no lastMessage and no horizon in either the CSA mychats view or the chat service's msnp24Equivalent view, so OST has them read. Teams' badge rule (chat-badge-count-publisher isConvUnread) needs `!!lastMessage`, yet Teams counts them. So Teams' own conversation sync carries a lastMessage for them that these listings don't. Next: read their state the way Teams' sync does (CSA v3 teams/users/me, which chat_sync already reads for communities), then compare chat by chat again.
+  - Cause 2, still open (AC #1, #3): the 7 "OST and OST Test 3" chats, "+1 805-555-0100 and OST" and OST TEST 350 copy have no lastMessage and no horizon in either the CSA mychats view or the chat service's msnp24Equivalent view, so OST has them read. Teams' badge rule (chat-badge-count-publisher isConvUnread) needs `!!lastMessage`, yet Teams counts them. So Teams' own conversation sync carries a lastMessage for them that these listings don't. Next: read their state the way Teams' sync does (CSA v3 teams/users/me, which chat_sync already reads for communities), then compare chat by chat again.
   - OST_DEBUG_UNREAD=1 logs each chat's inputs (UNREAD-DEBUG for the CSA list, UNREAD-SERVICE for the service) for that comparison.
 
 - 2026-12-12 06:27–08:45 UTC, testpc2 (Teams 26334, OST Test 2), cause 2 found:
-  - CSA v3 sync (OST_DEBUG_UNREAD dump): the 7 "OST and OST Test 3" chats, "+1 805-697-1662 and OST" (19:cf0fbb1a…) and OST TEST 350 copy are isEmptyConversation with isRead true and no lastMessage, as in the two other listings.
+  - CSA v3 sync (OST_DEBUG_UNREAD dump): the 7 "OST and OST Test 3" chats, "+1 805-555-0100 and OST" (19:cf0fbb1a…) and OST TEST 350 copy are isEmptyConversation with isRead true and no lastMessage, as in the two other listings.
   - Teams' own store (its IndexedDB conversation-manager) holds a ThreadActivity/AddMember lastMessage for all nine (source 2) and no horizon, so Teams' rule makes them unread. The chat's own messages list (messages?pageSize=5) returns that AddMember (805: later Event/Call messages too; 350 copy: a DeleteMember after it).
   - Cold start: an empty group chat made by OST Test 3 while Teams was closed (19:79cf887206924c7bb604fbd52e82a7e7@thread.v2, 07:35:58) was bold in Teams right after it started. Teams' start-up asks CSA v3 teams/users/me/updates with its kept sync token and no per-chat messages; the full sync OST does leaves the AddMember out.
 - Fix (this PR): src/api/quiet_chats.rs keeps the newest message of chats listed without one (on disk with the profile, per account). It learns them from pushed ThreadActivity/Event/Call messages, from CSA syncs that name one for an empty chat, and otherwise by reading messages?pageSize=1 once per chat after the list is shown, through the chat-service gate, at most 25 per load, never for meeting chats. chat_unread_pages fills those rows before Teams' rule, and a warm start reads none.
@@ -87,4 +87,5 @@ Built so far (#486): AC #2, every slice of the conversations list. Also built: t
 Built so far (live run, 2026-12-18): AC #1 and #2 met. Open: AC #3, OST's Chats badge 29 against fresh Teams' 27 (2 extra listed chats).
 
 - Correction (2026-12-18, after reading Teams 26334.1703's own bundles): fresh Teams leaves out those 9 empty chats by its chat list's general check, which lists a chat only if its last message isn't empty ('Item does not have a last message defined or is empty', with exceptions still to confirm), not by enableHidingUnknownEmptyChats, which covers only consumer one-on-ones (ids ending '@oneToOne.skype'). The follow-up task is not listing chats with no last message, as that rule does.
+- (Here the test line's number is written as the reserved example 805-555-0100, digit for digit in each form; the real number stays out of the repository.)
 <!-- SECTION:NOTES:END -->

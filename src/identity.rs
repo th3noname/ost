@@ -138,6 +138,39 @@ impl AccountIdentity {
         !s.is_empty()
             && (s.eq_ignore_ascii_case(&self.mri) || s.eq_ignore_ascii_case(&self.object_id))
     }
+
+    /// Whether `sender` (an MRI kept with a message or a draft, or a bare
+    /// object ID) is this account: `Some(true)` it is, `Some(false)` it is
+    /// another account, `None` when that can't be told. A personal account
+    /// is one person under its cid form (`8:live:.cid.…`) and its Skype ID
+    /// (`8:live:…`, or an old Skype name's `8:…`): until this sign-in knows
+    /// its Skype ID (its MRI still the cid form), a Skype ID sender can't
+    /// be told apart (0.6.1: that holds a message back, never deletes).
+    pub fn same_account(&self, sender: &str) -> Option<bool> {
+        let s = sender.trim().to_ascii_lowercase();
+        if s.is_empty() || self.object_id.trim().is_empty() {
+            return None;
+        }
+        if self.is_me(&s) {
+            return Some(true);
+        }
+        // A work account's MRI, or a bare object ID: its object ID decides.
+        if work_object_id(&s).is_some() || is_guid(&s) {
+            return Some(false);
+        }
+        if !self.is_personal() {
+            // (A work account's messages carry its `8:orgid:` MRI.)
+            return Some(false);
+        }
+        let mine = personal_cid(&self.object_id);
+        if let Some(cid) = s.strip_prefix("8:live:.cid.") {
+            let cid = cid.trim_start_matches('0');
+            return Some(mine.as_deref() == Some(cid));
+        }
+        // A Skype ID: told only once this sign-in knows its own.
+        let knows_skype_id = !self.mri.to_ascii_lowercase().starts_with("8:live:.cid.");
+        knows_skype_id.then_some(false)
+    }
 }
 
 /// The cid (lower-case hex, no leading zeros) in a personal account's
@@ -345,6 +378,83 @@ mod tests {
     const OID: &str = "4287e791-1b98-4963-8b94-281c50472683";
     const TID: &str = "09a28c80-30f0-4c4d-98ba-0f7f8d19b780";
 
+    fn personal(mri: &str) -> AccountIdentity {
+        AccountIdentity {
+            kind: AccountKind::Personal,
+            mri: mri.into(),
+            object_id: "00000000-0000-0000-0ca2-738c364862c6".into(),
+            tenant_id: None,
+            display_name: None,
+            upn: None,
+        }
+    }
+
+    /// 0.6.1: one person's every id is this account, another person's id
+    /// is another account, and what can't be told is neither.
+    #[test]
+    fn same_account_tells_one_persons_ids_from_anothers() {
+        // A work account: its MRI or object ID in any case; its tenant
+        // doesn't change who it is (v0.6.0 signs in to the home tenant
+        // only: no guest identity, no tenant switch).
+        let me = AccountIdentity::work(OID, Some(TID.into()), None, None);
+        for s in [
+            format!("8:orgid:{OID}"),
+            format!("8:orgid:{OID}").to_uppercase(),
+            OID.to_uppercase(),
+            format!(" 8:orgid:{OID} "),
+        ] {
+            assert_eq!(me.same_account(&s), Some(true), "{s}");
+        }
+        let elsewhere = AccountIdentity::work(OID, Some("another-tenant".into()), None, None);
+        assert_eq!(
+            elsewhere.same_account(&format!("8:orgid:{OID}")),
+            Some(true)
+        );
+        let other = "0b0b0b0b-0000-4000-8000-00000000000b";
+        assert_eq!(me.same_account(&format!("8:orgid:{other}")), Some(false));
+        assert_eq!(me.same_account(other), Some(false));
+        assert_eq!(me.same_account("8:live:.cid.ca2738c364862c6"), Some(false));
+        assert_eq!(me.same_account(""), None);
+        // A personal account that knows its Skype ID: its cid form (with or
+        // without leading zeros, any case), its Skype ID and its object ID.
+        let known = personal("8:live:someone_1");
+        for s in [
+            "8:live:someone_1",
+            "8:LIVE:SOMEONE_1",
+            "8:live:.cid.ca2738c364862c6",
+            "8:live:.cid.0CA2738C364862C6",
+            "00000000-0000-0000-0ca2-738c364862c6",
+        ] {
+            assert_eq!(known.same_account(s), Some(true), "{s}");
+        }
+        assert_eq!(
+            known.same_account("8:live:.cid.1111111111111111"),
+            Some(false)
+        );
+        assert_eq!(known.same_account("8:live:someone_else"), Some(false));
+        assert_eq!(known.same_account("8:oldskypename"), Some(false));
+        assert_eq!(known.same_account(&format!("8:orgid:{OID}")), Some(false));
+        // Its Skype ID not known yet (the MRI still the cid form): its cid
+        // form is sure either way, a Skype ID can't be told.
+        let early = personal("8:live:.cid.ca2738c364862c6");
+        assert_eq!(
+            early.same_account("8:live:.cid.ca2738c364862c6"),
+            Some(true)
+        );
+        assert_eq!(
+            early.same_account("8:live:.cid.1111111111111111"),
+            Some(false)
+        );
+        assert_eq!(early.same_account("8:live:someone_1"), None);
+        assert_eq!(early.same_account("8:oldskypename"), None);
+        // No object ID (an identity not known yet): nothing is told.
+        let unknown = AccountIdentity {
+            object_id: String::new(),
+            ..me.clone()
+        };
+        assert_eq!(unknown.same_account(&format!("8:orgid:{other}")), None);
+    }
+
     #[test]
     fn work_identity_from_the_access_token() {
         let t = jwt_with(&format!(
@@ -477,10 +587,10 @@ mod tests {
     #[test]
     fn phone_ids_are_numbers_only() {
         for ok in [
-            "4:+18056971662",
-            "4:8056971662",
+            "4:+18055550100",
+            "4:8055550100",
             "4:*123#",
-            "4:8056971662;ext=5",
+            "4:8055550100;ext=5",
             "4:+11",
         ] {
             assert!(is_phone_mri(ok), "{ok}");
@@ -492,8 +602,8 @@ mod tests {
             "4:5646.363",
             "4:2@2.266",
             "4:+1 805",
-            "4:8056971662;ext=",
-            "4:8056971662;ext=5a",
+            "4:8055550100;ext=",
+            "4:8055550100;ext=5a",
             "4:<b>",
             "4:+1\"}",
             "8:orgid:x",

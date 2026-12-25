@@ -37,7 +37,7 @@ fn decode_all(dec: &mut H264Decoder, nals: &[Vec<u8>]) -> Option<DecodedFrame> {
 
 #[test]
 fn a_realtime_encoder_starts_with_a_keyframe_that_decodes_to_the_frame() {
-    let mut enc = H264Encoder::new_realtime(W, H, 30.0, 300, 60).unwrap();
+    let mut enc = H264Encoder::new_realtime(W, H, 30.0, 300, 60, u32::MAX).unwrap();
     let nals = enc.encode(&frame(0)).unwrap();
     let types = nal_types(&nals);
     // SPS, PPS and an IDR slice, without Annex B start codes.
@@ -87,7 +87,7 @@ fn the_decoder_waits_for_parameter_sets_and_survives_garbage() {
     assert!(dec.decode(&[0x65, 0x88, 0x80, 0x00]).unwrap().is_none());
     assert!(dec.decode(&[0xFF; 16]).unwrap().is_none());
     // A real stream still decodes afterwards.
-    let mut enc = H264Encoder::new_realtime(W, H, 30.0, 300, 30).unwrap();
+    let mut enc = H264Encoder::new_realtime(W, H, 30.0, 300, 30, u32::MAX).unwrap();
     let nals = enc.encode(&frame(0)).unwrap();
     assert!(decode_all(&mut dec, &nals).is_some());
 }

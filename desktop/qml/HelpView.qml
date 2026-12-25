@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Help (F1, and the Help app): Teams' Help (measured on winpc 2026-11-10:
 // the Help app header and help.svc.cloud.microsoft's home) with OST's own
@@ -33,7 +34,7 @@ Rectangle {
     property var current: ({ page: "home" })
     property var history: []
     property var library: []
-    function load() { try { library = JSON.parse(backend.helpLibrary()) } catch (e) { library = [] } }
+    function load() { try { library = JSON.parse(Backends.core.helpLibrary()) } catch (e) { library = [] } }
     Component.onCompleted: load()
     function go(p) { history = history.concat([current]); current = p; scroller.contentY = 0 }
     function back() { if (!history.length) return; current = history[history.length - 1]; history = history.slice(0, -1); scroller.contentY = 0 }
@@ -43,8 +44,8 @@ Rectangle {
     readonly property var featured: library.reduce((all, c) => all.concat((c.articles || []).filter(a => a.featured)), [])
     function openArticle(id) { go({ page: "article", id: id }) }
     function search(q) { q = q.trim(); if (q) go({ page: "search", q: q }) }
-    readonly property var results: current.page === "search" ? (() => { try { return JSON.parse(backend.helpSearch(current.q)) } catch (e) { return [] } })() : []
-    readonly property string repoUrl: backend.feedbackLink("repo")
+    readonly property var results: current.page === "search" ? (() => { try { return JSON.parse(Backends.core.helpSearch(current.q)) } catch (e) { return [] } })() : []
+    readonly property string repoUrl: Backends.core.feedbackLink("repo")
     // The three cards on Help's home (Teams' "Change your background",
     // "Grow your network", "Set up Teams on mobile"), with OST's own.
     readonly property var heroes: [
@@ -91,11 +92,11 @@ Rectangle {
                     close()
                     if (i === 0) { root.load(); root.history = []; root.current = { page: "home" } }
                     else if (i === 2) about.open()
-                    else if (i === 3) { backend.copyText(root.repoUrl + "/blob/main/SUPPORT.md") }
+                    else if (i === 3) { Backends.core.copyText(root.repoUrl + "/blob/main/SUPPORT.md") }
                 }
             }
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
     }
 
     // The page.
@@ -257,7 +258,7 @@ Rectangle {
                     text: "<a href=\"licence\">" + qsTr("Licence") + "</a> &nbsp;|&nbsp; <a href=\"privacy\">" + qsTr("Privacy") + "</a>"
                     linkColor: root.th.brandLink
                     font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
-                    onLinkActivated: l => backend.openExternal(l === "privacy" ? backend.feedbackLink("privacy") : root.repoUrl + "/blob/main/LICENSE")
+                    onLinkActivated: l => Backends.core.openExternal(l === "privacy" ? Backends.core.feedbackLink("privacy") : root.repoUrl + "/blob/main/LICENSE")
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
             }
@@ -328,11 +329,11 @@ Rectangle {
                     font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                     linkColor: root.th.brandLink
                     lineHeight: 1.2
-                    onLinkActivated: l => backend.openExternal(l)
+                    onLinkActivated: l => Backends.core.openExternal(l)
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
                 Item { width: 1; height: 32 }
-                Rectangle { width: parent.width; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
                 Item { width: 1; height: 20 }
                 Row {
                     spacing: 12
@@ -347,7 +348,7 @@ Rectangle {
                             border.color: root.th.stroke; border.width: 0.67
                             Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.modelData.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
                             HoverHandler { id: yh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { const a = root.article(root.current.id); backend.requestFeedback(parent.modelData.kind, "Help", a ? "Help article: " + a.title + " (docs/help/" + a.id + ".md)" : "Help") } }
+                            TapHandler { onTapped: { const a = root.article(root.current.id); Backends.core.requestFeedback(parent.modelData.kind, "Help", a ? "Help article: " + a.title + " (docs/help/" + a.id + ".md)" : "Help") } }
                             Accessible.role: Accessible.Button
                             Accessible.name: modelData.label
                         }
@@ -359,7 +360,7 @@ Rectangle {
                     text: "<a href=\"edit\">" + qsTr("Edit on GitHub") + "</a>"
                     linkColor: root.th.brandLink
                     font.family: root.th.font; font.pixelSize: 14
-                    onLinkActivated: backend.openExternal(backend.feedbackLink("docs") + "/" + root.current.id + ".md")
+                    onLinkActivated: Backends.core.openExternal(Backends.core.feedbackLink("docs") + "/" + root.current.id + ".md")
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                 }
             }
@@ -383,7 +384,7 @@ Rectangle {
                 text: qsTr("Help articles for OST, built into the app so they work offline. They're written by the OST project; you can read and improve them on %1.")
                       .arg("<a href=\"docs\">GitHub</a>")
                 font.family: root.th.font; font.pixelSize: 14; color: root.th.text
-                onLinkActivated: backend.openExternal(backend.feedbackLink("docs"))
+                onLinkActivated: Backends.core.openExternal(Backends.core.feedbackLink("docs"))
             }
             Rectangle {
                 id: hcFill3

@@ -1,8 +1,10 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
 import QtQuick
 
+import com.ost.desktop
 // Teams' avatars renderer: Microsoft's Avatars video app (Teams' ECS
 // avatarAppId), hosted as Teams desktop hosts it, out of sight, on OST's
 // TeamsJS host (WebApp's teamsHost, frameContext sidePanel): it signs in
@@ -19,7 +21,7 @@ Item {
     /// Run the app (Teams loads it while avatars can be shown: avatar
     /// mode, the Avatars tabs).
     property bool wanted: false
-    readonly property bool running: wanted && !!app.url && backend.signedIn
+    readonly property bool running: wanted && !!app.url && Backends.core.signedIn
     /// The chosen avatar and its background ("" for none).
     property string avatarId: ""
     property string backgroundId: ""
@@ -58,13 +60,13 @@ Item {
     /// (video.mediaStream.audioInferenceDiscardStatusChange), and OST's
     /// lip sync rests.
     property bool muted: false
-    onMutedChanged: { callBackend.setAvatarMuted(muted); send("video.mediaStream.audioInferenceDiscardStatusChange", [{ discardAudioInferenceResult: muted }]) }
+    onMutedChanged: { Backends.call.setAvatarMuted(muted); send("video.mediaStream.audioInferenceDiscardStatusChange", [{ discardAudioInferenceResult: muted }]) }
     /// Your own meeting reaction (like, heart, laugh, surprised,
     /// applause): the app plays it as an emote.
     function reaction(type) { send("meeting.meetingReactionReceived", [{ meetingReactionType: type }]) }
     /// Teams' events to video apps (video.inPreview, video.videoOn,
     /// video.isMuted, video.teamsCallId, meeting reactions…).
-    function send(func, args) { if (loader.item) loader.item.sendFrameMessage(func, args) }
+    function send(func, args) { (loader.item as WebApp)?.sendFrameMessage(func, args) }
 
     Loader {
         id: loader
@@ -82,8 +84,8 @@ Item {
             // Teams desktop's video extensibility: WebView2's texture
             // streams; meetings for the reactions the app plays as emotes.
             runtimeSupports: ({ video: { mediaStream: {}, sharedFrame: {} }, meeting: {} })
-            videoApp: ({ socket: callBackend.avatarSocket(), appOrigin: "https://mesh.public.onecdn.static.microsoft" })
-            frameScript: (Qt.application.arguments.indexOf("--avatar-test") >= 0 ? "window.__ostDebug = 1;\n" : "") + appHostBackend.videoAppFrameScript()
+            videoApp: ({ socket: Backends.call.avatarSocket(), appOrigin: "https://mesh.public.onecdn.static.microsoft" })
+            frameScript: (Qt.application.arguments.indexOf("--avatar-test") >= 0 ? "window.__ostDebug = 1;\n" : "") + Backends.appHost.videoAppFrameScript()
             onHostEvent: (name, json) => {
                 let a = null
                 try { a = JSON.parse(json) } catch (e) {}

@@ -350,6 +350,7 @@ fn a_busy_sharer_answers_one_request_at_a_time() {
     let now = Instant::now();
     let mut s = Session::new();
     s.start_sharing(true);
+    s.set_known((0..100).collect());
     let first = Message {
         cause_id: Some("c3".into()),
         ..msg(action::CONTROL_REQUEST, reason::NONE)
@@ -387,6 +388,7 @@ fn control_moves_from_one_person_to_another() {
     let now = Instant::now();
     let mut s = Session::new();
     s.start_sharing(true);
+    s.set_known((0..100).collect());
     s.give(5, now);
     let acked = s.receive(5, &msg(action::ACK, reason::NONE), now);
     assert_eq!(
@@ -438,6 +440,7 @@ fn terminating_without_control_does_nothing() {
     assert!(v.terminate(now).is_empty());
     let mut s = Session::new();
     s.start_sharing(true);
+    s.set_known((0..100).collect());
     assert!(s.terminate(now).is_empty());
     // A Terminate from someone who isn't in control is only acknowledged.
     assert_eq!(
@@ -452,4 +455,122 @@ fn terminating_without_control_does_nothing() {
         s.receive(9, &msg(action::AVAILABLE_ACK, reason::NONE), now)
             .is_empty()
     );
+}
+
+/// Only the roster's data sources (and a 1:1 call's other side) count as
+/// viewers: a handshake from anyone else waits, a few at most, and is
+/// answered if the roster comes to name them. The list of who can control
+/// goes out only when it changes (counted, no clock).
+#[test]
+fn only_known_sources_are_viewers_and_the_list_goes_out_on_a_change() {
+    let now = Instant::now();
+    let hello = |hs: &str| Message {
+        handshake_id: Some(hs.into()),
+        ..msg(action::AVAILABLE, reason::NONE)
+    };
+    let lists = |out: &[Out]| {
+        out.iter()
+            .filter(|o| matches!(o, Out::Controllable(_)))
+            .count()
+    };
+    let mut s = Session::new();
+    s.start_sharing(true);
+    // Nobody is known yet: 10,000 sources' handshakes leave no viewer and
+    // no list, and only the last few wait.
+    for from in 1000..11_000 {
+        assert!(s.receive(from, &hello("h"), now).is_empty());
+    }
+    assert_eq!(s.viewer_counts(), (0, MAX_WAITING_VIEWERS));
+    // The roster names 20 and one that waited: both are answered, and the
+    // list goes out once.
+    let out = s.set_known([20, 10_999].into_iter().collect());
+    assert_eq!(
+        sent(&out),
+        vec![(
+            10_999,
+            msg(action::AVAILABLE_ACK, reason::NONE).handshake("h")
+        )]
+    );
+    assert_eq!(out.last(), Some(&Out::Controllable(vec![10_999])));
+    assert_eq!(s.viewer_counts(), (1, MAX_WAITING_VIEWERS - 1));
+    // A known viewer's handshake is answered each time, the list told once.
+    let first = s.receive(20, &hello("a"), now);
+    assert_eq!(first.last(), Some(&Out::Controllable(vec![20, 10_999])));
+    for _ in 0..100 {
+        let again = s.receive(20, &hello("a"), now);
+        assert_eq!(
+            sent(&again),
+            vec![(20, msg(action::AVAILABLE_ACK, reason::NONE).handshake("a"))]
+        );
+        assert_eq!(lists(&again), 0);
+    }
+    // One who leaves the roster stops counting; the same roster again
+    // changes nothing.
+    assert_eq!(
+        s.set_known([20].into_iter().collect()),
+        vec![Out::Controllable(vec![20])]
+    );
+    assert!(s.set_known([20].into_iter().collect()).is_empty());
+    assert_eq!(s.viewer_counts().0, 1);
+}
+
+/// A roster that stops naming a viewer for one update (or names nobody
+/// while it is being filled in) doesn't end them: named again, they count
+/// again without a new handshake, the list told once each time. Someone
+/// who left is forgotten for good, and at most a few are kept (counted, no
+/// clock).
+#[test]
+fn a_viewer_the_roster_names_again_counts_again() {
+    let now = Instant::now();
+    let hello = Message {
+        handshake_id: Some("h".into()),
+        ..msg(action::AVAILABLE, reason::NONE)
+    };
+    let only_list = |out: Vec<Out>, list: Vec<u32>| {
+        assert_eq!(out, vec![Out::Controllable(list)], "one list, no answer");
+    };
+    let mut s = Session::new();
+    s.start_sharing(true);
+    s.set_known([20].into_iter().collect());
+    let out = s.receive(20, &hello, now);
+    assert_eq!(sent(&out).len(), 1, "the handshake is answered once");
+    assert_eq!(out.last(), Some(&Out::Controllable(vec![20])));
+    for _ in 0..3 {
+        only_list(s.set_known(BTreeSet::new()), vec![]);
+        assert!(s.set_known(BTreeSet::new()).is_empty());
+        only_list(s.set_known([20].into_iter().collect()), vec![20]);
+        assert_eq!(s.viewer_counts(), (1, 0));
+        assert_eq!(s.dropped_count(), 0);
+    }
+    // Someone who left isn't a viewer again when named again, whether
+    // they left while named or not.
+    s.set_known([20, 30].into_iter().collect());
+    s.receive(30, &hello, now);
+    only_list(s.set_known([20].into_iter().collect()), vec![20]);
+    assert!(s.left(&[30]).is_empty());
+    assert!(s.set_known([20, 30].into_iter().collect()).is_empty());
+    only_list(s.left(&[20]), vec![]);
+    assert!(s.set_known(BTreeSet::new()).is_empty());
+    assert!(s.set_known([20].into_iter().collect()).is_empty());
+    assert_eq!(s.viewer_counts(), (0, 0));
+    // Many viewers dropped: only the newest few are kept.
+    let all: BTreeSet<u32> = (100..100 + 3 * MAX_WAITING_VIEWERS as u32).collect();
+    s.set_known(all.clone());
+    for &from in &all {
+        s.receive(from, &hello, now);
+    }
+    for &from in &all {
+        let left: BTreeSet<u32> = all.iter().copied().filter(|v| *v > from).collect();
+        s.set_known(left);
+        assert!(s.dropped_count() <= MAX_WAITING_VIEWERS);
+    }
+    assert_eq!(s.viewer_counts(), (0, 0));
+    assert_eq!(s.dropped_count(), MAX_WAITING_VIEWERS);
+    s.set_known(all.clone());
+    assert_eq!(s.viewer_counts().0, MAX_WAITING_VIEWERS);
+    // Sharing again starts with nobody kept.
+    s.set_known(BTreeSet::new());
+    s.start_sharing(true);
+    assert!(s.set_known(all).is_empty());
+    assert_eq!(s.viewer_counts(), (0, 0));
 }

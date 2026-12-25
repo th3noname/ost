@@ -48,6 +48,7 @@ fn outgoing(conv: &str, cmid: &str) -> Outgoing {
         reply_permission: String::new(),
         cross_post_channels: Vec::new(),
         in_channel: false,
+        local_files: Vec::new(),
     }
 }
 
@@ -654,4 +655,135 @@ fn a_reopened_outbox_forgets_long_delivered_messages() {
             .is_empty()
     );
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// 0.6.1: a message another account wrote (queued, or failed and retried)
+/// never reaches the service under this sign-in; it stays for its writer.
+#[tokio::test]
+async fn another_accounts_message_is_never_posted_as_this_one() {
+    let server = MockServer::start();
+    server.sign_in();
+    let conv = "19:obwriter@thread.v2";
+    server.on("POST", &messages_url(conv), |_| created("1700000000900"));
+    let mut theirs = outgoing(conv, "901");
+    theirs.sender_mri = "8:orgid:0b0b0b0b-0000-4000-8000-00000000000a".into();
+    // Posted directly.
+    assert_eq!(
+        post(&theirs).await,
+        PostResult::Failed {
+            status: None,
+            body: NOT_THE_WRITER.into()
+        }
+    );
+    // Queued: not sent, and shown so in its chat (Retry sends it once its
+    // own account is signed in).
+    let ob = Outbox::open(None);
+    ob.submit(theirs.clone());
+    until(|| !ob.running.lock().unwrap().contains(conv)).await;
+    let e = &ob.for_conversation(conv)[0];
+    assert_eq!(e.state, SendState::Error);
+    assert!(!e.queued);
+    // Failed, then Retry.
+    let mut failed = theirs.clone();
+    failed.client_message_id = "902".into();
+    failed.state = SendState::Error;
+    failed.queued = false;
+    ob.entries.lock().unwrap().push(failed);
+    ob.retry("902", None);
+    until(|| {
+        ob.for_conversation(conv)
+            .iter()
+            .any(|e| e.client_message_id == "902" && e.state == SendState::Error)
+    })
+    .await;
+    assert!(
+        server.requests_to(&messages_url(conv)).is_empty(),
+        "nothing posted"
+    );
+    assert_eq!(ob.senders(), vec![theirs.sender_mri.clone()]);
+}
+
+/// 0.6.1: the account that wrote a message signing in again sends it, its
+/// id however its case or form (MRI or bare object ID) was kept.
+#[tokio::test]
+async fn the_writing_accounts_own_message_still_goes_after_signing_in_again() {
+    let server = MockServer::start();
+    server.sign_in();
+    let conv = "19:obwriteragain@thread.v2";
+    server.on("POST", &messages_url(conv), |_| created("1700000000910"));
+    let ob = Outbox::open(None);
+    for (cmid, sender) in [
+        ("911", me()),
+        ("912", me().to_uppercase()),
+        ("913", ME_OID.to_string()),
+    ] {
+        let mut o = outgoing(conv, cmid);
+        o.sender_mri = sender;
+        ob.submit(o);
+    }
+    until(|| {
+        ob.for_conversation(conv)
+            .iter()
+            .all(|e| e.state == SendState::Delivered)
+    })
+    .await;
+    assert_eq!(server.requests_to(&messages_url(conv)).len(), 3);
+}
+
+/// 0.6.1: a personal account's own queue, kept under its Skype ID, goes by
+/// itself after a restart (its identity, Skype ID included, was kept with
+/// the sign-in); and should the sign-in know only its cid form, the queue
+/// waits, still queued and not failed, and goes at the replay once the
+/// Skype ID is known: never a failed message to Retry.
+#[tokio::test]
+async fn a_personal_accounts_queue_under_its_skype_id_goes_by_itself() {
+    use crate::identity::{AccountIdentity, AccountKind};
+    let server = MockServer::start();
+    let personal = |mri: &str| {
+        let mut c = crate::test_support::signed_in_config();
+        c.set_identity(AccountIdentity {
+            kind: AccountKind::Personal,
+            mri: mri.into(),
+            object_id: "00000000-0000-0000-0ca2-738c364862c6".into(),
+            tenant_id: None,
+            display_name: None,
+            upn: None,
+        });
+        c
+    };
+    let conv = "19:obpersonal@thread.v2";
+    server.on("POST", &messages_url(conv), |_| created("1700000000920"));
+    // (OST keeps its own MRI lower-cased.)
+    let mut mine = outgoing(conv, "921");
+    mine.sender_mri = "8:live:someone_1".into();
+    // A restart: the kept identity knows the Skype ID.
+    server.sign_in_with(personal("8:live:Someone_1"));
+    let ob = Outbox::open(None);
+    ob.submit(mine.clone());
+    until(|| ob.for_conversation(conv)[0].state == SendState::Delivered).await;
+    // A sign-in that knows only the cid form: it waits, queued.
+    let mut later = mine.clone();
+    later.client_message_id = "922".into();
+    server.sign_in_with(personal("8:live:.cid.ca2738c364862c6"));
+    ob.submit(later);
+    until(|| !ob.running.lock().unwrap().contains(conv)).await;
+    let waiting = ob
+        .for_conversation(conv)
+        .into_iter()
+        .find(|e| e.client_message_id == "922")
+        .unwrap();
+    assert_eq!(waiting.state, SendState::Retrying);
+    assert!(waiting.queued);
+    assert_eq!(waiting.failures, 0);
+    assert_eq!(server.requests_to(&messages_url(conv)).len(), 1);
+    // The Skype ID known again: the replay sends it.
+    server.sign_in_with(personal("8:live:someone_1"));
+    ob.replay();
+    until(|| {
+        ob.for_conversation(conv)
+            .iter()
+            .all(|e| e.state == SendState::Delivered)
+    })
+    .await;
+    assert_eq!(server.requests_to(&messages_url(conv)).len(), 2);
 }

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-12T00:06:00Z'
-updated_date: '2026-12-14T06:57:00Z'
+updated_date: '2026-12-24T06:06:00Z'
 labels:
   - parity
   - desktop
@@ -59,6 +59,8 @@ Built so far: TASK-0615 (grouped corners, max widths, margins; grouped corners m
   - The IMPORTANT label is a later task.
 
 - AC #2: 36 tall and 38 apart is done; "on whole pixels" follows once a later task puts the compose box on whole pixels, so it stays unchecked until then.
+
+Closing sweep 2026-12-24: not proven: #1 typing-indicator check not done, and the list ends 34 over the compose box (Conversation.qml:3745, c97527131), not 31.8; #2 the 12-12 run shows a 0.7 px fractional offset, no test; #3 multi-line messages and reactions not checked; #4 only Light compared.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

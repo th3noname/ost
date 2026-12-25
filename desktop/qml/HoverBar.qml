@@ -1,7 +1,9 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' hover bar (message-actions-container, measured in the client): a
@@ -13,6 +15,8 @@ import QtQuick.Controls.Basic
 // every button 32 x 32; TASK-0785). The host is the Conversation.
 Item {
     id: bar
+    /// The window's theme, typed: read it as bar.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property var host
     property var message: ({})
     readonly property var reactions: message && message.reactions ? message.reactions : []
@@ -78,11 +82,11 @@ Item {
                 Rectangle {
                     visible: bar.activeFocus && bar.kbIndex === quickBtn.index
                     anchors.fill: parent; radius: 4; color: "transparent"
-                    border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+                    border.width: 2; border.color: bar.th.pick("#000000", "#FFFFFF", "#FFFFFF")
                 }
                 // Pressed when we reacted with exactly this id
                 // (Teams: aria-pressed, a 14 x 2 underline).
-                readonly property var mineAlready: bar.reactions.find(r => r.mine && r.my_key === modelData)
+                readonly property var mineAlready: bar.reactions.find(r => r.mine && r.my_key === quickBtn.modelData)
                 width: 32; height: 32
                 Emoticon {
                     anchors.centerIn: parent
@@ -94,17 +98,17 @@ Item {
                 HoverHandler { id: quickHover; cursorShape: Qt.PointingHandCursor }
                 // At the limit only removing is allowed, and the
                 // tooltip says why (Teams 348213).
-                readonly property bool refused: !mineAlready && bar.reactions.filter(r => r.mine).length >= host.reactionLimit
-                TapHandler { onTapped: if (!quickBtn.refused) host.react(bar.message.id, quickBtn.mineAlready ? quickBtn.mineAlready.my_key : quickBtn.modelData, !quickBtn.mineAlready) }
+                readonly property bool refused: !quickBtn.mineAlready && bar.reactions.filter(r => r.mine).length >= bar.host.reactionLimit
+                TapHandler { onTapped: if (!quickBtn.refused) bar.host.react(bar.message.id, quickBtn.mineAlready ? quickBtn.mineAlready.my_key : quickBtn.modelData, !quickBtn.mineAlready) }
                 ToolTip {
                     visible: quickHover.hovered; delay: 500
                     y: -height - 4; padding: 8
                     background: FluentSurface { depth: 16; radius: 4 }
-                    contentItem: Text { textFormat: Text.PlainText; text: quickBtn.refused ? host.limitText : backend.emoticonName(quickBtn.modelData); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                    contentItem: Text { textFormat: Text.PlainText; text: quickBtn.refused ? bar.host.limitText : Backends.core.emoticonName(quickBtn.modelData); font.family: bar.th.font; font.pixelSize: bar.th.small; color: bar.th.text }
                 }
                 Accessible.role: Accessible.Button
-                Accessible.name: backend.emoticonName(modelData)
-                Accessible.checked: !!mineAlready
+                Accessible.name: Backends.core.emoticonName(quickBtn.modelData)
+                Accessible.checked: !!quickBtn.mineAlready
             }
         }
         BarButton {
@@ -112,24 +116,25 @@ Item {
             icon: "emoji-add-20"; tip: qsTr("More reactions")
             // Pressed when we reacted with something not offered
             // above.
-            pressed: bar.reactions.some(r => r.mine && host.quickReactions.indexOf(r.my_key) < 0)
-            onClicked: host.openReactionPicker(bar.message.id, bar)
+            pressed: bar.reactions.some(r => r.mine && bar.host.quickReactions.indexOf(r.my_key) < 0)
+            onClicked: bar.host.openReactionPicker(bar.message.id, bar)
         }
         Item {
             visible: bar.reactionsShown
             width: 8; height: 32
-            Rectangle { x: 4; y: 5; width: 1; height: 21; color: theme.divider }
+            Rectangle { x: 4; y: 5; width: 1; height: 21; color: bar.th.divider }
         }
         Repeater {
             model: bar.shownActs
             BarButton {
+                id: act
                 required property var modelData
-                icon: modelData.icon; tip: modelData.tip
-                onClicked: modelData.key === "edit" ? host.startEdit(bar.message) : modelData.key === "thread" ? bar.threadRequested(bar.message) : host.replyWithQuote(bar.message)
+                icon: act.modelData.icon; tip: act.modelData.tip
+                onClicked: act.modelData.key === "edit" ? bar.host.startEdit(bar.message) : act.modelData.key === "thread" ? bar.threadRequested(bar.message) : bar.host.replyWithQuote(bar.message)
             }
         }
         // Focused after its menu's Esc: a second Esc leaves the bar (the
         // bar's Keys: Teams goes to the message; here the compose box).
-        BarButton { id: moreButton; icon: "more-horizontal-20"; tip: qsTr("More options"); height: 32; onClicked: host.openMessageMenu(bar.message, moreButton, false, 0, moreButton.height, bar.context) }
+        BarButton { id: moreButton; icon: "more-horizontal-20"; tip: qsTr("More options"); height: 32; onClicked: bar.host.openMessageMenu(bar.message, moreButton, false, 0, moreButton.height, bar.context) }
     }
 }

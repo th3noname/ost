@@ -1332,3 +1332,43 @@ fn horizon_changes_and_horizons_read_as_teams_writes_them() {
     );
     assert!(pinned_from(&json!({ "properties": { "pinnedItems": "not json" } })).is_empty());
 }
+
+// Meet now's title (ChatBackend::set_meeting_topic) that the chat service
+// throttles, or that can't reach it, is an error, never "named": the
+// backend answers meetingTopicNotSaved and the person is told (TASK-1012).
+#[tokio::test]
+async fn a_meeting_title_throttled_or_without_a_network_is_an_error() {
+    use crate::api::client::chat_gate;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let thread = "19:meeting_1012@thread.v2";
+    let url = format!(
+        "{CHAT}/v1/threads/{}/properties?name=topic",
+        path_segment(thread)
+    );
+    server.on("PUT", &format!("{CHAT}/v1/threads/"), |_| {
+        Reply::json(429, json!({})).header("retry-after", "3")
+    });
+    let e = set_chat_topic(&client, thread, "Budget review")
+        .await
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("HTTP 429"), "{e:#}");
+    let e = set_chat_topic(&client, thread, "Budget review")
+        .await
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("throttled"), "{e:#}");
+    assert_eq!(server.requests_to(&format!("{CHAT}/v1/threads/")).len(), 1);
+    // (The hold ends here, not in another test given this server's port.)
+    tokio::time::sleep(chat_gate::remaining(&url)).await;
+    chat_gate::note(&url, 200, None);
+    assert_eq!(chat_gate::remaining(&url), std::time::Duration::ZERO);
+
+    // No network: the service can't be reached at all.
+    let server = MockServer::start();
+    let client = server.sign_in();
+    drop(server);
+    let e = set_chat_topic(&client, thread, "Budget review")
+        .await
+        .unwrap_err();
+    assert!(!format!("{e:#}").contains("HTTP "), "{e:#}");
+}

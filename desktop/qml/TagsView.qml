@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Manage team ▸ Tags (a team's menu ▸ Manage tags; Teams' tab, measured on
@@ -42,26 +43,26 @@ Item {
     property string pendingChat: ""
     signal chatWithGroup(var people)
     readonly property bool canChange: owner || (list !== null && !list.only_owners)
-    readonly property string myMri: (backend.userMri || "").toLowerCase()
+    readonly property string myMri: (Backends.core.userMri || "").toLowerCase()
     readonly property string query: search.text.trim().toLowerCase()
     readonly property var matching: (list ? list.tags : []).filter(t => !query || t.name.toLowerCase().indexOf(query) >= 0)
     readonly property var mine: matching.filter(t => t.mine)
     readonly property var others: matching.filter(t => !t.mine)
     readonly property var deleted: (list ? list.deleted : []).filter(t => !query || t.name.toLowerCase().indexOf(query) >= 0)
 
-    function load() { if (teamThread) chatBackend.channelAction("tags-load", teamId, teamThread, "") }
+    function load() { if (teamThread) Backends.chat.channelAction("tags-load", teamId, teamThread, "") }
     function show(tag) {
         open = tag; people = []; peopleLoaded = false
-        chatBackend.channelAction("tag-members", teamId, teamThread, tag.id)
+        Backends.chat.channelAction("tag-members", teamId, teamThread, tag.id)
     }
-    function act(op, arg) { chatBackend.channelAction(op, teamId, teamThread, typeof arg === "string" ? arg : JSON.stringify(arg)) }
+    function act(op, arg) { Backends.chat.channelAction(op, teamId, teamThread, typeof arg === "string" ? arg : JSON.stringify(arg)) }
     onTeamThreadChanged: { list = null; open = null; search.text = ""; load() }
     Component.onCompleted: load()
 
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.channel !== view.teamThread || !/^tag/.test(r.op)) return
             if (r.op === "tags-load" && r.ok) {
                 view.list = r.data
@@ -79,7 +80,7 @@ Item {
                         : r.op === "tag-restore" ? qsTr("We're having trouble restoring the tag. Please try again later.")
                         : r.op === "tag-create" ? qsTr("We couldn't create the tag")
                         : /already|duplicate|409/i.test(r.error || "") ? qsTr("This tag name is already taken.") : qsTr("We ran into a problem")
-                    backend.showToast(msg, "error")
+                    Backends.core.showToast(msg, "error")
                 }
                 if (r.op === "tag-delete" && r.ok) view.open = null
                 view.load()
@@ -188,7 +189,7 @@ Item {
             IconButton { icon: "person-add-20"; label: qsTr("Add people"); onClicked: dialog.startAdd(view.open, view.people) }
             IconButton { icon: "edit-20"; label: qsTr("Edit tag details"); onClicked: dialog.startEdit(view.open) }
             IconButton { icon: "copy-20"; label: qsTr("Create a copy"); onClicked: dialog.startCopy(view.open, view.people) }
-            Rectangle { width: 0.67; height: 32; color: view.th.divider }
+            Rectangle { width: view.th.tableBorder; height: 32; color: view.th.divider }
             IconButton { icon: "delete-20"; label: qsTr("Delete tag"); onClicked: dialog.startDelete(view.open) }
         }
         Badge { x: 76; y: 100.3; size: 42 }
@@ -275,7 +276,7 @@ Item {
                                 icon: "dismiss-20"; label: qsTr("Remove %1").arg(personRow.modelData.name || "")
                                 onClicked: view.act("tag-remove-members", { id: view.open.id, name: view.open.name, members: [personRow.modelData.mri] })
                             }
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.th.pick("#FAFAFA", "#2E2E2E", "#000000") }
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: view.th.tableBorder; color: view.th.pick("#FAFAFA", "#2E2E2E", "#000000") }
                         }
                     }
                 }
@@ -419,7 +420,7 @@ Item {
                         icon: "more-horizontal-20"; label: qsTr("More options")
                         onClicked: { rowMenu.tag = tagRow.modelData; rowMenu.parent = more; rowMenu.x = more.width - rowMenu.implicitWidth; rowMenu.y = more.height + 4; rowMenu.open() }
                     }
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.th.pick("#FAFAFA", "#2E2E2E", "#000000") }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: view.th.tableBorder; color: view.th.pick("#FAFAFA", "#2E2E2E", "#000000") }
                 }
             }
         }

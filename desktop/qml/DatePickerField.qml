@@ -62,7 +62,7 @@ Item {
         anchors.fill: parent; radius: 4
         color: root.filled ? root.th.pick("#F5F5F5", "#141414", "#000000") : root.th.surface
         border.color: root.filled ? "transparent" : fieldHover.hovered ? root.th.strokeHover : root.th.stroke; border.width: 0.67
-        Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: popup.opened ? 2 : 0.67; color: popup.opened ? root.th.brand : root.th.textSecondary }
+        Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: popup.opened ? 2 : root.th.tableBorder; color: popup.opened ? root.th.brand : root.th.textSecondary }
         Text {
             x: 12; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText

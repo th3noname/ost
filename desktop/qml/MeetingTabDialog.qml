@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // A channel meeting's added tab: Teams' Rename and Remove dialogs (the
 // platform dialog the channel tabs use, Conversation.qml's TabDialog: 600
@@ -46,13 +47,13 @@ Popup {
     function commit() {
         if (busy || error || !tab) return
         busy = true
-        appHostBackend.channelTabChange(kind, "", home, tab.id, kind === "rename" ? field.text.trim() : "")
+        Backends.appHost.channelTabChange(kind, "", home, tab.id, kind === "rename" ? field.text.trim() : "")
     }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         enabled: root.opened && root.busy
         function onChannelTabResultChanged() {
-            const r = JSON.parse(appHostBackend.channelTabResult || "{}")
+            const r = JSON.parse(Backends.appHost.channelTabResult || "{}")
             if (r.op !== root.kind || !root.tab || r.tab !== root.tab.id) return
             root.busy = false
             if (r.ok) root.close()

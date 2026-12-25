@@ -317,3 +317,122 @@ async fn personal_meeting_options_get_and_apply() {
     assert!(personal_get(&client, "9345427998231").await.is_err());
     assert!(personal_get(&client, "12a").await.is_err());
 }
+
+/// The new meeting's join link (its thread, the organizer and tenant).
+fn join_link() -> String {
+    format!(
+        "https://teams.microsoft.com/l/meetup-join/19%3ameeting_OPT%40thread.v2/0?context=%7b%22Tid%22%3a%22{TENANT}%22%2c%22Oid%22%3a%22{ME_OID}%22%7d"
+    )
+}
+
+fn posts(server: &MockServer) -> Vec<Value> {
+    server
+        .requests_to(&options_url())
+        .into_iter()
+        .filter(|r| r.method == "POST")
+        .map(|r| r.json())
+        .collect()
+}
+
+// TASK-1091: a new meeting's picked options, set on its link, each one
+// checked in the answer.
+#[tokio::test]
+async fn a_new_meetings_picked_options_are_set_and_confirmed() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    server.json("GET", &options_url(), 200, listed());
+    server.json(
+        "POST",
+        &options_url(),
+        200,
+        json!({"success": true, "options": [{"name": "AutoAdmittedUsers", "currentValue": "OrganizerOnly", "success": true}]}),
+    );
+    let picked = [("AutoAdmittedUsers", json!("OrganizerOnly"))];
+    let got = set_for_new_meeting(&client, &join_link(), &picked).await;
+    assert_eq!(
+        got,
+        NewMeetingOptions {
+            set: vec!["AutoAdmittedUsers".into()],
+            ..Default::default()
+        }
+    );
+    // One POST: every option, only the picked one changed.
+    let sent = posts(&server);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0],
+        post_body(listed()["options"].as_array().unwrap(), &picked)
+    );
+
+    // Nothing picked: nothing asked.
+    let before = server.requests_to(&options_url()).len();
+    assert_eq!(
+        set_for_new_meeting(&client, &join_link(), &[]).await,
+        NewMeetingOptions::default()
+    );
+    assert_eq!(server.requests_to(&options_url()).len(), before);
+}
+
+#[tokio::test]
+async fn a_new_meetings_option_not_set_is_named() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    server.json("GET", &options_url(), 200, listed());
+    let lobby = ("AutoAdmittedUsers", json!("OrganizerOnly"));
+
+    // Locked by the organization (isDisabled), or not the meeting's: not sent.
+    let got = set_for_new_meeting(
+        &client,
+        &join_link(),
+        &[("AllowMeetingChat", json!("Disabled")), ("Nope", json!(1))],
+    )
+    .await;
+    assert_eq!(got.failed, ["AllowMeetingChat", "Nope"]);
+    assert!(got.set.is_empty());
+    assert!(got.error.contains("organization"), "{}", got.error);
+    assert!(posts(&server).is_empty());
+
+    // A 200 that refuses the option, even one that names the value asked for.
+    server.json(
+        "POST",
+        &options_url(),
+        200,
+        json!({"success": true, "options": [{"name": "AutoAdmittedUsers", "currentValue": "OrganizerOnly", "success": false}]}),
+    );
+    let got = set_for_new_meeting(&client, &join_link(), std::slice::from_ref(&lobby)).await;
+    assert_eq!(got.failed, ["AutoAdmittedUsers"]);
+    assert!(!got.error.is_empty());
+
+    // An answer that doesn't list it: read back, still the old value.
+    server.json("POST", &options_url(), 200, json!({"success": true}));
+    let got = set_for_new_meeting(&client, &join_link(), std::slice::from_ref(&lobby)).await;
+    assert_eq!(got.failed, ["AutoAdmittedUsers"]);
+    // (Read back with the value asked for: set.)
+    let got = set_for_new_meeting(
+        &client,
+        &join_link(),
+        &[("AutoAdmittedUsers", json!("Everyone"))],
+    )
+    .await;
+    assert_eq!(got.set, ["AutoAdmittedUsers"]);
+    assert!(got.failed.is_empty() && got.error.is_empty());
+
+    // A refused save: each one picked named, with why.
+    server.on("POST", &options_url(), |_| Reply::text(403, "policy"));
+    let got = set_for_new_meeting(
+        &client,
+        &join_link(),
+        &[lobby.clone(), ("AllowMeetingChat", json!("Disabled"))],
+    )
+    .await;
+    assert_eq!(got.failed, ["AllowMeetingChat", "AutoAdmittedUsers"]);
+    assert!(got.error.contains("403"), "{}", got.error);
+
+    // No Teams link: nothing asked, all named.
+    let n = server.requests_to(&options_url()).len();
+    let got = set_for_new_meeting(&client, "https://example.test/x", &[lobby]).await;
+    assert_eq!(got.failed, ["AutoAdmittedUsers"]);
+    assert_eq!(server.requests_to(&options_url()).len(), n);
+}

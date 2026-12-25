@@ -1,12 +1,15 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import "hover_bar.js" as HoverPlace
 import "keyed_rows.js" as KeyedRows
+import "draft_keys.mjs" as DraftKeys
 
 // A channel post's conversation: Teams' post view. It fills the channel's
 // pane ("See details", inPane) or a window of its own (ThreadWindow,
@@ -61,8 +64,9 @@ import "keyed_rows.js" as KeyedRows
 // - Channel meetings show the title and a ScheduledMeetingCard above the text.
 Item {
     id: win
-    readonly property var chatApi: chatBackend
-    readonly property var appApi: backend
+    readonly property Theme th: theme
+    readonly property var chatApi: Backends.chat
+    readonly property var appApi: Backends.core
     BotCardActions { id: botCards; threadId: win.channelId; chatApi: win.chatApi; appApi: win.appApi }
     property string channelId: ""
     property string rootId: ""
@@ -136,7 +140,10 @@ Item {
     signal openAttendance(string organizer, string message, string call)
     readonly property string threadKey: channelId + ";messageid=" + rootId
     /// The post and its replies, oldest first.
+    // A thread the harness gives (--outer-win-test, TASK-0972) instead of the backend's.
+    property var threadForTest: null
     readonly property var thread: {
+        if (win.threadForTest) return win.threadForTest
         const all = win.chatApi.threadWindowsJson ? JSON.parse(win.chatApi.threadWindowsJson) : {}
         return all[threadKey] || []
     }
@@ -179,7 +186,7 @@ Item {
         return qsTr("Post by %1").arg(senderOf(post))
     }
     readonly property var scheduledMeeting: post ? post.scheduled_meeting || null : null
-    readonly property bool copilotAvailable: { try { return !!JSON.parse(chatBackend.composeCopilotJson || "{}").channelPost } catch (e) { return false } }
+    readonly property bool copilotAvailable: { try { return !!JSON.parse(Backends.chat.composeCopilotJson || "{}").channelPost } catch (e) { return false } }
     property bool copilotOpen: false
     onRootIdChanged: { copilotOpen = false; psel.stop(); centeredId = ""; readAtOpen = -1 }
     // Teams' "Last read" line (last-read-line) before the first reply that
@@ -205,10 +212,10 @@ Item {
     /// the post, the team's group.
     readonly property var copilotRequest: {
         if (!copilotOpen || !rootId) return null
-        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+        const teams = Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
         const t = teams.find(t => t.id === win.teamId) || teams.find(t => (t.channels || []).some(c => c.id === win.channelId)) || {}
         return { kind: "channel", thread: { teamId: t.thread_id || "", channelId: win.channelId, replyChainId: win.rootId, groupId: t.id || win.teamId,
-                                            tenantId: backend.tenantId(), teamInReference: true } }
+                                            tenantId: Backends.core.tenantId(), teamInReference: true } }
     }
     // Copilot's pane beside the post, or over all of it when there is no
     // room for both.
@@ -225,7 +232,7 @@ Item {
         const m = d.match(/"Oid"\s*:\s*"([0-9a-fA-F-]{36})"/)
         return m ? m[1].toLowerCase() : ""
     }
-    readonly property bool canSeeAttendance: meetingOrganizer !== "" && meetingOrganizer === backend.userOid
+    readonly property bool canSeeAttendance: meetingOrganizer !== "" && meetingOrganizer === Backends.core.userOid
     // Replies: messages, and a meeting's call starts and ends where they
     // came, as Teams' post view lists them (a reply Meet Now's
     // "Meeting started" rows, winpc 2026-12-01, TASK-0431). A channel
@@ -235,7 +242,7 @@ Item {
     // channel's list (windowScheduledJson), and the open channel's.
     readonly property var scheduledReplies: {
         const seen = {}, out = []
-        for (const j of [chatBackend.windowScheduledJson, chatBackend.scheduledJson]) {
+        for (const j of [Backends.chat.windowScheduledJson, Backends.chat.scheduledJson]) {
             let list = []
             try { list = JSON.parse(j || "[]") } catch (e) {}
             for (const s of list) {
@@ -320,14 +327,17 @@ Item {
             if (item) flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, item.mapToItem(card, 0, 0).y + card.y - flick.height / 3))
         })
     }
-    Rectangle { anchors.fill: parent; color: theme.channelPage }
+    Rectangle { anchors.fill: parent; color: win.th.channelPage }
     property string openedKey: ""
     function reopen() {
         const key = channelId && rootId ? threadKey : ""
         if (key === openedKey) return
-        if (openedKey) { const p = openedKey.split(";messageid="); chatBackend.closeThreadWindow(p[0], p[1]) }
+        if (openedKey) { const p = openedKey.split(";messageid="); Backends.chat.closeThreadWindow(p[0], p[1]) }
         openedKey = key
-        if (openedKey) chatBackend.openThreadWindow(channelId, rootId)
+        if (openedKey) Backends.chat.openThreadWindow(channelId, rootId)
+        // The post's kept reply draft into the (empty) reply box; a threads
+        // channel's thread is a Conversation, which keeps its own (TASK-1014).
+        if (openedKey && !win.chatThread) DraftKeys.takeKept(Backends.chat, compose, openedKey)
     }
     // Opening the thread changes threadWindowsJson, which `thread` reads.
     // threadKey can change while `thread` itself is being worked out (the
@@ -340,13 +350,30 @@ Item {
     // empty, so nothing typed or attached for one post goes to another.
     onThreadKeyChanged: { resetCompose(); reopenLater.restart() }
     function resetCompose() {
+        // (The last post's kept draft stays kept: not emptied by the person.)
+        compose.keptDraftKey = ""
+        emptyReply()
+    }
+    /// The reply box emptied of all a reply sends (sendAsReply): its text,
+    /// pictures, Loop component and previews, quote, delivery option and
+    /// schedule, files, cloud files and clip. Discard, and another post in
+    /// a view that keeps its box (Activity, Followed threads, a channel's
+    /// post view): the last post's Important or time went with the next
+    /// one's reply (0.6.3), as a clip recorded for it did.
+    function emptyReply() {
         compose.quote = null
+        compose.importance = ""
+        compose.scheduleAt = 0
         compose.clear()
-        pendingFiles = []
+        win.pendingFiles = []
         cloudAttach.clear()
+        // (Its recording deleted, one still being stored too: its upload
+        // finds no box. A view with no recorder has none to drop.)
+        if (compose.videoClip) win.clipDropRequested(compose)
+        compose.videoClip = null
     }
     Component.onCompleted: { syncReplies(); reopen() }
-    Component.onDestruction: if (openedKey) { const p = openedKey.split(";messageid="); chatBackend.closeThreadWindow(p[0], p[1]) }
+    Component.onDestruction: if (openedKey) { const p = openedKey.split(";messageid="); Backends.chat.closeThreadWindow(p[0], p[1]) }
 
     // Test hooks.
     function composeForTest() { return compose }
@@ -381,8 +408,8 @@ Item {
         teamId: win.teamId; teamName: win.teamName; chatName: win.channelName
         defaultBox: compose
         onQuoteRequested: m => { compose.quote = { message_id: m.id, sender_mri: m.sender_mri || "", sender_name: m.sender || "", preview: m.quote_text || m.text || "" }; compose.focusEditor() }
-        onReactRequested: (id, key, on) => chatBackend.toggleReaction(id, key, on)
-        onDeleteRequested: id => chatBackend.deleteMessage(id)
+        onReactRequested: (id, key, on) => Backends.chat.toggleReaction(id, key, on)
+        onDeleteRequested: id => Backends.chat.deleteMessage(id)
         // Forward ▸ Multiple messages: the post and its replies (Teams'
         // channel L2, enableForwardMultiselectChannelPane).
         multiselectContexts: win.chatThread ? [] : ["post", "reply"]
@@ -402,10 +429,10 @@ Item {
         if (!text || !copilotAvailable) return
         const prompt = qsTr("Search for more context and explain this in more detail")
         const brief = text.split(/\s+/).filter(w => w).length <= 3 && text.length <= 40
-        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+        const teams = Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
         const t = teams.find(t => t.id === win.teamId) || teams.find(t => (t.channels || []).some(c => c.id === win.channelId)) || {}
         copilotAsk = { id: Date.now(), promptText: brief ? prompt + " \"" + text + "\"" : prompt, text: text, chatId: win.channelId,
-                       channel: { channelId: win.channelId, teamId: t.thread_id || "", groupId: t.id || win.teamId, replyChainId: win.rootId, tenantId: backend.tenantId() } }
+                       channel: { channelId: win.channelId, teamId: t.thread_id || "", groupId: t.id || win.teamId, replyChainId: win.rootId, tenantId: Backends.core.tenantId() } }
         if (!copilotOpen) toggleCopilot()
         console.info("COPILOT ask on post-view message", m.id)
     }
@@ -439,7 +466,7 @@ Item {
         id: header
         anchors.top: parent.top
         width: win.viewW; height: 61
-        color: theme.channelPage
+        color: win.th.channelPage
         Avatar {
             x: 20; y: 14.2
             size: 32; square: true; squareRadius: 2
@@ -452,9 +479,9 @@ Item {
             width: toolbar.x - x - 8; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: win.channelName
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: win.th.text
             // In the pane the name is Teams' channel title button
             // (onClickChannelTitle): a pointer over it, and a click goes to
             // the channel as Go to channel does.
@@ -471,9 +498,9 @@ Item {
             width: toolbar.x - x - 8; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: win.headerTitle
-            font.family: theme.font; font.pixelSize: 12
+            font.family: win.th.font; font.pixelSize: 12
             lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.textSecondary
+            color: win.th.textSecondary
         }
         Row {
             id: toolbar
@@ -486,8 +513,8 @@ Item {
                 id: hcFill1
                 visible: win.inPane
                 width: goText.implicitWidth + 24; height: 31.3; radius: 4
-                color: goHover.hovered ? theme.hover : "transparent"
-                Text { id: goText; anchors.centerIn: parent; text: qsTr("Go to channel"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, theme.textStrong) }
+                color: goHover.hovered ? win.th.hover : "transparent"
+                Text { id: goText; anchors.centerIn: parent; text: qsTr("Go to channel"); font.family: win.th.font; font.pixelSize: 14; color: win.th.onFill(hcFill1, win.th.textStrong) }
                 HoverHandler { id: goHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: win.guardLeave(() => win.goToChannel()) }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Go to channel")
@@ -496,8 +523,8 @@ Item {
                 id: hcFill2
                 visible: win.inPane
                 width: 32; height: 31.3; radius: 4
-                color: popHover.hovered ? theme.hover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "open-window-20"; size: 20; color: theme.onFill(hcFill2, theme.textStrong) }
+                color: popHover.hovered ? win.th.hover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "open-window-20"; size: 20; color: win.th.onFill(hcFill2, win.th.textStrong) }
                 HoverHandler { id: popHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: win.guardLeave(() => win.popOut()) }
                 ToolTip.visible: popHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Open in new window")
@@ -506,7 +533,7 @@ Item {
             Item { visible: win.inPane; width: 8; height: 1 }
             Rectangle {
                 width: 1; height: 61 - 18; y: 18 - 14.2
-                color: theme.pick("#F0F0F0", "#3D3D3D", "#000000")
+                color: win.th.pick("#F0F0F0", "#3D3D3D", "#000000")
             }
             Item { width: 7; height: 1 }
             // Open / Close Copilot (channel-copilot-button).
@@ -514,8 +541,8 @@ Item {
                 id: copilotButton
                 visible: win.copilotAvailable && (!win.slice || win.copilotOpen)
                 width: 32; height: 32; radius: 4
-                color: copilotHover.hovered ? theme.hover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: win.copilotOpen ? "copilot-filled-48" : "ai-copilot"; size: 20; color: theme.onFill(copilotButton, win.copilotOpen ? theme.brand : theme.textStrong) }
+                color: copilotHover.hovered ? win.th.hover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: win.copilotOpen ? "copilot-filled-48" : "ai-copilot"; size: 20; color: win.th.onFill(copilotButton, win.copilotOpen ? win.th.brand : win.th.textStrong) }
                 HoverHandler { id: copilotHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: win.toggleCopilot() }
                 ToolTip.visible: copilotHover.hovered; ToolTip.delay: 500
@@ -528,8 +555,8 @@ Item {
                 id: hcFill3
                 visible: !win.slice && (win.finding || win.findInline)
                 width: 32; height: 32; radius: 4
-                color: findToggleHover.hovered ? theme.hover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "search-20"; size: 20; color: theme.onFill(hcFill3, win.finding ? theme.brand : theme.textStrong) }
+                color: findToggleHover.hovered ? win.th.hover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "search-20"; size: 20; color: win.th.onFill(hcFill3, win.finding ? win.th.brand : win.th.textStrong) }
                 HoverHandler { id: findToggleHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: win.toggleFind() }
                 ToolTip.visible: findToggleHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Find in post")
@@ -538,15 +565,15 @@ Item {
             Rectangle {
                 id: moreButton
                 width: 32; height: 31.3; radius: 4
-                color: moreHover.hovered || moreMenu.opened ? theme.hover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(moreButton, moreMenu.opened ? theme.brand : theme.textStrong) }
+                color: moreHover.hovered || moreMenu.opened ? win.th.hover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: win.th.onFill(moreButton, moreMenu.opened ? win.th.brand : win.th.textStrong) }
                 HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: win.moreMenuForTest() }
                 ToolTip.visible: moreHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("More channel options")
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("More channel options")
             }
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: win.th.tableBorder; color: win.th.divider }
     }
     MenuPopup {
         id: moreMenu
@@ -564,9 +591,9 @@ Item {
             if (k === "find") win.toggleFind()
             else if (k === "copilot") win.toggleCopilot()
             else if (k === "history") win.historyOpen = true
-            else if (k === "unread") { const last = win.thread.filter(m => m.kind === "message" && !m.deleted).pop(); if (last) chatBackend.setThreadRead(win.rootId, "unread", last.id) }
-            else if (k === "link") { if (win.post) chatBackend.copyMessageLink(JSON.stringify({ id: win.post.id, sender: win.post.sender || "", text: win.post.text || "", root_id: win.post.id }), JSON.stringify({ team_id: win.teamId, team_name: win.teamName, channel_name: win.channelName })) }
-            else if (win.post) chatBackend.setThreadFollowing(win.post.id, k === "follow")
+            else if (k === "unread") { const last = win.thread.filter(m => m.kind === "message" && !m.deleted).pop(); if (last) Backends.chat.setThreadRead(win.rootId, "unread", last.id) }
+            else if (k === "link") { if (win.post) Backends.chat.copyMessageLink(JSON.stringify({ id: win.post.id, sender: win.post.sender || "", text: win.post.text || "", root_id: win.post.id }), JSON.stringify({ team_id: win.teamId, team_name: win.teamName, channel_name: win.channelName })) }
+            else if (win.post) Backends.chat.setThreadFollowing(win.post.id, k === "follow")
         }
     }
     Shortcut { sequence: "Ctrl+F"; enabled: !win.slice && win.visible; onActivated: win.toggleFind() }
@@ -605,7 +632,7 @@ Item {
         console.info("COPILOT post source", here ? "here" : "elsewhere", m ? m[2] : "")
         if (here) { win.showFound(id, []); return }
         if (typeof window !== "undefined" && window.openCopilotLink) window.openCopilotLink(url)
-        else backend.openExternal(url)
+        else Backends.core.openExternal(url)
     }
 
     FindPane {
@@ -632,24 +659,24 @@ Item {
         visible: win.deeplinkBanner !== "" && !win.chatThread
         anchors.top: header.bottom
         width: win.viewW; height: visible ? 39.3 : 0
-        color: theme.pick("#F0F0F0", "#1F1F1F", "#000000")
-        Rectangle { width: parent.width; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+        color: win.th.pick("#F0F0F0", "#1F1F1F", "#000000")
+        Rectangle { width: parent.width; height: win.th.tableBorder; color: win.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: win.th.tableBorder; color: win.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
         Text {
             x: 16.7; y: 11.1
             width: parent.width - x - 36; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: win.deeplinkBanner
-            font.family: theme.font; font.pixelSize: 12
+            font.family: win.th.font; font.pixelSize: 12
             lineHeight: 17.14; lineHeightMode: Text.FixedHeight
-            color: theme.textStrong
+            color: win.th.textStrong
         }
         Rectangle {
             id: bannerClose
             x: parent.width - 28.7; y: 5.7
             width: 28; height: 28; radius: 4
-            color: bannerCloseHover.hovered ? theme.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(bannerClose, theme.textStrong) }
+            color: bannerCloseHover.hovered ? win.th.hover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: win.th.onFill(bannerClose, win.th.textStrong) }
             HoverHandler { id: bannerCloseHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: win.deeplinkBannerClosed = true }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close notification")
@@ -702,8 +729,8 @@ Item {
             height: col.height
             // (Picking: each item draws its own card.)
             depth: win.selecting ? 0 : 4; radius: 8
-            borderColor: win.selecting ? "transparent" : theme.transparentStroke
-            color: win.selecting ? "transparent" : theme.surface
+            borderColor: win.selecting ? "transparent" : win.th.transparentStroke
+            color: win.selecting ? "transparent" : win.th.surface
             Column {
                 id: col
                 width: parent.width
@@ -722,10 +749,10 @@ Item {
                     // ending 108 down (winpc 2026-12-01, OST test channel's
                     // post view).
                     readonly property bool tomb: !!m && m.deleted === true && !win.meetingPost && !editing
-                    height: !m ? 64 : editing ? (postEdit.item ? postEdit.item.height : 0) + 8 : tomb ? postBody.y + postBody.height + 12 : win.selecting ? postBody.y + postBody.height + postFiles.height + 20 : postBody.y + postBody.height + postFiles.height + 17 + 26 + 8.7
+                    height: !m ? 64 : editing ? (postEdit.item ? (postEdit.item as Item).height : 0) + 8 : tomb ? postBody.y + postBody.height + 12 : win.selecting ? postBody.y + postBody.height + postFiles.height + 20 : postBody.y + postBody.height + postFiles.height + 17 + 26 + 8.7
                     // Picking: the content 52 in, no picture.
                     readonly property real cx: win.selecting ? 52 : 18
-                    FluentSurface { visible: win.selecting; anchors.fill: parent; z: -1; depth: 2; radius: 4; color: theme.surface }
+                    FluentSurface { visible: win.selecting; anchors.fill: parent; z: -1; depth: 2; radius: 4; color: win.th.surface }
                     SelectCheck { anchors.fill: parent; selection: psel; message: postItem.m }
                     Rectangle {
                         visible: !!postItem.mark && !win.selecting
@@ -757,9 +784,9 @@ Item {
                         x: win.selecting ? postItem.cx : 60; y: win.wide && !win.selecting ? 21.8 : 13.4
                         textFormat: Text.PlainText
                         text: postItem.m ? win.senderOf(postItem.m) : (win.thread.length ? "" : qsTr("Loading…"))
-                        font.family: theme.font; font.pixelSize: 14
+                        font.family: win.th.font; font.pixelSize: 14
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: postItem.m ? theme.text : theme.textSecondary
+                        color: postItem.m ? win.th.text : win.th.textSecondary
                     }
                     Row {
                         id: postTime
@@ -770,17 +797,17 @@ Item {
                         Text {
                             textFormat: Text.PlainText
                             text: postItem.m ? thost.conversationStamp(postItem.m.time) : ""
-                            font.family: theme.font; font.pixelSize: 12
+                            font.family: win.th.font; font.pixelSize: 12
                             lineHeight: 17.14; lineHeightMode: Text.FixedHeight
-                            color: theme.textSecondary
+                            color: win.th.textSecondary
                         }
                         Text {
                             visible: !!postItem.m && postItem.m.edited === true
                             y: 0.5
                             text: qsTr("Edited")
-                            font.family: theme.font; font.pixelSize: 12
+                            font.family: win.th.font; font.pixelSize: 12
                             lineHeight: 16; lineHeightMode: Text.FixedHeight
-                            color: theme.textSecondary
+                            color: win.th.textSecondary
                         }
                         // Saved by you and your reminder (Teams' channel
                         // status bar, after Edited).
@@ -793,10 +820,10 @@ Item {
                         x: postItem.cx; y: 64; width: card.width - 18 - postItem.cx
                         wrapMode: Text.Wrap; bottomPadding: 16
                         textFormat: Text.RichText
-                        text: win.postSubject ? theme.markText(win.postSubject, win.markFor(postItem.m ? postItem.m.id : "")) : ""
-                        font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
+                        text: win.postSubject ? win.th.markText(win.postSubject, win.markFor(postItem.m ? postItem.m.id : "")) : ""
+                        font.family: win.th.font; font.pixelSize: 18; font.weight: Font.DemiBold
                         lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        color: win.th.text
                         Accessible.role: Accessible.Heading
                     }
                     // A channel meeting's calendar card (2 left of the text,
@@ -807,7 +834,7 @@ Item {
                         x: postItem.cx - 2; y: 64 + (postSubject.visible ? postSubject.height : 0)
                         width: card.width - 16 - postItem.cx; height: visible ? implicitHeight : 0
                         meeting: win.scheduledMeeting
-                        organizer: !!win.scheduledMeeting && !!win.scheduledMeeting.organizer_id && (backend.userMri || "").toLowerCase().indexOf(win.scheduledMeeting.organizer_id.toLowerCase()) >= 0
+                        organizer: !!win.scheduledMeeting && !!win.scheduledMeeting.organizer_id && (Backends.core.userMri || "").toLowerCase().indexOf(win.scheduledMeeting.organizer_id.toLowerCase()) >= 0
                         onJoin: win.joinMeeting(win.scheduledMeeting.join_url, win.scheduledMeeting.title)
                         onOpenDetails: win.openMeetingDetails(win.scheduledMeeting.join_url, win.scheduledMeeting.start)
                     }
@@ -824,7 +851,7 @@ Item {
                     }
                     FluentIcon {
                         visible: postItem.tomb
-                        x: 18; y: 76; size: 20; name: "delete-20"; color: theme.textSecondary
+                        x: 18; y: 76; size: 20; name: "delete-20"; color: win.th.textSecondary
                     }
                     // Your post deleted here: Undo after the tombstone (TASK-0418).
                     UndoDeleteButton {
@@ -862,13 +889,13 @@ Item {
                     // are never hovered, as Conversation's bars.)
                     Loader {
                         id: postBar
-                        readonly property bool hovered: !!item && item.hovered
+                        readonly property bool hovered: !!item && (item as HoverBar).hovered
                         readonly property bool wanted: !!postItem.m && !postItem.m.deleted && !postItem.editing && !win.selecting
                             && (postHover.hovered || hovered || thost.menuOpenFor(postItem.m.id, "post"))
                         property bool made: false
                         onWantedChanged: if (wanted) made = true
                         active: made || wanted
-                        x: item ? HoverPlace.barX(0, card.width - 10, item.width, card.width) : 0; y: 11; z: 5
+                        x: item ? HoverPlace.barX(0, card.width - 10, (item as HoverBar).width, card.width) : 0; y: 11; z: 5
                         sourceComponent: HoverBar {
                             visible: postBar.wanted
                             host: thost
@@ -888,8 +915,8 @@ Item {
                 }
                 Rectangle {
                     visible: win.replies.length > 0 && !win.selecting
-                    width: parent.width; height: 0.67
-                    color: theme.pick("#F0F0F0", "#3D3D3D", "#000000")
+                    width: parent.width; height: win.th.tableBorder
+                    color: win.th.pick("#F0F0F0", "#3D3D3D", "#000000")
                 }
                 // The replies
                 Repeater {
@@ -920,16 +947,16 @@ Item {
                         Item {
                             visible: repSlot.lastRead
                             width: card.width; height: visible ? 16 : 0
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: lastReadText.x - 20; height: 0.67; color: theme.brand }
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: lastReadText.x - 20; height: win.th.tableBorder; color: win.th.brand }
                             Text {
                                 id: lastReadText
                                 anchors.centerIn: parent
                                 text: qsTr("Last read")
-                                font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold
+                                font.family: win.th.font; font.pixelSize: 12; font.weight: Font.Bold
                                 lineHeight: 16; lineHeightMode: Text.FixedHeight
-                                color: theme.brand
+                                color: win.th.brand
                             }
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: lastReadText.x + lastReadText.width + 20; width: parent.width - x; height: 0.67; color: theme.brand }
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: lastReadText.x + lastReadText.width + 20; width: parent.width - x; height: win.th.tableBorder; color: win.th.brand }
                             Accessible.role: Accessible.Separator
                             Accessible.name: qsTr("Last read")
                         }
@@ -943,9 +970,9 @@ Item {
                                 anchors.bottom: parent.bottom
                                 textFormat: Text.PlainText
                                 text: repSlot.divider
-                                font.family: theme.font; font.pixelSize: 12
+                                font.family: win.th.font; font.pixelSize: 12
                                 lineHeight: 16; lineHeightMode: Text.FixedHeight
-                                color: theme.textStrong
+                                color: win.th.textStrong
                             }
                             Accessible.role: Accessible.Separator
                             Accessible.name: repSlot.divider
@@ -986,11 +1013,11 @@ Item {
                         readonly property bool attendanceCard: callRow && win.canSeeAttendance && modelData.call_state !== "missed" && modelData.call_state !== "started" && !!modelData.call_id
                         // (A start's row is 48 tall, an end's 52.)
                         readonly property bool callStart: callRow && modelData.call_state === "started"
-                        height: callRow ? (attendanceCard ? 32 + 49.3 + 12 : callStart ? 48 : 52) : editing ? (repEdit.item ? repEdit.item.height : 0) + 8
+                        height: callRow ? (attendanceCard ? 32 + 49.3 + 12 : callStart ? 48 : 52) : editing ? (repEdit.item ? (repEdit.item as Item).height : 0) + 8
                             : tomb ? bodyY + repBody.height + 9
                             : win.selecting ? bodyY + repBody.height + repFiles.height + (grouped ? 5 : 6)
                             : bodyY + repBody.height + repFiles.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + (win.wide && !grouped ? 8 : 8.1) + (scheduled ? 1.3 : 0)
-                        FluentSurface { visible: win.selecting; anchors.fill: parent; z: -1; depth: 2; radius: 4; color: theme.surface }
+                        FluentSurface { visible: win.selecting; anchors.fill: parent; z: -1; depth: 2; radius: 4; color: win.th.surface }
                         // (Teams' scheduled row, measured in its post view on
                         // winpc 2026-12-01: padded 8 18 where a reply has 4 18
                         // and a 4 margin, inside a 0.67 line above and below,
@@ -1006,21 +1033,21 @@ Item {
                             // below (the border inside Teams' 8 18 padding),
                             // square at the card's end too (winpc
                             // 2026-12-02, 588 and 900 wide, TASK-0448).
-                            Rectangle { anchors.fill: parent; color: theme.pick("#FAFAFA", "#1F1F1F", "#000000") }
+                            Rectangle { anchors.fill: parent; color: win.th.pick("#FAFAFA", "#1F1F1F", "#000000") }
                             // (At least a device pixel, as Chromium draws a
                             // thin border: a 0.67 line on a row at a fractional
                             // y could miss every pixel.)
-                            Rectangle { width: parent.width; height: theme.tableBorder; color: theme.stroke }
-                            Rectangle { y: parent.height - height; width: parent.width; height: theme.tableBorder; color: theme.stroke }
+                            Rectangle { width: parent.width; height: win.th.tableBorder; color: win.th.stroke }
+                            Rectangle { y: parent.height - height; width: parent.width; height: win.th.tableBorder; color: win.th.stroke }
                         }
                         SelectCheck { anchors.fill: parent; selection: psel; message: rep.modelData }
                         // Picking: the name and time on one line, 52 in.
                         Row {
                             visible: win.selecting && !rep.grouped && !rep.callRow
                             x: 52; y: 7; spacing: 8
-                            Text { textFormat: Text.PlainText; text: rep.modelData.sender; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
-                            Text { textFormat: Text.PlainText; text: thost.conversationStamp(rep.modelData.time); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
-                            Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                            Text { textFormat: Text.PlainText; text: rep.modelData.sender; font.family: win.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: win.th.text }
+                            Text { textFormat: Text.PlainText; text: thost.conversationStamp(rep.modelData.time); font.family: win.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: win.th.textSecondary }
+                            Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: win.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: win.th.textSecondary }
                         }
                         // A call's start or end (Teams' call rows): a start
                         // has the filled video glyph in the brand colour,
@@ -1028,7 +1055,7 @@ Item {
                         FluentIcon {
                             visible: rep.callRow
                             x: 18; y: 16; size: 20; name: rep.callStart ? "video-20-filled" : "video-20"
-                            color: rep.callStart ? theme.brand : theme.textSecondary
+                            color: rep.callStart ? win.th.brand : win.th.textSecondary
                         }
                         Text {
                             visible: rep.callRow
@@ -1037,15 +1064,15 @@ Item {
                             text: {
                                 if (!rep.callRow) return ""
                                 const m = rep.modelData, s = m.call_seconds || 0
-                                const parts = backend.durationText("call", s)
+                                const parts = Backends.core.durationText("call", s)
                                 // (Its time as a reply's header writes it:
                                 // "Yesterday 9:23 AM", winpc 2026-12-02,
                                 // TASK-0450.)
                                 return thost.conversationStamp(m.time) + "&nbsp;&nbsp;&nbsp;" + (rep.callStart ? qsTr("Meeting started", "messaging:k3eqdu5b0") : m.call_state === "missed" ? qsTr("Call missed") : qsTr("Meeting ended:") + "&nbsp;<b>" + parts + "</b>")
                             }
-                            font.family: theme.font; font.pixelSize: 12
+                            font.family: win.th.font; font.pixelSize: 12
                             lineHeight: 16; lineHeightMode: Text.FixedHeight
-                            color: theme.text
+                            color: win.th.text
                         }
                         AttendanceCard {
                             visible: rep.attendanceCard
@@ -1070,9 +1097,9 @@ Item {
                             x: 50; y: win.wide ? 9.4 : 8
                             textFormat: Text.PlainText
                             text: rep.modelData.sender
-                            font.family: theme.font; font.pixelSize: 12
+                            font.family: win.th.font; font.pixelSize: 12
                             lineHeight: 17.14; lineHeightMode: Text.FixedHeight
-                            color: theme.text
+                            color: win.th.text
                         }
                         Row {
                             visible: rep.groupedStatus && !rep.editing && !rep.callRow && !win.selecting
@@ -1080,9 +1107,9 @@ Item {
                             Text {
                                 visible: rep.groupedEdited
                                 text: qsTr("Edited")
-                                font.family: theme.font; font.pixelSize: 12
+                                font.family: win.th.font; font.pixelSize: 12
                                 lineHeight: 17.14; lineHeightMode: Text.FixedHeight
-                                color: theme.textSecondary
+                                color: win.th.textSecondary
                             }
                             MessageStatusIcons { y: 0.5; message: rep.modelData }
                         }
@@ -1092,18 +1119,18 @@ Item {
                             spacing: 8
                             Text {
                                 textFormat: Text.PlainText
-                                text: rep.modelData.scheduled_at ? qsTr("Sending on %1 at %2").arg(theme.fmtDate(new Date(rep.modelData.scheduled_at), "dddd, MMM d")).arg(theme.time(new Date(rep.modelData.scheduled_at))) : thost.conversationStamp(rep.modelData.time)
-                                font.family: theme.font; font.pixelSize: 12
+                                text: rep.modelData.scheduled_at ? qsTr("Sending on %1 at %2").arg(win.th.fmtDate(new Date(rep.modelData.scheduled_at), "dddd, MMM d")).arg(win.th.time(new Date(rep.modelData.scheduled_at))) : thost.conversationStamp(rep.modelData.time)
+                                font.family: win.th.font; font.pixelSize: 12
                                 lineHeight: 17.14; lineHeightMode: Text.FixedHeight
-                                color: theme.textSecondary
+                                color: win.th.textSecondary
                             }
                             Text {
                                 visible: rep.modelData.edited === true
                                 y: 0.5
                                 text: qsTr("Edited")
-                                font.family: theme.font; font.pixelSize: 12
+                                font.family: win.th.font; font.pixelSize: 12
                                 lineHeight: 16; lineHeightMode: Text.FixedHeight
-                                color: theme.textSecondary
+                                color: win.th.textSecondary
                             }
                             MessageStatusIcons { y: 0.5; message: rep.modelData }
                         }
@@ -1149,7 +1176,7 @@ Item {
                         // (Made the first time it's wanted, then kept.)
                         Loader {
                             id: repBar
-                            readonly property bool hovered: !!item && item.hovered
+                            readonly property bool hovered: !!item && (item as HoverBar).hovered
                             readonly property bool wanted: !rep.modelData.deleted && !rep.editing && !rep.callRow && !win.selecting
                                 && (repHover.hovered || hovered || thost.menuOpenFor(rep.modelData.id, "reply"))
                             property bool made: false
@@ -1157,7 +1184,7 @@ Item {
                             active: made || wanted
                             // Flush with the card's end, 28 above the reply
                             // (its bottom 4 into it), as measured.
-                            x: item ? HoverPlace.barX(0, rep.width, item.width, rep.width) : 0; y: -28; z: 5
+                            x: item ? HoverPlace.barX(0, rep.width, (item as HoverBar).width, rep.width) : 0; y: -28; z: 5
                             sourceComponent: HoverBar {
                                 visible: repBar.wanted
                                 host: thost
@@ -1204,9 +1231,9 @@ Item {
             deliveryOptions: !scheduledReply
             urgentOffered: false
             onSubmit: {
-                if (scheduledReply) chatBackend.editScheduled(message.draft_id, message.client_message_id || "", formattedText(), JSON.stringify(mediaInUse()), String(Math.round(scheduleAt)), quote ? JSON.stringify(quote) : "", editExtras())
+                if (scheduledReply) Backends.chat.editScheduled(message.draft_id, message.client_message_id || "", formattedText(), JSON.stringify(mediaInUse()), String(Math.round(scheduleAt)), quote ? JSON.stringify(quote) : "", editExtras())
                 else {
-                    chatBackend.editMessageWith(message.id, formattedText(), quote ? JSON.stringify(quote) : "", JSON.stringify(mediaInUse()), editExtras())
+                    Backends.chat.editMessageWith(message.id, formattedText(), quote ? JSON.stringify(quote) : "", JSON.stringify(mediaInUse()), editExtras())
                     editSent()
                 }
                 thost.editingId = ""
@@ -1229,7 +1256,7 @@ Item {
             chatTitle: win.channelName
             editTeamId: win.teamId; editTeamName: win.teamName
             onSubmit: {
-                chatBackend.editMessageWith(message.id, formattedText(), "", JSON.stringify(mediaInUse()), editExtras())
+                Backends.chat.editMessageWith(message.id, formattedText(), "", JSON.stringify(mediaInUse()), editExtras())
                 editSent()
                 thost.editingId = ""
             }
@@ -1260,7 +1287,7 @@ Item {
         chatTitle: win.channelName
         scheduleAllowed: true
         urgentOffered: false
-        meetNowInReply: callBackend.callState === "" && typeof window !== "undefined" && !!window.replyMeetNow && win.channelId.endsWith("@thread.tacv2")
+        meetNowInReply: Backends.call.callState === "" && typeof window !== "undefined" && !!window.replyMeetNow && win.channelId.endsWith("@thread.tacv2")
         onMeetNowRequested: window.replyMeetNow(win.channelId, win.channelName, win.rootId)
         canRecordClip: win.canRecordClip
         onRecordClipRequested: win.recordClipRequested(compose)
@@ -1270,15 +1297,16 @@ Item {
         mentionChannel: win.channelId
         channelMention: ({ id: win.channelId, name: win.channelName })
         canAddAgent: true
-        onAddAgentRequested: agentStoreRequested(win.channelId)
+        onAddAgentRequested: win.agentStoreRequested(win.channelId)
         teamMention: {
             if (!win.teamId) return null
-            const t = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => t.id === win.teamId)
+            const t = (Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []).find(t => t.id === win.teamId)
             const general = t ? (t.channels.find(c => c.name === "General") || t.channels[0]) : null
             return general ? { id: general.id, name: win.teamName, groupId: win.teamId } : null
         }
         tagMentions: {
-            const all = chatBackend.teamTagsJson ? JSON.parse(chatBackend.teamTagsJson) : {}
+            const tags = Backends.chat.teamTagsJson
+            const all = tags ? JSON.parse(tags) : {}
             return teamMention ? (all[teamMention.id] || []) : []
         }
         files: win.pendingFiles
@@ -1294,7 +1322,7 @@ Item {
         onAttachRequested: a => win.openAttach(a)
         onSubmit: win.send()
         // Discard: its delivery option and scheduled time go too.
-        onCancelled: { quote = null; importance = ""; scheduleAt = 0; win.pendingFiles = []; cloudAttach.clear(); if (videoClip) win.clipDropRequested(compose) }
+        onCancelled: win.emptyReply()
         onLoopLinkRequested: (fileRef, fileName, scope, edit) => cloudAttach.openLoopLink(compose, fileRef, fileName, scope, edit)
         Component.onCompleted: if (!win.inPane) focusEditor()
     }

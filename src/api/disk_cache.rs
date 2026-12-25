@@ -81,7 +81,28 @@ pub async fn stream_to_private<S: ChunkSource>(src: &mut S, path: &Path) -> Resu
 }
 
 async fn stream_to<S: ChunkSource>(src: &mut S, path: &Path, private: bool) -> Result<u64> {
-    if let Some(dir) = path.parent().filter(|d| !d.exists()) {
+    let dir = path.parent().unwrap_or(Path::new(""));
+    let (part, n) = stream_to_part(src, dir, private).await?;
+    if let Err(e) = std::fs::rename(&part, path) {
+        let _ = std::fs::remove_file(&part);
+        return Err(e.into());
+    }
+    Ok(n)
+}
+
+/// Download `src` into a new owner-only file in `dir` (`.ost-<id>.part`),
+/// for the caller to name only once all of it is there. Its path; it's
+/// removed when the download fails.
+pub async fn stream_to_private_part<S: ChunkSource>(src: &mut S, dir: &Path) -> Result<PathBuf> {
+    Ok(stream_to_part(src, dir, true).await?.0)
+}
+
+async fn stream_to_part<S: ChunkSource>(
+    src: &mut S,
+    dir: &Path,
+    private: bool,
+) -> Result<(PathBuf, u64)> {
+    if !dir.as_os_str().is_empty() && !dir.exists() {
         // (A private copy's missing folders are owner-only, 0700.)
         if private {
             crate::private_fs::create_private_dir(dir)?;
@@ -91,7 +112,7 @@ async fn stream_to<S: ChunkSource>(src: &mut S, path: &Path, private: bool) -> R
     }
     // A short name of its own beside it (the file's own name may already
     // be as long as names can be).
-    let part = path.with_file_name(format!(".ost-{}.part", uuid::Uuid::new_v4().simple()));
+    let part = dir.join(format!(".ost-{}.part", uuid::Uuid::new_v4().simple()));
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
@@ -103,11 +124,7 @@ async fn stream_to<S: ChunkSource>(src: &mut S, path: &Path, private: bool) -> R
     let _ = private;
     let file = opts.open(&part)?;
     let n = stream_into(src, file, &part).await?;
-    if let Err(e) = std::fs::rename(&part, path) {
-        let _ = std::fs::remove_file(&part);
-        return Err(e.into());
-    }
-    Ok(n)
+    Ok((part, n))
 }
 
 /// The body's first `limit` bytes (the rest isn't read).

@@ -13,6 +13,8 @@ import QtQuick.Controls.Basic
 // box sits 13 in from the card's edge (Teams desktop 26304, 2026-11-27).
 Item {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// The ForwardSelection.
     property var selection: null
     property var message: null
@@ -24,8 +26,8 @@ Item {
     Rectangle {
         x: root.checkX; y: (root.height - height) / 2
         width: 16; height: 16; radius: 2
-        color: root.checked ? theme.brand : "transparent"
-        border.width: 1; border.color: root.checked ? theme.brand : (root.reason !== "" ? theme.pick("#E0E0E0", "#3D3D3D", theme.disabled) : theme.textSecondary)
+        color: root.checked ? root.th.brand : "transparent"
+        border.width: 1; border.color: root.checked ? root.th.brand : (root.reason !== "" ? root.th.pick("#E0E0E0", "#3D3D3D", root.th.disabled) : root.th.textSecondary)
         FluentIcon { visible: root.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: "white" }
     }
     // (A MouseArea, not a TapHandler: it takes the click, so the links,
@@ -43,7 +45,7 @@ Item {
         visible: hover.containsMouse && root.reason !== "" && !root.checked; delay: 300
         x: hover.mouseX + 15; y: hover.mouseY + 15; padding: 8
         background: FluentSurface { depth: 16; radius: 4 }
-        contentItem: Text { textFormat: Text.PlainText; text: root.reason; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+        contentItem: Text { textFormat: Text.PlainText; text: root.reason; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
     }
     Accessible.role: Accessible.CheckBox
     Accessible.name: qsTr("Select message")

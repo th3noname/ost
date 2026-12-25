@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Edit {team} team details (Manage team ▸ Settings ▸ Team details ▸ Edit;
@@ -48,16 +49,16 @@ Popup {
         if (descField.text !== (team.description || "")) a.description = descField.text
         if (isPublic !== !!team["public"]) a["public"] = isPublic
         saving = true
-        chatBackend.channelAction("team-edit", teamId, teamThread, JSON.stringify(a))
+        Backends.chat.channelAction("team-edit", teamId, teamThread, JSON.stringify(a))
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op !== "team-edit" || r.channel !== dlg.teamThread || !dlg.saving) return
             dlg.saving = false
             if (r.ok) dlg.close()
-            else backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
+            else Backends.core.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
         }
     }
 
@@ -85,7 +86,7 @@ Popup {
             font.family: dlg.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: dlg.th.text
-            onLinkActivated: link => backend.openExternal(link)
+            onLinkActivated: link => Backends.core.openExternal(link)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
         Row {

@@ -184,13 +184,30 @@ fn a_media_processors_offer_is_told_from_a_peers() {
 }
 
 #[test]
-fn a_session_made_from_a_processors_offer_is_not_one_to_one() {
+fn a_session_made_from_a_processors_offer_is_not_peer_to_peer() {
     use super::super::webrtc_audio::looks_like_media_processor as looks;
     // A 1:1 call escalated to a group call by a newOffer without
     // fromMixer: not marked a meeting, but the offer is the processor's.
-    assert!(!SendControl::for_call(false, looks(PROCESSOR)).one_to_one);
-    assert!(SendControl::for_call(false, looks(PEER)).one_to_one);
-    assert!(!SendControl::for_call(true, false).one_to_one);
+    assert!(!SendControl::for_call(false, looks(PROCESSOR)).peer_to_peer);
+    assert!(SendControl::for_call(false, looks(PEER)).peer_to_peer);
+    assert!(!SendControl::for_call(true, false).peer_to_peer);
+}
+
+#[test]
+fn a_relayed_one_to_one_keeps_the_one_to_one_rate() {
+    // Only the keyframes go by the processor's offer: the camera's rate
+    // stays a 1:1 call's, floored (EstimateCap) and held to its size.
+    let relayed = SendControl::for_call(false, true);
+    assert!(relayed.one_to_one && !relayed.peer_to_peer);
+    let mut cap = EstimateCap::for_sender(Some(&relayed));
+    assert_eq!(
+        cap.apply(600, 608_000),
+        600,
+        "floored at a low first estimate"
+    );
+    let mut meeting = EstimateCap::for_sender(Some(&SendControl::for_call(true, true)));
+    assert_eq!(meeting.apply(600, 608_000), 462);
+    assert!(!SendControl::for_call(true, true).one_to_one);
 }
 
 /// A sender on a line made as a call makes it, fed 30 fps of a moving
@@ -222,10 +239,12 @@ impl Rig {
         let cfg = SendConfig {
             fps: 30,
             kbps: 300,
+            estimated_kbps: 300,
             preview: None,
             repeat,
             health: super::super::call_health::Kind::ShareSend,
             effects: false,
+            avatar: false,
         };
         let thread = std::thread::spawn(move || {
             send_loop(

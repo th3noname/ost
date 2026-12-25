@@ -3,11 +3,11 @@ id: TASK-0609
 title: >-
   Chat list section, quick view, team and community menus as Teams: View/Sort,
   Display, Hide inactive channels, saved team expansion, number badges
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-12T00:52:00Z'
+updated_date: '2026-12-24T09:08:00Z'
 labels:
   - parity
   - desktop
@@ -39,7 +39,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - [x] #2 Hide inactive channels as Teams desktop 26304 has it: not offered to OST Test 2 or OST Test 3 (the section menu has no such item and its code is not loaded, measured 2026-12-11), so OST leaves it out too (text corrected 2026-12-11; it read "works with Teams 24-hour rule")
 - [x] #3 Quick view rows have Teams desktop 26304 menu: Mentions and Followed threads Show (Always / When unread), Reminders Show (Always / When due), Discover Open in new window and Hide, Drafts Hide; and the 14-day New badge (text corrected 2026-12-11: 26304 has no Start reordering on quick views)
 - [x] #4 A team's expanded state is saved on the server and survives a restart and shows the same in Teams
-- [ ] #5 Collapsed sections and team rows show Teams' number badge
+- [x] #5 Collapsed sections and team rows show Teams' number badge
 - [x] #6 Community rows have Teams' menu
 - [x] #7 Compared with Teams desktop on testpc1 (ost-test1) with a harness test
 - [x] #8 Sections can be dragged to a new place, and chats can be dragged from one section into another, saved where Teams saves them; invalid drops are refused
@@ -109,5 +109,14 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - AC #5, number badges (2026-12-12 00:30–00:42 UTC, Teams desktop 26304 on testpc2 as OST Test 2):
   - A collapsed Chats shows a brand pill (31, 18 x 16, 12 in from the row end, 10/600 on #5B5FC7). OST draws the same (sectionBadge).
   - A team row has no number badge, and neither does a collapsed Teams and channels. OST Test 3 posted in OST Test Team ▸ General, then a post that @mentioned OST Test 2. Collapsed, the team was only bold, with no badge and no dot. OST matches this already: a folded team is bold when a channel is unread, and Teams and channels' count is 0.
-  - The Chats count itself differs. Teams counted 31 unread chats; OST's --chat-badge-check counted 17 (205 chats loaded). OST has as read 7 "OST and OST Test 3" group chats, "+1 805-697-1662 and OST", OST TEST 513 recording consent, OST TEST 350 copy, OST TEST 348 ost / invite / invite B, "Event group: Quarterly all-hands" and OST large chat test. One known gap: chat_unread_states reads only the chat service's first 100 conversations. Left open until the unread state matches (a follow-up task).
+  - The Chats count itself differs. Teams counted 31 unread chats; OST's --chat-badge-check counted 17 (205 chats loaded). OST has as read 7 "OST and OST Test 3" group chats, "+1 805-555-0100 and OST", OST TEST 513 recording consent, OST TEST 350 copy, OST TEST 348 ost / invite / invite B, "Event group: Quarterly all-hands" and OST large chat test. One known gap: chat_unread_states reads only the chat service's first 100 conversations. Left open until the unread state matches (a follow-up task).
+- (Here the test line's number is written as the reserved example 805-555-0100, digit for digit in each form; the real number stays out of the repository.)
+
+AC #5 ticked 2026-12-24 (closing list): the badges themselves match Teams 26304 (the 12-12 00:30-00:42 UTC run above): a collapsed Chats shows Teams' brand pill (18 x 16, 12 in, 10/600 on #5B5FC7; OST's sectionBadge), and neither a team row nor a collapsed Teams and channels has a number badge in Teams or OST (a folded team with an unread channel is bold in both). What differs is the number in the Chats pill (Teams 31, OST 17): which chats are unread, the chat list's unread state, split off as its own task ("Chat unread state as Teams for every chat", coverage's), which carries that check.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The chat list's section, quick view, team and community menus match Teams 26304: View and Sort, Display, saved team expansion on the server, the quick views' Show options, the community menu, dragging sections and chats, and the number badges (a collapsed Chats' brand pill; no badge on team rows). Hide inactive channels is left out because Teams doesn't offer it to these accounts. Checked side by side with Teams desktop on testpc1; the different unread count in the Chats pill was split off as its own task.
+<!-- SECTION:FINAL_SUMMARY:END -->

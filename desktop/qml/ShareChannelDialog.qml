@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // A shared channel's Manage channel ▸ Members ▸ Share with people ▾
@@ -45,24 +46,24 @@ Popup {
         open()
         if (mode === "team") picker.forceActiveFocus()
     }
-    readonly property var ownTeams: (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : [])
+    readonly property var ownTeams: (Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : [])
         .filter(t => t.owner === true && !t.archived && t.id !== dlg.teamId && dlg.sharedTeamIds.indexOf(t.id) < 0)
     readonly property bool allShared: mode === "own" && ownTeams.length === 0
     function send() {
         busy = true; error = ""
-        if (mode === "team") chatBackend.channelAction("share-team-owner", teamId, channel.id, JSON.stringify({ users: [picked.mri] }))
-        else { const t = ownTeams.find(t => t.id === ownTeam); chatBackend.channelAction("share-own-team", teamId, channel.id, JSON.stringify({ team: t.id, thread: t.thread_id })) }
+        if (mode === "team") Backends.chat.channelAction("share-team-owner", teamId, channel.id, JSON.stringify({ users: [picked.mri] }))
+        else { const t = ownTeams.find(t => t.id === ownTeam); Backends.chat.channelAction("share-own-team", teamId, channel.id, JSON.stringify({ team: t.id, thread: t.thread_id })) }
     }
     Timer {
         id: debounce
         interval: 300
-        onTriggered: if (picker.text.trim()) chatBackend.channelAction("add-member-search", dlg.teamId, dlg.teamThread, picker.text.trim())
+        onTriggered: if (picker.text.trim()) Backends.chat.channelAction("add-member-search", dlg.teamId, dlg.teamThread, picker.text.trim())
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
             if (!dlg.opened) return
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op === "add-member-search" && r.ok && r.data.query.trim() === picker.text.trim())
                 dlg.results = (r.data.people || []).filter(p => !p.group && p.mri)
             else if (r.op === "share-team-owner" || r.op === "share-own-team") {
@@ -99,7 +100,7 @@ Popup {
             text: qsTr("This person will accept the invite on behalf of their team. If the person is outside your org, type their email address.") + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2201215\">" + qsTr("What’s shared with the invite?") + "</a>"
             linkColor: dlg.th.brandForeground1
             font.family: dlg.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: dlg.th.text
-            onLinkActivated: l => backend.openExternal(l)
+            onLinkActivated: l => Backends.core.openExternal(l)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
         // The team owner: Teams' filled picker.

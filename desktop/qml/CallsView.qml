@@ -56,6 +56,8 @@ Item {
     property bool canShareRecap: true
     // The call backend's newer members, read untyped (TASK-0630).
     readonly property var callsBe: callBackend
+    // The chat backend (block list, quick messages), read through here.
+    readonly property var chatsBe: chatBackend
     // The theme and app backend for the Details' recording section, read
     // through the view (qualified).
     readonly property Theme th: theme
@@ -265,7 +267,7 @@ Item {
     /// The numbers and people you blocked (Teams' block list, as Settings ▸
     /// Privacy shows it), read when the app shows and after Block / Unblock.
     property var blocked: []
-    function loadBlocked() { chatBackend.channelAction("people-list", "", "", JSON.stringify({ list: "blocked" })) }
+    function loadBlocked() { root.chatsBe.channelAction("people-list", "", "", JSON.stringify({ list: "blocked" })) }
     function isBlocked(mri) { const m = String(mri || "").toLowerCase(); return root.blocked.some(b => String(b).toLowerCase() === m) }
     /// Block list changes accepted in the last two minutes ({mri: {on, at}}).
     property var blockChanges: ({})
@@ -280,12 +282,12 @@ Item {
         }
         return out
     }
-    function setBlocked(mri, on) { chatBackend.channelAction(on ? "people-list-add" : "people-list-remove", "", "", JSON.stringify({ list: "blocked", mri: mri })) }
+    function setBlocked(mri, on) { root.chatsBe.channelAction(on ? "people-list-add" : "people-list-remove", "", "", JSON.stringify({ list: "blocked", mri: mri })) }
     Connections {
-        target: chatBackend
+        target: root.chatsBe
         function onChannelActionResultChanged() {
             let r = {}
-            try { r = JSON.parse(chatBackend.channelActionResult || "{}") } catch (e) { return }
+            try { r = JSON.parse(root.chatsBe.channelActionResult || "{}") } catch (e) { return }
             if (r.op === "people-list" && r.ok && r.data && r.data.list === "blocked") root.blocked = root.withChanges(r.data.mris || [])
             // Teams updates its copy of the list when the change is accepted
             // (setCallBlockingQueryCache): the service's list can still be
@@ -543,7 +545,7 @@ Item {
             visible: root.paEligible
             width: parent.width; height: visible ? 50 : 0
             color: root.paOpen ? root.th.pick("#EBEBEB", "#2E2E2E", "#000000") : pbh.hovered ? root.th.rowHover : "transparent"
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.pick("#F0F0F0", "#2E2E2E", "#FFFFFF") }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#2E2E2E", "#FFFFFF") }
             Image { x: 20; anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; source: "../assets/illustrations/personal-attendant-avatar.svg"; sourceSize: Qt.size(48, 48) }
             Text {
                 id: paTitle
@@ -855,7 +857,7 @@ Item {
                 HoverHandler { id: rh }
                 Accessible.role: Accessible.ListItem
                 // (Teams' row label: a phone number's name with its trust
-                // level, "+1 805-697-1662 External unfamiliar, Outgoing, …")
+                // level, "+1 805-555-0100 External unfamiliar, Outgoing, …")
                 Accessible.name: [row.pstn ? row.label.display + " " + qsTr("External unfamiliar", "people:kgtydtx") : row.label.display, root.description(row.modelData), root.when(row.modelData.start_time), root.duration(row.modelData)].filter(s => s).join(", ")
             }
             Text {
@@ -1122,16 +1124,22 @@ Item {
                         function go() {
                             const t = quick.text.trim()
                             if (!t || !details.c || sending) return
+                            // Refused before it goes (too large): it stays in
+                            // the box, with why (0.6.2).
+                            const why = root.chatsBe.sendRefusal("message", t, "[]", "", "", "")
+                            if (why) { root.toastError(why); return }
                             const target = root.chatTarget(details.c)
-                            sending = { id: root.selectedId, text: quick.text }
+                            sending = { id: root.selectedId, text: quick.text, target: target.thread || target.mri, sent: t }
                             quick.text = ""
                             root.quickMessage(target.mri, target.name, target.thread, t)
                         }
+                        // (This send's own answer only: a profile card's
+                        // quick message answers for itself, TASK-0951.)
                         Connections {
-                            target: callBackend
-                            function onCallActionDone(op, ok) {
-                                if (op !== "quick" || !quickSend.sending) return
+                            target: chatBackend
+                            function onQuickMessageDone(target, text, ok) {
                                 const s = quickSend.sending
+                                if (!s || target !== s.target || text !== s.sent) return
                                 quickSend.sending = null
                                 if (ok) return
                                 if (root.selectedId === s.id && !quick.text) quick.text = s.text

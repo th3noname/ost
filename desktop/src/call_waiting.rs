@@ -1086,6 +1086,26 @@ fn bring_back(
     slot.active = held.active;
     slot.outgoing = held.outgoing;
     slot.superseded_untagged = held.superseded_untagged;
+    // Its mute and audio as its window showed them when it was held
+    // (TASK-1126, TASK-1131; a mute only, never an unmute): the window and
+    // the call agree again whatever the second call chose. (It stays held:
+    // its resume is the hold's, apart.)
+    if let Some(call) = slot.outgoing.as_ref() {
+        call.shown_again(
+            held.ui.muted.then_some(true),
+            Some(held.ui.has_audio),
+            false,
+        );
+    }
+    if let Some(call) = slot.active.as_ref() {
+        call.shown_again(held.ui.muted.then_some(true), Some(held.ui.has_audio));
+    }
+    // A meeting's push watch ended when it left the window: watched again
+    // (TASK-0876), its push address only, as a resumed meeting's (a hold
+    // may bring no push; Codex).
+    if let Some(call) = slot.outgoing.as_ref() {
+        watch_meeting_pushes(qt, call, roster_push_watch::PushWatch::resumed());
+    }
     // The second call's media may have taken the echo canceller with it
     // (a session that ends stops it): the held call gets it back.
     if teams_cli::calling::apm::current().is_none() {
@@ -1143,6 +1163,25 @@ fn bring_back(
         (None, Some(c)) => c.processing(),
         _ => Default::default(),
     };
+    // Its mute and audio as the call has them now (after shown_again, and
+    // a click since reaches the call, not this older ui): decided here,
+    // under the slot's lock; the window follows (TASK-1131).
+    let now = match (slot.active.as_ref(), slot.outgoing.as_ref()) {
+        (Some(c), _) => Some((c.is_muted(), c.audio_on())),
+        // (A meeting with no media of its own has no mute but the window's.)
+        (None, Some(c)) => Some((
+            if c.mute_flag().is_some() {
+                c.is_muted()
+            } else {
+                ui.muted
+            },
+            c.audio_on(),
+        )),
+        _ => None,
+    };
+    (ui.muted, ui.has_audio) = back_as_the_call_is(now, (ui.muted, ui.has_audio));
+    window_shows_muted(ui.muted);
+    window_shows_audio(ui.has_audio);
     // The recorders it named only in reduced form while held: asked about
     // once it's the call shown again (from the Qt thread, after every
     // generation change queued above), the answer filling only what the
@@ -1155,6 +1194,13 @@ fn bring_back(
             runtime().spawn(async move { fetch_compliance_of_call(&qt, reduced, None).await });
         }
     });
+}
+
+/// A held call brought back shows the mute and audio the call has (a
+/// click between the hold and now set the call's), its held window's only
+/// with no call in the slot (TASK-1131).
+fn back_as_the_call_is(call: Option<(bool, bool)>, held_window: (bool, bool)) -> (bool, bool) {
+    call.unwrap_or(held_window)
 }
 
 /// What the window shows of the call shown, kept with it while it's held.
@@ -1285,6 +1331,8 @@ fn hold_shown(
         super::presenting::set_control_granted(false);
         super::presenting::stop_injector();
         teams_cli::calling::meeting_media::clear_control_role();
+        // The second call's roster is told to its media in full.
+        let _ = qt.queue(|mut this| this.as_mut().rust_mut().presenting_known.clear());
     }
     // Invitations still on their way were for the first call.
     CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
@@ -1650,6 +1698,7 @@ impl calling::qobject::CallBackend {
         teams_cli::calling::meeting_media::clear_control_role();
         calling::set_call_transfer("");
         self.as_mut().rust_mut().presenting_viewing = None;
+        self.as_mut().rust_mut().presenting_known.clear();
         self.as_mut().rust_mut().presenting.control = Default::default();
         self.as_mut().rust_mut().presenting.control.peer_source = ui.peer_source;
         self.as_mut().rust_mut().presenting.control.peer_roster = ui.peer_roster;
@@ -1690,9 +1739,10 @@ impl calling::qobject::CallBackend {
         calling::set_call_meet_now(ui.meet_now);
         calling::set_call_adhoc_meeting(ui.adhoc);
         calling::set_call_group(ui.group);
-        calling::set_call_has_audio(ui.has_audio);
+        // (Decided and mirrored by bring_back, under the slot's lock.)
+        calling::set_call_has_audio_shown(ui.has_audio);
         // The held call's own microphone (the second call's mute was its).
-        calling::set_call_muted(ui.muted);
+        calling::set_call_muted_shown(ui.muted);
         calling::set_call_muted_by_meeting(ui.muted_by_meeting);
         calling::set_call_invite_url(ui.invite_url);
         calling::set_call_can_video(ui.can_video);
@@ -1713,6 +1763,9 @@ impl calling::qobject::CallBackend {
             self.as_mut().apply_roster(Vec::new());
             if let Some((view, in_lobby)) = ui.joined {
                 self.as_mut().show_joined(view, in_lobby);
+                // The held call's audio as it's brought back with (decided
+                // by bring_back; the view's may be older).
+                calling::set_call_has_audio_shown(ui.has_audio);
             } else if let Some(cap) = ui.capability {
                 self.as_mut().show_capability(cap, false);
             }
@@ -1754,6 +1807,31 @@ impl calling::qobject::CallBackend {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    // TASK-1131: a held call brought back shows the mute and audio the call
+    // has now, not its held window's: a click since (on the second call's
+    // window) reached the call.
+    #[test]
+    fn a_call_brought_back_shows_the_mute_it_has_now() {
+        // Held muted, the second call unmuted, a click unmuted it before the
+        // restore ran.
+        assert_eq!(
+            back_as_the_call_is(Some((false, true)), (true, true)),
+            (false, true),
+            "the held window's older mute was shown over the call's"
+        );
+        // Held unmuted, a click muted it.
+        assert_eq!(
+            back_as_the_call_is(Some((true, true)), (false, true)),
+            (true, true)
+        );
+        // Its audio the same way.
+        assert_eq!(
+            back_as_the_call_is(Some((false, false)), (false, true)),
+            (false, false)
+        );
+        assert_eq!(back_as_the_call_is(None, (true, false)), (true, false));
+    }
 
     /// Merge Calls: the server ends the held call's old leg (sent by its
     /// other side) after the merge took it; that's not the merged call's

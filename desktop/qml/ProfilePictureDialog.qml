@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 
@@ -50,7 +51,7 @@ Popup {
     function choose(url) {
         error = ""
         pending = "check"; seq++
-        backend.eventsRequest("tflCheckPicture", reqId, JSON.stringify({ path: String(url) }))
+        Backends.core.eventsRequest("tflCheckPicture", reqId, JSON.stringify({ path: String(url) }))
         candidate = String(url)
     }
     property string candidate: ""
@@ -58,11 +59,11 @@ Popup {
         if (!dirty || saving) return
         saving = true; error = ""
         pending = "save"; seq++
-        if (removing) backend.eventsRequest("tflRemovePicture", reqId, "{}")
-        else backend.eventsRequest("tflSetPicture", reqId, JSON.stringify({ path: chosen }))
+        if (removing) Backends.core.eventsRequest("tflRemovePicture", reqId, "{}")
+        else Backends.core.eventsRequest("tflSetPicture", reqId, JSON.stringify({ path: chosen }))
     }
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id !== root.reqId) return
             let v = {}
@@ -104,8 +105,8 @@ Popup {
             Avatar {
                 anchors.fill: parent; size: 196
                 visible: !root.chosen
-                name: backend.userName
-                photoId: root.removing ? "" : backend.userMri
+                name: Backends.core.userName
+                photoId: root.removing ? "" : Backends.core.userMri
             }
             Rectangle {
                 visible: !!root.chosen

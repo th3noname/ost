@@ -38,6 +38,10 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 pub const ACK_TIMEOUT: Duration = Duration::from_secs(10);
 /// Available is retried after 2 s × the attempt (Teams' `XW`)…
 const AVAILABLE_RETRY: Duration = Duration::from_secs(2);
+/// Viewers not (yet) in the roster whose handshake waits for it, at most
+/// (the oldest goes first); as many viewers the roster stopped naming are
+/// kept to count again if it names them again.
+const MAX_WAITING_VIEWERS: usize = 16;
 /// …at most this many times (Teams' `QW`).
 const AVAILABLE_RETRIES: u32 = 6;
 
@@ -512,6 +516,16 @@ pub struct Session {
     // Sharer.
     enabled: bool,
     viewers: BTreeSet<u32>,
+    /// Who may be a viewer: the call's roster's data sources, or a 1:1
+    /// call's other side ([`Session::set_known`]). Nobody before it is set.
+    known: BTreeSet<u32>,
+    /// Handshakes from data sources not known yet, (source, handshake id):
+    /// answered if the roster names them.
+    waiting: std::collections::VecDeque<(u32, String)>,
+    /// Viewers the roster stopped naming (it may only have been between
+    /// two updates): they count again, without a new handshake, if it
+    /// names them again. Someone who left is forgotten for good.
+    dropped: std::collections::VecDeque<u32>,
     request: Option<(u32, Option<String>)>,
     controller: Option<u32>,
 }
@@ -577,6 +591,8 @@ impl Session {
         self.role = Role::Sharer;
         self.enabled = enabled;
         self.viewers.clear();
+        self.waiting.clear();
+        self.dropped.clear();
         out.push(Out::Controllable(Vec::new()));
         out
     }
@@ -608,6 +624,8 @@ impl Session {
         }
         self.reset();
         self.viewers.clear();
+        self.waiting.clear();
+        self.dropped.clear();
         self.role = Role::None;
         out.push(Out::Controllable(Vec::new()));
         out
@@ -892,14 +910,17 @@ impl Session {
                         .handshake(&hs),
                     }];
                 }
-                self.viewers.insert(from);
-                vec![
-                    Out::Send {
-                        to: from,
-                        message: Message::new(action::AVAILABLE_ACK, reason::NONE).handshake(&hs),
-                    },
-                    Out::Controllable(self.viewers.iter().copied().collect()),
-                ]
+                if !self.known.contains(&from) {
+                    // Not in the roster (yet): answered once it is.
+                    self.dropped.retain(|d| *d != from);
+                    self.waiting.retain(|(w, _)| *w != from);
+                    if self.waiting.len() >= MAX_WAITING_VIEWERS {
+                        self.waiting.pop_front();
+                    }
+                    self.waiting.push_back((from, hs));
+                    return Vec::new();
+                }
+                self.viewer_joins(from, &hs)
             }
             action::CONTROL_REQUEST if self.role == Role::Sharer => {
                 if !self.enabled {
@@ -1130,6 +1151,87 @@ impl Session {
         out
     }
 
+    /// A known viewer's handshake: answered; the list of who can control
+    /// is told only when it changes.
+    fn viewer_joins(&mut self, from: u32, handshake: &str) -> Vec<Out> {
+        let mut out = vec![Out::Send {
+            to: from,
+            message: Message::new(action::AVAILABLE_ACK, reason::NONE).handshake(handshake),
+        }];
+        if self.viewers.insert(from) {
+            out.push(Out::Controllable(self.viewers.iter().copied().collect()));
+        }
+        out
+    }
+
+    /// Who may be a viewer now: the call's roster's data sources (and a
+    /// 1:1 call's other side). A viewer no longer in it stops counting
+    /// until it names them again; a handshake that waited for it is
+    /// answered.
+    pub fn set_known(&mut self, known: BTreeSet<u32>) -> Vec<Out> {
+        self.known = known;
+        let mut out = Vec::new();
+        if self.role != Role::Sharer {
+            self.waiting.clear();
+            self.dropped.clear();
+            return out;
+        }
+        let gone: Vec<u32> = self
+            .viewers
+            .iter()
+            .copied()
+            .filter(|v| !self.known.contains(v))
+            .collect();
+        let mut changed = !gone.is_empty();
+        for v in gone {
+            self.viewers.remove(&v);
+            if self.dropped.len() >= MAX_WAITING_VIEWERS {
+                self.dropped.pop_front();
+            }
+            self.dropped.push_back(v);
+        }
+        let dropped = std::mem::take(&mut self.dropped);
+        for v in dropped {
+            if self.known.contains(&v) {
+                changed |= self.viewers.insert(v);
+            } else {
+                self.dropped.push_back(v);
+            }
+        }
+        if self.enabled {
+            let waiting = std::mem::take(&mut self.waiting);
+            for (from, hs) in waiting {
+                if self.known.contains(&from) {
+                    out.push(Out::Send {
+                        to: from,
+                        message: Message::new(action::AVAILABLE_ACK, reason::NONE).handshake(&hs),
+                    });
+                    changed |= self.viewers.insert(from);
+                } else {
+                    self.waiting.push_back((from, hs));
+                }
+            }
+        }
+        if changed {
+            out.push(Out::Controllable(self.viewers.iter().copied().collect()));
+        }
+        out
+    }
+
+    /// How many viewers count, and how many handshakes wait.
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub fn viewer_counts(&self) -> (usize, usize) {
+        (self.viewers.len(), self.waiting.len())
+    }
+
+    /// How many viewers the roster stopped naming are kept.
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub fn dropped_count(&self) -> usize {
+        self.dropped.len()
+    }
+
     /// A participant left (their data sources): a controller loses
     /// control; a viewer forgets a sharer who left.
     pub fn left(&mut self, sources: &[u32]) -> Vec<Out> {
@@ -1138,6 +1240,7 @@ impl Session {
             Role::Sharer => {
                 let before = self.viewers.len();
                 self.viewers.retain(|v| !sources.contains(v));
+                self.dropped.retain(|d| !sources.contains(d));
                 if let Some(c) = self.controller.filter(|c| sources.contains(c)) {
                     if self.state == State::RemoteControlling {
                         out.push(Out::ControlChanged {
@@ -1188,6 +1291,8 @@ impl Session {
                     });
                 }
                 self.reset();
+                self.waiting.clear();
+                self.dropped.clear();
                 if !self.viewers.is_empty() {
                     self.viewers.clear();
                     out.push(Out::Controllable(Vec::new()));
@@ -1389,6 +1494,7 @@ mod tests {
         let now = Instant::now();
         let (mut sharer, mut viewer) = (Session::new(), Session::new());
         sharer.start_sharing(true);
+        sharer.set_known((0..100).collect());
         // Viewer (source 20) watches the sharer (source 10).
         let out = viewer.start_viewing(10, now);
         assert_eq!(sends(&out), vec![(10, action::AVAILABLE, 0)]);
@@ -1440,6 +1546,7 @@ mod tests {
         let now = Instant::now();
         let (mut sharer, mut viewer) = (Session::new(), Session::new());
         sharer.start_sharing(true);
+        sharer.set_known((0..100).collect());
         viewer.start_viewing(10, now);
         let give = sharer.give(20, now);
         assert_eq!(sends(&give), vec![(20, action::GIVE_CONTROL, 0)]);
@@ -1467,6 +1574,7 @@ mod tests {
         let now = Instant::now();
         let (mut sharer, mut viewer) = (Session::new(), Session::new());
         sharer.start_sharing(true);
+        sharer.set_known((0..100).collect());
         viewer.start_viewing(10, now);
         let req = viewer.request(now);
         deliver(&req, 20, 10, &mut sharer, now);
@@ -1513,6 +1621,7 @@ mod tests {
         // A sharer that can't be controlled refuses the handshake.
         let mut locked = Session::new();
         locked.start_sharing(false);
+        locked.set_known((0..100).collect());
         let out = v.start_viewing(11, now);
         let back = deliver(&out, 20, 11, &mut locked, now);
         assert_eq!(
@@ -1526,6 +1635,7 @@ mod tests {
         let now = Instant::now();
         let (mut sharer, mut viewer) = (Session::new(), Session::new());
         sharer.start_sharing(true);
+        sharer.set_known((0..100).collect());
         viewer.start_viewing(10, now);
         let ack = deliver(&sharer.give(20, now), 10, 20, &mut viewer, now);
         deliver(&ack, 20, 10, &mut sharer, now);
@@ -1546,6 +1656,7 @@ mod tests {
         let now = Instant::now();
         let (mut sharer, mut a, mut b) = (Session::new(), Session::new(), Session::new());
         sharer.start_sharing(true);
+        sharer.set_known((0..100).collect());
         for (v, id) in [(&mut a, 20), (&mut b, 21)] {
             let hello = v.start_viewing(10, now);
             let back = deliver(&hello, id, 10, &mut sharer, now);
@@ -1609,6 +1720,7 @@ mod tests {
         let now = Instant::now();
         let (mut sharer, mut viewer) = (Session::new(), Session::new());
         sharer.start_sharing(true);
+        sharer.set_known((0..100).collect());
         viewer.start_viewing(10, now);
         let give = sharer.give(20, now);
         let end = sharer.terminate(now);
@@ -1642,6 +1754,7 @@ mod tests {
         let now = Instant::now();
         let (mut sharer, mut viewer) = (Session::new(), Session::new());
         sharer.start_sharing(true);
+        sharer.set_known((0..100).collect());
         viewer.start_viewing(10, now);
         let ack = deliver(&sharer.give(20, now), 10, 20, &mut viewer, now);
         deliver(&ack, 20, 10, &mut sharer, now);
@@ -1669,6 +1782,7 @@ mod tests {
         let now = Instant::now();
         let (mut sharer, mut a, mut b) = (Session::new(), Session::new(), Session::new());
         sharer.start_sharing(true);
+        sharer.set_known((0..100).collect());
         a.start_viewing(10, now);
         b.start_viewing(10, now);
         let ack = deliver(&sharer.give(20, now), 10, 20, &mut a, now);
@@ -1706,6 +1820,7 @@ mod tests {
         let now = Instant::now();
         let (mut sharer, mut viewer) = (Session::new(), Session::new());
         sharer.start_sharing(true);
+        sharer.set_known((0..100).collect());
         let hello = viewer.start_viewing(10, now);
         let back = deliver(&hello, 20, 10, &mut sharer, now);
         deliver(&back, 10, 20, &mut viewer, now);
@@ -1749,6 +1864,7 @@ mod tests {
         let now = Instant::now();
         let (mut sharer, mut viewer) = (Session::new(), Session::new());
         sharer.start_sharing(true);
+        sharer.set_known((0..100).collect());
         viewer.start_viewing(10, now);
         let req = viewer.request(now);
         deliver(&req, 20, 10, &mut sharer, now);
@@ -1771,6 +1887,7 @@ mod tests {
         let now = Instant::now();
         let mut sharer = Session::new();
         sharer.start_sharing(true);
+        sharer.set_known((0..100).collect());
         let ask = Message::new(action::CONTROL_REQUEST, reason::NONE);
         let cancel = Message::new(action::CANCEL_CONTROL_REQUEST, reason::NONE);
         // 20 asks (the alert shows 20), then withdraws; 30 asks.
@@ -1799,6 +1916,7 @@ mod tests {
         // Nothing pending: nothing to grant.
         let mut idle = Session::new();
         idle.start_sharing(true);
+        idle.set_known((0..100).collect());
         assert!(idle.accept(20, now).is_empty());
         // Not sharing: nothing either.
         assert!(Session::new().accept(20, now).is_empty());

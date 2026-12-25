@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' Create a team dialog (measured on winpc 2026-11-09): 600 x 600,
@@ -86,7 +87,7 @@ Popup {
     }
     function startScratch(fromPage) {
         kind = "scratch"; fromPage = !!fromPage; template = null; source = null; reset(); open(); nameField.forceActiveFocus()
-        chatBackend.channelAction("channel-agent-offered", "", "", "")
+        Backends.chat.channelAction("channel-agent-offered", "", "", "")
     }
     function startTemplate(t) {
         kind = "template"; source = null; reset()
@@ -118,12 +119,12 @@ Popup {
         dlg.pendingAgent = kind === "scratch" && agentOffered && addAgent ? a.firstChannel : ""
         creating = true
         lastName = a.name
-        chatBackend.channelAction("create-team", "", "", JSON.stringify(a))
+        Backends.chat.channelAction("create-team", "", "", JSON.stringify(a))
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op === "channel-agent-offered") { dlg.agentOffered = !!(r.ok && r.data.offered); return }
             if (r.op !== "create-team" || !dlg.creating) return
             dlg.creating = false
@@ -132,7 +133,7 @@ Popup {
                 if (dlg.pendingAgent) dlg.addChannelAgent(dlg.pendingAgent, r.data.thread_id || "", r.data.group_id || "", dlg.lastName)
                 dlg.pendingAgent = ""
             }
-            else backend.showToast(qsTr("We couldn't create your team. Please try again."), "error")
+            else Backends.core.showToast(qsTr("We couldn't create your team. Please try again."), "error")
         }
     }
 
@@ -191,7 +192,7 @@ Popup {
         color: dlg.th.brandForeground1
         HoverHandler { id: linkHover; cursorShape: Qt.PointingHandCursor }
         font.underline: linkHover.hovered
-        TapHandler { onTapped: backend.openExternal(link.url) }
+        TapHandler { onTapped: Backends.core.openExternal(link.url) }
         Accessible.role: Accessible.Link
         Accessible.name: text
     }
@@ -555,7 +556,7 @@ Popup {
                     Accessible.role: Accessible.EditableText
                     Accessible.name: chRow.modelData
                 }
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: chInput.activeFocus ? 2 : 0.67; color: chInput.activeFocus ? dlg.th.brand : chRow.general ? dlg.th.divider : dlg.th.textSecondary }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: chInput.activeFocus ? 2 : dlg.th.tableBorder; color: chInput.activeFocus ? dlg.th.brand : chRow.general ? dlg.th.divider : dlg.th.textSecondary }
             }
         }
         Row {

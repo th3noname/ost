@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-15T06:50:00Z'
-updated_date: '2026-12-17T06:31:00Z'
+updated_date: '2026-12-24T06:06:00Z'
 labels:
   - cli
   - testing
@@ -32,4 +32,6 @@ A 1:1 chat between two accounts can't be made from a script today: sending to th
 
 <!-- SECTION:NOTES:BEGIN -->
 - teams-cli chat-with <who> (src/main.rs, api::chat::chat_with_client): a work account's mail address or sign-in name (directory::user_id_by_mail) or its 8:orgid: MRI, normalised to a lowercase 8:orgid: MRI; then ensure_one_on_one_chat (GET the thread, POST /v1/threads with a fixed, unique roster on a 404), printing the id. Yourself, an unknown person, a name that's neither an address nor an MRI, an MRI without an object id, and a mail address on Teams free are refused before any chat request (exit 1). Mock test chat_with_finds_or_makes_the_chat_and_refuses_anyone_else; AC #1 and #2 still want a live run (test5 for test6 should print the 2026-12-15 fixture's id and create nothing).
+
+Closing sweep 2026-12-24: code on main (f25b84927) with src/api/chat_net_tests.rs::chat_with_finds_or_makes_the_chat_and_refuses_anyone_else (mock). Not proven: #1 and #2 need the live run (test5 to test6, fixture id printed, nothing created); the 12-17 one failed on an expired test5 token.
 <!-- SECTION:NOTES:END -->

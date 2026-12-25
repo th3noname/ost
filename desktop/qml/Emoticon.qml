@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 
 // One of Teams' emoticon images (personal expressions) for a reaction or
@@ -17,8 +18,8 @@ Image {
     fillMode: Image.PreserveAspectFit
     smooth: true; mipmap: true
     source: {
-        backend.emoticonsVersion
+        Backends.core.emoticonsVersion
         if (!key) return ""
-        return backend.emoticonUrl(key, backend.emoticonSize(named, Screen.devicePixelRatio > 1))
+        return Backends.core.emoticonUrl(key, Backends.core.emoticonSize(named, Screen.devicePixelRatio > 1))
     }
 }

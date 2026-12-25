@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtTest
+import com.ost.desktop
 import "../qml" as Ost
 
 // The emoji panel's category icons load after the panel opens: each tab
@@ -16,7 +17,8 @@ Item {
     width: 400
     height: 420
 
-    // What the panel reads from Main.qml's context.
+    // What the panel reads: the backends through the Backends registry
+    // (TASK-0846), whose members are these.
     // (Plain stand-ins: the generated mocks record each call in a property,
     // which loops in a binding.)
     Ost.Theme { id: theme }
@@ -45,6 +47,10 @@ Item {
         property bool customEmojiCanDelete: false
         function loadCustomEmoji() {}
         function deleteCustomEmoji(id) {}
+    }
+    Component.onCompleted: {
+        Backends.core = backend
+        Backends.chat = chatBackend
     }
 
     // One category besides Recent, its icon a tiny SVG (Teams' sprites are

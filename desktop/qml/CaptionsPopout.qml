@@ -21,6 +21,8 @@ import QtQuick.Controls
 // Pop in (or closing it) puts the captions back under the stage.
 Window {
     id: win
+    /// The window's theme, typed: read it as win.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property string meetingTitle: ""
     property alias captions: list.captions
     property alias roster: list.roster
@@ -39,21 +41,23 @@ Window {
     signal settingsRequested(Item anchor)
     title: meetingTitle
     width: 606; height: 353
-    color: theme.surface
+    color: win.th.surface
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
     onClosing: close => win.popIn()
 
-    Rectangle { anchors.fill: parent; color: theme.surface }
+    Rectangle { anchors.fill: parent; color: win.th.surface }
 
     component TitleButton: Rectangle {
         id: tb
+        /// The window's theme, typed: read it as tb.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string icon
         property string tip
         property int glyph: 20
         signal clicked()
         radius: 4
-        color: tbh.hovered ? theme.hover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: tb.icon; size: tb.glyph; color: theme.onFill(tb, theme.textStrong) }
+        color: tbh.hovered ? tb.th.hover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: tb.icon; size: tb.glyph; color: tb.th.onFill(tb, tb.th.textStrong) }
         HoverHandler { id: tbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: tb.clicked() }
         ToolTip.visible: tbh.hovered
@@ -89,8 +93,8 @@ Window {
             x: 20; y: 13.4; height: 28.57
             verticalAlignment: Text.AlignVCenter
             text: win.rttOn ? qsTr("RTT") : qsTr("Live Captions")
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold
-            color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+            font.family: win.th.font; font.pixelSize: 20; font.weight: Font.Bold
+            color: win.th.pick("#000000", "#FFFFFF", "#FFFFFF")
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
@@ -102,22 +106,22 @@ Window {
             width: 150.07; height: 36
             Rectangle {
                 x: 8; y: 8; width: 40; height: 20; radius: 10
-                color: win.captionsOn ? (sw.hovered ? theme.brandHover : theme.brandFill) : "transparent"
-                border.color: win.captionsOn ? "transparent" : (sw.hovered ? theme.text : theme.textStrong)
+                color: win.captionsOn ? (sw.hovered ? win.th.brandHover : win.th.brandFill) : "transparent"
+                border.color: win.captionsOn ? "transparent" : (sw.hovered ? win.th.text : win.th.textStrong)
                 border.width: 0.67
                 Rectangle {
                     width: 14; height: 14; radius: 7
                     anchors.verticalCenter: parent.verticalCenter
                     x: win.captionsOn ? parent.width - width - 3 : 3
-                    color: win.captionsOn ? theme.hc("white", "#000000") : (sw.hovered ? theme.text : theme.textStrong)
+                    color: win.captionsOn ? win.th.hc("white", "#000000") : (sw.hovered ? win.th.text : win.th.textStrong)
                 }
             }
             Text {
                 x: 60; y: 8; height: 20
                 verticalAlignment: Text.AlignVCenter
                 text: qsTr("Live Captions")
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+                font.family: win.th.font; font.pixelSize: 14
+                color: win.th.pick("#000000", "#FFFFFF", "#FFFFFF")
             }
             HoverHandler { id: sw; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: win.setCaptions(!win.captionsOn) }

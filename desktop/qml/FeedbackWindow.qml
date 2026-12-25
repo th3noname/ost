@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
@@ -68,12 +69,13 @@ Window {
     /// The organization's policy turns feedback off (TASK-0501).
     property bool managedOff: false
     readonly property string typed: text.text
-    readonly property string issueTitle: reviewing ? backend.feedbackIssueTitle(JSON.stringify({ kind: kind, text: typed })) : ""
+    readonly property string issueTitle: reviewing ? Backends.core.feedbackIssueTitle(JSON.stringify({ kind: kind, text: typed })) : ""
     readonly property bool ready: text.text.trim().length > 0 && share >= 0 && contact >= 0
-    function folder() { if (!dir) dir = backend.feedbackDir(); return dir }
+    function folder() { if (!dir) dir = Backends.core.feedbackDir(); return dir }
     function addFile(p) { if (p && files.indexOf(p) < 0) files = files.concat([p]) }
     function capture() {
-        if (!captureTarget) return
+        // (No owner-only folder for the report: nothing is kept.)
+        if (!captureTarget || !folder()) return
         const path = folder() + "/Screenshot " + (files.filter(f => /Screenshot/.test(f)).length + 1) + ".png"
         captureTarget.grabToImage(r => { if (r.saveToFile(path)) win.addFile(path) })
     }
@@ -85,12 +87,12 @@ Window {
     // for you to review and drop in.
     function send(blank) {
         const report = { kind: kind, text: text.text, area: area, context: context, share_logs: share === 0, contact: contact === 0, files: files, dir: folder(), blank: blank }
-        const url = backend.feedbackIssueUrl(JSON.stringify(report))
+        const url = Backends.core.feedbackIssueUrl(JSON.stringify(report))
         // (None: the organization's policy turns feedback off; nothing is
         // written or opened.)
         if (!url) { managedOff = true; reviewing = false; sent = true; return }
         openUrl(url)
-        if (dryRun) console.warn("FEEDBACK open", "file://" + folder()); else backend.openLocalPath(folder())
+        if (dryRun) console.warn("FEEDBACK open", "file://" + folder()); else if (folder()) Backends.core.openLocalPath(folder())
         blankSent = blank
         reviewing = false
         sent = true
@@ -99,7 +101,7 @@ Window {
     readonly property bool dryRun: Qt.application.arguments.indexOf("--feedback-test") >= 0
     function openUrl(u) {
         if (dryRun) console.warn("FEEDBACK open", u)
-        else backend.openExternal(u)
+        else Backends.core.openExternal(u)
     }
 
     // The window's buttons (96 x 31.3 at least, 14/600; brand or outline).
@@ -162,7 +164,7 @@ Window {
                     x: 26.7; y: 30.7; width: Math.min(669.3, col.width - 40); height: 112; radius: 4
                     color: win.th.surface
                     border.color: win.th.stroke; border.width: 0.67
-                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: text.activeFocus ? 2 : 0.67; color: text.activeFocus ? win.th.brand : win.th.textSecondary }
+                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: text.activeFocus ? 2 : win.th.tableBorder; color: text.activeFocus ? win.th.brand : win.th.textSecondary }
                     ScrollView {
                         anchors.fill: parent; anchors.margins: 1
                         TextArea {
@@ -176,8 +178,8 @@ Window {
                             selectByMouse: true
                             // Pasting a picture adds it to the report.
                             Keys.onPressed: e => {
-                                if (e.matches(StandardKey.Paste)) {
-                                    const p = chatBackend.pasteClipboardImage(win.folder())
+                                if (e.matches(StandardKey.Paste) && win.folder()) {
+                                    const p = Backends.chat.pasteClipboardImage(win.folder())
                                     if (p) { win.addFile(p); e.accepted = true }
                                 }
                             }
@@ -252,7 +254,7 @@ Window {
                     text: qsTr("Share relevant content samples and additional log files?") + " <a href=\"learn\">" + qsTr("Learn more") + "</a> <font color=\"#D13438\">*</font>"
                     linkColor: win.th.brandLink
                     font.family: win.th.font; font.pixelSize: 14; color: win.th.text
-                    onLinkActivated: backend.openExternal(backend.feedbackLink("privacy-feedback"))
+                    onLinkActivated: Backends.core.openExternal(Backends.core.feedbackLink("privacy-feedback"))
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
                 component Radio: Item {
@@ -297,12 +299,12 @@ Window {
             textFormat: Text.StyledText
             lineHeight: 13.3; lineHeightMode: Text.FixedHeight
             linkColor: win.th.brandLink
-            text: (backend.userMail ? qsTr("Signed in as %1.").arg(win.th.esc(backend.userMail)) + " " : "")
+            text: (Backends.core.userMail ? qsTr("Signed in as %1.").arg(win.th.esc(Backends.core.userMail)) + " " : "")
                 + "<a href=\"learn\">" + qsTr("Learn more") + "</a>"
-                + qsTr(" about how this data is used and your rights. By pressing Submit, you see what goes to GitHub (%1) before your browser opens it as a public issue. Your feedback will be used to improve OST.").arg(backend.feedbackLink("repo").replace("https://github.com/", ""))
+                + qsTr(" about how this data is used and your rights. By pressing Submit, you see what goes to GitHub (%1) before your browser opens it as a public issue. Your feedback will be used to improve OST.").arg(Backends.core.feedbackLink("repo").replace("https://github.com/", ""))
                 + " <a href=\"privacy\">" + qsTr("Privacy statement") + ".</a>"
             font.family: win.th.font; font.pixelSize: 10; color: win.th.textSecondary
-            onLinkActivated: l => backend.openExternal(backend.feedbackLink(l === "privacy" ? "privacy" : "privacy-feedback"))
+            onLinkActivated: l => Backends.core.openExternal(Backends.core.feedbackLink(l === "privacy" ? "privacy" : "privacy-feedback"))
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
         Rectangle {
@@ -354,7 +356,7 @@ Window {
                     width: parent.width
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
-                    text: qsTr("Your browser opens a new public issue on GitHub (%1), filled in with your feedback and your answer to “May we contact you about your feedback?” GitHub receives them as soon as the page opens, even if you never select Create.").arg(backend.feedbackRepo())
+                    text: qsTr("Your browser opens a new public issue on GitHub (%1), filled in with your feedback and your answer to “May we contact you about your feedback?” GitHub receives them as soon as the page opens, even if you never select Create.").arg(Backends.core.feedbackRepo())
                     font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                 }
                 Text {

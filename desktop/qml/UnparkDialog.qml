@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Pick up a parked call (Teams' unpark-call dialog, from its
@@ -79,7 +80,7 @@ Popup {
             Btn {
                 id: pickUp
                 label: qsTr("Pick up"); primary: true; enabled: field.text.trim().length > 0
-                onGo: { callBackend.unparkCall(field.text.trim()); dlg.close() }
+                onGo: { Backends.call.unparkCall(field.text.trim()); dlg.close() }
             }
         }
     }

@@ -160,11 +160,24 @@ pub fn uploads_dir() -> PathBuf {
 }
 
 /// One of your own backgrounds: its id (Teams names it by its uuid) and
-/// thumbnail.
+/// thumbnail; for one Style my room made, its theme (a chip key, from
+/// `<id>.json` beside it; style_my_room::save).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Upload {
     pub id: String,
     pub thumb: PathBuf,
+    pub mood: Option<String>,
+}
+
+/// The theme kept beside a background Style my room made, if it is one
+/// of the chips'.
+fn mood_in(dir: &Path, id: &str) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join(format!("{id}.json"))).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    v.get("mood")
+        .and_then(|m| m.as_str())
+        .filter(|m| crate::style_my_room::is_mood(m))
+        .map(str::to_string)
 }
 
 /// Your backgrounds, oldest first.
@@ -192,6 +205,7 @@ fn uploads_in(dir: &Path) -> Vec<Upload> {
                 Upload {
                     id: id.to_string(),
                     thumb: dir.join(format!("{id}_thumb.jpeg")),
+                    mood: mood_in(dir, id),
                 },
             ))
         })
@@ -276,14 +290,19 @@ fn add_upload_in(src: &Path, dir: &Path) -> Result<String, AddError> {
     }
 }
 
-/// Remove one of your backgrounds.
+/// Remove one of your backgrounds (and, for one Style my room made, its
+/// theme): no question asked, as in Teams.
 pub fn remove_upload(id: &str) -> bool {
+    remove_upload_in(id, &uploads_dir())
+}
+
+fn remove_upload_in(id: &str, dir: &Path) -> bool {
     if !is_upload_id(id) {
         return false;
     }
-    let dir = uploads_dir();
     let gone = std::fs::remove_file(dir.join(format!("{id}.jpeg"))).is_ok();
     let _ = std::fs::remove_file(dir.join(format!("{id}_thumb.jpeg")));
+    let _ = std::fs::remove_file(dir.join(format!("{id}.json")));
     gone
 }
 
@@ -360,18 +379,223 @@ pub fn ecs_flag(key: &str, default: bool) -> bool {
     })
 }
 
+/// Style my room (Teams' "Decorate" tile, TASK-0778) is built: it
+/// generates backgrounds and saves the one you pick (style_my_room.rs).
+/// The tile then shows under Teams' own gate ([`style_my_room_rule`]): ECS
+/// and, where the tenant checks it, the Teams Premium licence.
+pub const STYLE_MY_ROOM_BUILT: bool = true;
+
+/// The test harness's `--style-my-room-preview`: the tile under its usual
+/// gates even with [`STYLE_MY_ROOM_BUILT`] off (release builds refuse the
+/// flag; a no-op while it's on).
+static STYLE_MY_ROOM_PREVIEW: AtomicBool = AtomicBool::new(false);
+
+/// The harness flag that shows the unfinished Style my room tile.
+#[cfg(feature = "test-harness")]
+pub const STYLE_MY_ROOM_PREVIEW_FLAG: &str = "--style-my-room-preview";
+
+/// Take the harness's [`STYLE_MY_ROOM_PREVIEW_FLAG`] (harness builds only).
+#[cfg(feature = "test-harness")]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub fn set_style_my_room_preview(on: bool) {
+    STYLE_MY_ROOM_PREVIEW.store(on, Ordering::SeqCst);
+}
+
+/// Style my room's licence check: whether your licence has Teams
+/// Premium's isTPManagement, as last read. One lock for the answer, whether
+/// it has been asked, and which asking is current, so a read from before a
+/// sign-in or a licence change can't overwrite a newer one.
+struct Seat {
+    /// isTPManagement, as last read.
+    on: bool,
+    /// The licence has been asked (an answer is kept or on its way).
+    asked: bool,
+    /// The current asking: a sign-in or a licence change starts a new one.
+    ask: u64,
+}
+
+static SEAT: Mutex<Seat> = Mutex::new(Seat {
+    on: false,
+    asked: false,
+    ask: 0,
+});
+
+fn seat_of(seat: &Mutex<Seat>) -> std::sync::MutexGuard<'_, Seat> {
+    seat.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The asking to read the licence under, unless it has been asked already.
+fn seat_ask_due(seat: &Mutex<Seat>) -> Option<u64> {
+    let mut s = seat_of(seat);
+    if s.asked {
+        return None;
+    }
+    s.asked = true;
+    Some(s.ask)
+}
+
+/// The licence's answer for the asking `ask`: kept (true) unless a newer
+/// asking started meanwhile; none (no licence details yet) lets the next
+/// look ask again.
+fn seat_answer(seat: &Mutex<Seat>, ask: u64, on: Option<bool>) -> bool {
+    let mut s = seat_of(seat);
+    if s.ask != ask {
+        return false;
+    }
+    match on {
+        Some(on) => {
+            s.on = on;
+            true
+        }
+        None => {
+            s.asked = false;
+            false
+        }
+    }
+}
+
+/// A new asking: the licence is read again at the next look. `forget`
+/// (another account's licence) drops the answer kept until then.
+fn seat_reread(seat: &Mutex<Seat>, forget: bool) {
+    let mut s = seat_of(seat);
+    s.ask += 1;
+    s.asked = false;
+    if forget {
+        s.on = false;
+    }
+}
+
+/// Teams 26334's Style my room gate (module 824728, read 2026-12-22): ECS
+/// Calling enableStyleMyRoom, and, while ECS Host
+/// enableLicenseCheckForTeamsPremium is on, the licence's isTPManagement.
+/// Teams' other way to the same tile, Decorate
+/// (enableDecorateMeetingBackground with its AI access check), is off in
+/// Teams' prod config and isn't followed. `built` is OST's own switch
+/// ([`STYLE_MY_ROOM_BUILT`] or the harness's preview). The tile then shows
+/// only under the AllFilters video filters policy or none
+/// (video_backgrounds.mjs styleMyRoom).
+pub fn style_my_room_rule(
+    built: bool,
+    ecs_on: bool,
+    licence_check: bool,
+    tp_management: bool,
+) -> bool {
+    built && ecs_on && (!licence_check || tp_management)
+}
+
+/// Whether Style my room is offered to you (before the video filters
+/// policy): [`style_my_room_rule`] with this account's ECS and licence.
+pub fn style_my_room_offered() -> bool {
+    let built = STYLE_MY_ROOM_BUILT || STYLE_MY_ROOM_PREVIEW.load(Ordering::SeqCst);
+    if !built {
+        return false;
+    }
+    let check = teams_cli::api::ecs::setting("host", "enableLicenseCheckForTeamsPremium")
+        .or_else(|| teams_cli::api::ecs::setting("Host", "enableLicenseCheckForTeamsPremium"))
+        .is_some_and(|v| {
+            v.as_bool() == Some(true) || v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true"))
+        });
+    if check {
+        ask_tp_management();
+    }
+    style_my_room_rule(
+        built,
+        ecs_flag("enableStyleMyRoom", false),
+        check,
+        seat_of(&SEAT).on,
+    )
+}
+
+/// Read the licence's isTPManagement once (until the licence changes),
+/// then have the views read the policy again.
+fn ask_tp_management() {
+    let Some(ask) = seat_ask_due(&SEAT) else {
+        return;
+    };
+    crate::backend::runtime().spawn(async move {
+        if seat_answer(&SEAT, ask, read_tp_management().await) {
+            notify_picker();
+        }
+    });
+}
+
+/// The licence's isTPManagement, as this account's licence details say.
+async fn read_tp_management() -> Option<bool> {
+    let client = teams_cli::api::client::TeamsClient::new().await.ok()?;
+    teams_cli::api::ecs::license(&client)
+        .await
+        .and_then(|l| l.get("isTPManagement").and_then(serde_json::Value::as_bool))
+}
+
+/// The licence was fetched again (Teams Premium's trial started, or a
+/// licence refresh): Style my room's gate reads it again, and an open
+/// picker reads the policy again, so Decorate appears without a restart.
+pub fn licence_refreshed() {
+    seat_reread(&SEAT, false);
+    notify_picker();
+}
+
+/// The meeting branding policy's requireBackgroundEffect, once the settings
+/// have read it (Teams 26334's enableMandatoryBackgroundPolicy is that
+/// policy-backed setting, not ECS; TASK-0934).
+static REQUIRE_BACKGROUND_EFFECT: AtomicBool = AtomicBool::new(false);
+
+/// The settings read the meeting branding policy: keep whether it requires
+/// a background effect and, when that changed, apply what's enforced again
+/// and have the views read the policy again.
+pub fn set_require_background_effect(on: bool) {
+    if REQUIRE_BACKGROUND_EFFECT.swap(on, Ordering::SeqCst) != on {
+        reapply_if_enforcement_changed();
+        notify_picker();
+    }
+}
+
+/// Blur is mandatory (None is Blur): ECS enableMandatoryBackground (on by
+/// default) and the branding policy's requireBackgroundEffect, as Teams'
+/// enableMandatoryBackground && enableMandatoryBackgroundPolicy.
+pub fn mandatory_blur() -> bool {
+    ecs_flag("enableMandatoryBackground", true) && REQUIRE_BACKGROUND_EFFECT.load(Ordering::SeqCst)
+}
+
 /// What your organization enforces on the background, as Teams'
 /// useGetBackgroundEffect (26304) applies it: a required organization
 /// image (ECS enableRequiredTenantBackground) whatever was chosen; Blur for
-/// None while blur is mandatory (ECS enableMandatoryBackground and
-/// enableMandatoryBackgroundPolicy); Blur for an organization image the
-/// organization no longer offers.
+/// None while blur is mandatory ([`mandatory_blur`]); Blur for an
+/// organization image the organization no longer offers. And what the video
+/// filters policy allows ([`policy_allows`]; TASK-0721): a background it
+/// doesn't allow isn't sent, even one chosen before the policy changed (its
+/// controls are hidden then).
 #[derive(Debug, Default, PartialEq)]
 pub struct Enforcement {
     pub required: Option<String>,
     pub mandatory_blur: bool,
     /// The organization's backgrounds' ids, once loaded.
     pub offered: Option<Vec<String>>,
+    /// The video filters policy ([`video_filters_policy`]), None without one.
+    pub filters: Option<String>,
+    /// The organization's images are offered under a restricted policy
+    /// (ECS enableMandatoryTenantBackground and
+    /// enableTenantMeetingBackgroundImages, as its tiles show them).
+    pub org_images: bool,
+}
+
+/// Whether the video filters policy lets `c` apply, as its tiles offer them
+/// (Teams 26334's _getGridContentMetaDataBasedOnPolicy): everything under
+/// AllFilters (or no policy, or a mode it doesn't know); None and the
+/// organization's images under every policy while it offers them
+/// (`org_images`: under a restricted policy only with ECS
+/// enableMandatoryTenantBackground, as the tiles); Blur under BlurOnly and
+/// BlurAndDefaultBackgrounds; Microsoft's backgrounds under
+/// BlurAndDefaultBackgrounds; your own uploads only under AllFilters.
+pub fn policy_allows(c: &Choice, policy: Option<&str>, org_images: bool) -> bool {
+    match (policy, c) {
+        (None | Some("AllFilters"), _) | (_, Choice::None) => true,
+        (_, Choice::Catalog(id)) if id.starts_with(TENANT_PREFIX) => org_images,
+        (Some("NoFilters"), _) => false,
+        (Some("BlurOnly"), c) => matches!(c, Choice::Blur(_)),
+        (Some("BlurAndDefaultBackgrounds"), Choice::Catalog(id)) => !is_upload_id(id),
+        (Some(_), _) => true,
+    }
 }
 
 impl Enforcement {
@@ -385,9 +609,11 @@ impl Enforcement {
         };
         Enforcement {
             required,
-            mandatory_blur: ecs_flag("enableMandatoryBackground", true)
-                && ecs_flag("enableMandatoryBackgroundPolicy", false),
+            mandatory_blur: mandatory_blur(),
             offered: list.map(|l| l.into_iter().map(|e| e.id).collect()),
+            filters: video_filters_policy(),
+            org_images: ecs_flag("enableMandatoryTenantBackground", true)
+                && ecs_flag("enableTenantMeetingBackgroundImages", true),
         }
     }
 }
@@ -398,14 +624,27 @@ pub fn enforce(c: Choice, e: &Enforcement) -> Choice {
     if let Some(id) = &e.required {
         return Choice::Catalog(id.clone());
     }
-    match c {
-        Choice::None if e.mandatory_blur => Choice::Blur(Blur::Standard),
+    let c = match c {
         Choice::Catalog(id)
             if id.starts_with(TENANT_PREFIX)
                 && e.offered.as_ref().is_some_and(|o| !o.contains(&id)) =>
         {
             Choice::Blur(Blur::Standard)
         }
+        c => c,
+    };
+    // What the policy doesn't allow: Blur where it allows Blur (the
+    // background stays hidden), else None.
+    let policy = e.filters.as_deref();
+    let c = if policy_allows(&c, policy, e.org_images) {
+        c
+    } else if policy_allows(&Choice::Blur(Blur::Standard), policy, e.org_images) {
+        Choice::Blur(Blur::Standard)
+    } else {
+        Choice::None
+    };
+    match c {
+        Choice::None if e.mandatory_blur => Choice::Blur(Blur::Standard),
         c => c,
     }
 }
@@ -585,6 +824,70 @@ fn start_load(full: bool, done: impl FnOnce() + Send + 'static) -> bool {
     true
 }
 
+/// The meeting policy's video filters mode, once the settings have read it
+/// (Teams 26334's customVideoBackgroundsFilterByPolicy is the policy-backed
+/// setting meetingPolicy.videoFiltersMode, not ECS; TASK-0721).
+static FILTERS_POLICY: Mutex<Option<String>> = Mutex::new(None);
+
+/// The meeting policy's video filters mode, if it has one.
+pub fn filters_policy() -> Option<String> {
+    FILTERS_POLICY.lock().unwrap().clone()
+}
+
+/// The settings read the meeting policy: keep its video filters mode and,
+/// when it changed, apply the effects again (Green Screen may no longer be
+/// offered) and have the views read the policy again.
+pub fn set_filters_policy(mode: Option<&str>) {
+    let mode = mode.filter(|m| !m.is_empty()).map(str::to_string);
+    let changed = {
+        let mut kept = FILTERS_POLICY.lock().unwrap();
+        let changed = *kept != mode;
+        *kept = mode;
+        changed
+    };
+    if changed {
+        reapply_if_enforcement_changed();
+        notify_picker();
+    }
+}
+
+/// The video filters policy as Teams reads it: the meeting policy's
+/// videoFiltersMode, else ECS' customVideoBackgroundsFilterByPolicy; None
+/// when neither has one (the views then show AllFilters).
+pub fn video_filters_policy() -> Option<String> {
+    filters_policy().or_else(|| {
+        teams_cli::api::ecs::setting("calling", "customVideoBackgroundsFilterByPolicy")
+            .and_then(|v| v.as_str().map(str::to_string))
+            .filter(|p| !p.is_empty())
+    })
+}
+
+/// Teams' green screen preference: ECS Calling
+/// enableGreenScreenVideoEffectPreference (on for the desktop app) or Host's
+/// enableGreenscreenVideoEffectPreference.
+pub fn green_screen_pref() -> bool {
+    let host = teams_cli::api::ecs::setting("host", "enableGreenscreenVideoEffectPreference")
+        .is_some_and(|v| {
+            v.as_bool()
+                .unwrap_or_else(|| v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true")))
+        });
+    host || ecs_flag("enableGreenScreenVideoEffectPreference", true)
+}
+
+/// Green Screen is offered under `policy` (Teams 26334's
+/// useShouldShowGreenScreenSetting): a policy that is neither NoFilters nor
+/// BlurOnly (none at all: not offered), with the preference on.
+pub fn green_screen_allowed(policy: Option<&str>, pref: bool) -> bool {
+    pref && policy.is_some_and(|p| p != "NoFilters" && p != "BlurOnly")
+}
+
+/// Green Screen applies: you turned it on and it's offered (hidden by the
+/// policy, it's off too, as you couldn't turn it off any more).
+fn green_screen_wanted(map: &serde_json::Map<String, serde_json::Value>) -> bool {
+    flag(map, "greenScreen")
+        && green_screen_allowed(video_filters_policy().as_deref(), green_screen_pref())
+}
+
 /// Tell an open picker to read the organization's backgrounds and the
 /// policy again.
 fn notify_picker() {
@@ -598,6 +901,9 @@ fn notify_picker() {
 /// what it now enforces, and have an open picker read the policy again.
 pub fn ecs_loaded() {
     reapply_if_enforcement_changed();
+    // (After a sign-in the licence may be another account's: Style my
+    // room's gate reads it again.)
+    seat_reread(&SEAT, true);
     // (A list read before ECS loaded used Teams' defaults for its gates,
     // enableTenantMeetingBackgroundImages and the licence check: read it
     // again with ECS' settings.)
@@ -620,12 +926,17 @@ pub static PICKER_QT: std::sync::OnceLock<
 /// The background last applied, after what the organization enforces.
 static APPLIED: Mutex<Option<Choice>> = Mutex::new(None);
 
+/// Green Screen as last applied ([`green_screen_wanted`]).
+static APPLIED_GREEN: AtomicBool = AtomicBool::new(false);
+
 /// What the organization enforces changed what applies (its backgrounds or
 /// ECS loaded): apply the settings again.
 fn reapply_if_enforcement_changed() {
     let map = crate::backend::load_settings();
     let now = enforce(choice(&map), &Enforcement::current());
-    if APPLIED.lock().unwrap().as_ref() != Some(&now) {
+    if APPLIED.lock().unwrap().as_ref() != Some(&now)
+        || APPLIED_GREEN.load(Ordering::SeqCst) != green_screen_wanted(&map)
+    {
         apply(&map);
     }
 }
@@ -883,6 +1194,17 @@ pub fn encode_frame(f: &ost_vfx::filter::Frame) -> Vec<u8> {
     out
 }
 
+/// The page's answer when the frame `sent` was the last one sent to it:
+/// made from that frame or an earlier one (one answered late), never a
+/// later one, whatever number it carries, so a result made before a
+/// background covered the room isn't taken for one made after (TASK-1084).
+fn answer_to(sent: u64, b: &[u8]) -> Option<ost_vfx::filter::Frame> {
+    decode_frame(b).map(|mut f| {
+        f.seq = f.seq.min(sent);
+        f
+    })
+}
+
 /// A processed frame from the page.
 pub fn decode_frame(b: &[u8]) -> Option<ost_vfx::filter::Frame> {
     if b.len() <= 16 {
@@ -926,7 +1248,7 @@ async fn serve_filter_page(stream: tokio::net::TcpStream, path: &str) -> anyhow:
         // The app's result (or give up on this frame after a second).
         match tokio::time::timeout(Duration::from_secs(1), ws.next()).await {
             Ok(Some(Ok(Message::Binary(b)))) => {
-                if let Some(f) = decode_frame(&b) {
+                if let Some(f) = answer_to(frame.seq, &b) {
                     ost_vfx::filter::put_processed(f);
                 }
             }
@@ -940,6 +1262,29 @@ async fn serve_filter_page(stream: tokio::net::TcpStream, path: &str) -> anyhow:
 /// Each apply's number: a background still loading or playing stops when a
 /// newer choice is made.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// The [`GENERATION`] whose chosen background is in use now (its picture,
+/// or an animation's first frame, is what the effects put behind you).
+static SHOWN: AtomicU64 = AtomicU64::new(0);
+/// The chosen background that couldn't be loaded, if the choice in use is
+/// one.
+static FAILED: Mutex<Option<String>> = Mutex::new(None);
+
+/// Whether the background `id` is the one in use, as Style my room's
+/// in-meeting Apply asks before it turns your video on: "ready" (loaded
+/// and in use), "failed" (it couldn't be loaded) or "loading".
+pub fn background_state(id: &str) -> &'static str {
+    if FAILED.lock().unwrap().as_deref() == Some(id) {
+        return "failed";
+    }
+    let applied = APPLIED.lock().unwrap().clone();
+    if applied == Some(Choice::Catalog(id.to_string()))
+        && SHOWN.load(Ordering::SeqCst) == GENERATION.load(Ordering::SeqCst)
+    {
+        "ready"
+    } else {
+        "loading"
+    }
+}
 
 fn flag(map: &serde_json::Map<String, serde_json::Value>, key: &str) -> bool {
     map.get(key).and_then(|v| v.as_str()) == Some("true")
@@ -998,12 +1343,14 @@ pub fn choice(map: &serde_json::Map<String, serde_json::Value>) -> Choice {
 /// Apply the effects chosen in `map`.
 pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    *FAILED.lock().unwrap() = None;
+    APPLIED_GREEN.store(green_screen_wanted(map), Ordering::SeqCst);
     let mut s = Settings {
         brightness: flag(map, "adjustBrightness"),
         soft_focus: flag(map, "softFocus"),
         // Teams' Denoising is on until you turn it off.
         denoise: map.get("videoDenoising").and_then(|v| v.as_str()) != Some("false"),
-        green_screen: flag(map, "greenScreen").then(|| ost_vfx::GreenScreen {
+        green_screen: green_screen_wanted(map).then(|| ost_vfx::GreenScreen {
             color: map
                 .get("greenScreenColor")
                 .and_then(|v| v.as_str())
@@ -1035,15 +1382,19 @@ pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
         Choice::Catalog(id) => {
             // The current background stays until the new one is ready; a
             // required organization image has Blur meanwhile (never the
-            // camera as it is), and Blur stays if it can't load.
+            // camera as it is), and Blur stays if it can't load. With
+            // nothing covering yet (None: at the start, after a restart,
+            // a first choice), the camera is covered while it loads, and
+            // stays covered if it can't be loaded (TASK-1084).
             let required = Enforcement::current().required.as_deref() == Some(id.as_str());
-            if required {
-                s.background = Background::Blur(Blur::Standard);
-            }
+            s.background = while_loading(s.background, required);
             ost_vfx::set(s.clone());
             crate::backend::runtime().spawn(async move {
                 if let Err(e) = load_background(&id, generation).await {
                     tracing::warn!("background {id}: {e:#}");
+                    if GENERATION.load(Ordering::SeqCst) == generation {
+                        *FAILED.lock().unwrap() = Some(id.clone());
+                    }
                     // Not applied: the next refresh of what the
                     // organization enforces tries it again.
                     let mut applied = APPLIED.lock().unwrap();
@@ -1060,6 +1411,20 @@ pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
         }
     }
     ost_vfx::set(s);
+}
+
+/// What covers the camera while a chosen picture loads (and if it can't
+/// be loaded): a required organization image has Blur; otherwise what was
+/// in use stays if it covers, and nothing covering (None) becomes
+/// Loading, never the camera as it is (TASK-1084).
+fn while_loading(current: Background, required: bool) -> Background {
+    if required {
+        Background::Blur(Blur::Standard)
+    } else if current.covers() {
+        current
+    } else {
+        Background::Loading
+    }
 }
 
 async fn load_background(id: &str, generation: u64) -> anyhow::Result<()> {
@@ -1100,6 +1465,7 @@ fn set_background(b: Background, generation: u64) -> bool {
     let mut s = ost_vfx::current();
     s.background = b;
     ost_vfx::set(s);
+    SHOWN.store(generation, Ordering::SeqCst);
     true
 }
 
@@ -1143,6 +1509,45 @@ fn play(path: &Path, generation: u64) -> anyhow::Result<()> {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// A chosen picture that is still loading, or can't be loaded, covers
+    /// the camera: None never stands in for it (TASK-1084).
+    #[test]
+    fn a_picture_loading_covers_the_camera() {
+        assert!(matches!(
+            while_loading(Background::None, false),
+            Background::Loading
+        ));
+        assert!(matches!(
+            while_loading(Background::Blur(Blur::Portrait), false),
+            Background::Blur(Blur::Portrait)
+        ));
+        assert!(matches!(
+            while_loading(Background::None, true),
+            Background::Blur(Blur::Standard)
+        ));
+        assert!(Background::Loading.covers());
+        assert!(!Background::None.covers());
+    }
+
+    /// Green Screen is offered only under a policy that allows virtual
+    /// backgrounds, with the preference on (TASK-0721).
+    #[test]
+    fn green_screen_follows_the_video_filters_policy() {
+        for (policy, offered) in [
+            (Some("AllFilters"), true),
+            (Some("BlurAndDefaultBackgrounds"), true),
+            (Some("BlurOnly"), false),
+            (Some("NoFilters"), false),
+            (None, false),
+        ] {
+            assert_eq!(green_screen_allowed(policy, true), offered, "{policy:?}");
+            assert!(
+                !green_screen_allowed(policy, false),
+                "{policy:?} without the preference"
+            );
+        }
+    }
 
     /// Teams' catalog as its CDN sent it gzip-encoded (animated.json?v=7,
     /// 2026-12-10: 1848 bytes for 22005, 76 backgrounds, 6 animated).
@@ -1237,12 +1642,45 @@ mod tests {
             [a, b]
         );
         assert_eq!(list[0].thumb, dir.join(format!("{a}_thumb.jpeg")));
+        assert_eq!(list[0].mood, None);
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(!is_upload_id("../x"));
         assert_eq!(
             add_upload(Path::new("/tmp/a.gif")),
             Err(AddError::InvalidType)
         );
+    }
+
+    /// A background Style my room made is listed with its theme (only a
+    /// chip's), and removing it removes its three files.
+    #[test]
+    fn a_generated_background_has_its_theme_and_goes_whole() {
+        let dir = std::env::temp_dir().join(format!("ost-uploads-smr-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (
+            "1b7136b3-71e1-4b1c-bf86-70fc7a066e42",
+            "53df6282-6b2d-451b-a148-a2f33f482c53",
+        );
+        for id in [a, b] {
+            std::fs::write(dir.join(format!("{id}.jpeg")), b"x").unwrap();
+            std::fs::write(dir.join(format!("{id}_thumb.jpeg")), b"x").unwrap();
+        }
+        std::fs::write(dir.join(format!("{a}.json")), r#"{"mood":"fancy"}"#).unwrap();
+        std::fs::write(dir.join(format!("{b}.json")), r#"{"mood":"<b>x</b>"}"#).unwrap();
+        let list = uploads_in(&dir);
+        let mood = |id: &str| list.iter().find(|u| u.id == id).unwrap().mood.clone();
+        assert_eq!(mood(a).as_deref(), Some("fancy"));
+        assert_eq!(mood(b), None);
+        assert!(remove_upload_in(a, &dir));
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.starts_with(a))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+        assert!(!remove_upload_in(a, &dir));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Your own background and its thumbnail are owner-only, in folders
@@ -1313,6 +1751,11 @@ mod tests {
             (4, 2, 7, vec![1; 12])
         );
         assert!(decode_frame(&[0; 16]).is_none());
+        // An answer is the frame sent last's, or an earlier one's: never
+        // a later one's.
+        assert_eq!(answer_to(9, &encode_frame(&f)).unwrap().seq, 7);
+        assert_eq!(answer_to(5, &encode_frame(&f)).unwrap().seq, 5);
+        assert!(answer_to(9, &[0; 16]).is_none());
         // Sizes past 8K or empty ones aren't taken from the page.
         for (width, height) in [(65536u32, 65536u32), (2, 8193), (0, 2)] {
             let f = ost_vfx::filter::Frame {
@@ -1486,6 +1929,137 @@ mod tests {
             cat("tenant:gone")
         );
         assert_eq!(enforce(Choice::None, &Enforcement::default()), Choice::None);
+    }
+
+    /// A background the video filters policy doesn't allow isn't sent,
+    /// even one chosen before the policy changed (TASK-0721).
+    #[test]
+    fn the_video_filters_policy_limits_what_applies() {
+        let cat = |id: &str| Choice::Catalog(id.into());
+        let blur = Choice::Blur(Blur::Standard);
+        let upload = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
+        let under = |p: &str| Enforcement {
+            filters: Some(p.into()),
+            org_images: true,
+            ..Default::default()
+        };
+        // AllFilters and no policy: as chosen.
+        for e in [under("AllFilters"), Enforcement::default()] {
+            assert_eq!(enforce(cat(upload), &e), cat(upload));
+            assert_eq!(enforce(cat("Microsoft_x"), &e), cat("Microsoft_x"));
+        }
+        // BlurAndDefaultBackgrounds: Microsoft's and Blur, not your uploads.
+        let bd = under("BlurAndDefaultBackgrounds");
+        assert_eq!(enforce(cat("Microsoft_x"), &bd), cat("Microsoft_x"));
+        assert_eq!(enforce(cat(upload), &bd), blur);
+        // BlurOnly: Blur, the organization's and None; anything else Blur.
+        let bo = under("BlurOnly");
+        assert_eq!(enforce(cat("Microsoft_x"), &bo), blur);
+        assert_eq!(enforce(cat(upload), &bo), blur);
+        assert_eq!(
+            enforce(Choice::Blur(Blur::Portrait), &bo),
+            Choice::Blur(Blur::Portrait)
+        );
+        assert_eq!(enforce(cat("tenant:a"), &bo), cat("tenant:a"));
+        // NoFilters: None and the organization's only; no Blur either.
+        let nf = under("NoFilters");
+        assert_eq!(enforce(cat("Microsoft_x"), &nf), Choice::None);
+        assert_eq!(enforce(blur.clone(), &nf), Choice::None);
+        assert_eq!(enforce(cat("tenant:a"), &nf), cat("tenant:a"));
+        // An organization image no longer offered under NoFilters: None,
+        // not the Blur it would otherwise fall back to.
+        let nf_offered = Enforcement {
+            filters: Some("NoFilters".into()),
+            offered: Some(vec!["tenant:a".into()]),
+            org_images: true,
+            ..Default::default()
+        };
+        assert_eq!(enforce(cat("tenant:gone"), &nf_offered), Choice::None);
+        // The organization's images aren't offered under a restricted policy
+        // (ECS enableMandatoryTenantBackground off): not sent either.
+        let nf_no_org = Enforcement {
+            filters: Some("NoFilters".into()),
+            ..Default::default()
+        };
+        assert_eq!(enforce(cat("tenant:a"), &nf_no_org), Choice::None);
+        let bo_no_org = Enforcement {
+            filters: Some("BlurOnly".into()),
+            ..Default::default()
+        };
+        assert_eq!(enforce(cat("tenant:a"), &bo_no_org), blur);
+        // Under AllFilters the organization's image stands.
+        assert_eq!(
+            enforce(cat("tenant:a"), &Enforcement::default()),
+            cat("tenant:a")
+        );
+        // Mandatory blur still turns None into Blur.
+        let nf_mb = Enforcement {
+            filters: Some("NoFilters".into()),
+            mandatory_blur: true,
+            ..Default::default()
+        };
+        assert_eq!(enforce(cat("Microsoft_x"), &nf_mb), blur);
+        // A required organization image, whatever the policy.
+        let req = Enforcement {
+            filters: Some("NoFilters".into()),
+            required: Some("tenant:b".into()),
+            ..Default::default()
+        };
+        assert_eq!(enforce(cat("Microsoft_x"), &req), cat("tenant:b"));
+    }
+
+    /// Style my room's gate as Teams 26334's (TASK-0778): ECS
+    /// enableStyleMyRoom, and the Premium seat while the licence check is
+    /// on; never while OST hasn't built it.
+    #[test]
+    fn style_my_room_follows_teams_gate_and_ost_switch() {
+        // OST's switch off: never, whatever ECS and the licence say.
+        assert!(!style_my_room_rule(false, true, false, true));
+        assert!(!style_my_room_rule(false, true, true, true));
+        // ECS off: never.
+        assert!(!style_my_room_rule(true, false, false, true));
+        // Licence check off: ECS alone.
+        assert!(style_my_room_rule(true, true, false, false));
+        // Licence check on: the Premium seat.
+        assert!(style_my_room_rule(true, true, true, true));
+        assert!(!style_my_room_rule(true, true, true, false));
+    }
+
+    /// Style my room's in-meeting Apply turns your video on only once
+    /// its background is the one in use.
+    #[test]
+    fn a_background_is_ready_only_once_its_own_choice_is_shown() {
+        let id = "1b7136b3-71e1-4b1c-bf86-70fc7a066e42";
+        *APPLIED.lock().unwrap() = Some(Choice::Catalog(id.into()));
+        *FAILED.lock().unwrap() = None;
+        let g = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+        // Chosen, still loading: the camera's frames don't have it yet.
+        assert_eq!(background_state(id), "loading");
+        assert!(set_background(Background::None, g));
+        assert_eq!(background_state(id), "ready");
+        assert_eq!(
+            background_state("53df6282-6b2d-451b-a148-a2f33f482c53"),
+            "loading"
+        );
+        // Something chosen since: not ready until that is shown.
+        GENERATION.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(background_state(id), "loading");
+        // A load from before doesn't count.
+        assert!(!set_background(Background::None, g));
+        assert_eq!(background_state(id), "loading");
+        // It couldn't be loaded.
+        *FAILED.lock().unwrap() = Some(id.into());
+        assert_eq!(background_state(id), "failed");
+        *FAILED.lock().unwrap() = None;
+        *APPLIED.lock().unwrap() = None;
+    }
+
+    /// Built, the tile still needs Teams' gate: with no ECS answer (as
+    /// here) it isn't offered.
+    #[test]
+    fn style_my_room_is_built_and_still_needs_teams_gate() {
+        assert!(std::hint::black_box(STYLE_MY_ROOM_BUILT));
+        assert!(!style_my_room_offered());
     }
 }
 

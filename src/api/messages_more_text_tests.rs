@@ -47,9 +47,9 @@ fn pasted_pictures_custom_emoji_and_stickers_go_as_teams_sends_them() {
     assert!(p.contains("data-inline-image=\"true\""), "{p}");
     assert!(p.contains("data-file-size=\"12345\""));
     assert!(p.contains("width=\"640\" height=\"480\""), "its own size");
-    assert!(p.contains("id=\"id&1\""), "{p}");
+    assert!(p.contains("id=\"id&amp;1\""), "{p}");
     assert!(
-        p.contains("target-src=\"https://ams.test/x?a=1&b=2\""),
+        p.contains("target-src=\"https://ams.test/x?a=1&amp;b=2\""),
         "{p}"
     );
     let c = compose_media_html(&media("custom"));

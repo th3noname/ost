@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import "card_markdown.mjs" as CardMd
 
 // Teams' Office 365 connector card
@@ -93,7 +94,7 @@ Item {
         // from outside: issue #34, security review H-04. No pictures that
         // load when the card is only viewed, no other markup, links only
         // where OST would open them.)
-        if (isHtml(t)) return htmlBlocks(backend.safeCardHtml(String(t)))
+        if (isHtml(t)) return htmlBlocks(Backends.core.safeCardHtml(String(t)))
         const out = []
         let list = null
         for (const raw of String(t || "").split(/\r?\n/)) {
@@ -113,7 +114,7 @@ Item {
         for (const f of facts) { factMetrics.text = String(f.name || ""); w = Math.max(w, factMetrics.advanceWidth) }
         return w
     }
-    function open(link) { backend.openExternal(link) }
+    function open(link) { Backends.core.openExternal(link) }
 
     // Markdown text: paragraphs (14/20) and lists.
     component Md: Column {
@@ -210,11 +211,11 @@ Item {
                     // Column skips spacing around a 0-tall item, hence 0.01).
                     Item {
                         width: parent.width
-                        height: sec.hasActivity ? Math.max(sec.modelData.activityImage ? 52 : 0, actCol.height) : 0.01
+                        height: sec.hasActivity ? Math.max(sec.modelData.activityImage ? 52 : 0, actCol.height) : 0.01  // hairline: a section with no activity, all but folded away
                         Image {
                             visible: !!sec.modelData.activityImage
                             width: 52; height: 52
-                            source: { backend.emoticonsVersion; return sec.modelData.activityImage ? backend.cardImage(sec.modelData.activityImage) : "" }
+                            source: { Backends.core.emoticonsVersion; return sec.modelData.activityImage ? Backends.core.cardImage(sec.modelData.activityImage) : "" }
                             fillMode: Image.Stretch
                             asynchronous: true
                         }
@@ -239,7 +240,7 @@ Item {
                             Image {
                                 required property var modelData
                                 width: 160; height: 120
-                                source: { backend.emoticonsVersion; return modelData.image ? backend.cardImage(modelData.image) : "" }
+                                source: { Backends.core.emoticonsVersion; return modelData.image ? Backends.core.cardImage(modelData.image) : "" }
                                 fillMode: Image.Stretch
                                 asynchronous: true
                                 Accessible.role: Accessible.Graphic

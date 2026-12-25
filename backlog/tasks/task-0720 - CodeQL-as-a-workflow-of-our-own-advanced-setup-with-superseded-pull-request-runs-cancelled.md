@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-12T01:48:00Z'
-updated_date: '2026-12-12T01:49:00Z'
+updated_date: '2026-12-24T06:06:00Z'
 labels:
   - ci
   - security
@@ -22,9 +22,9 @@ GitHub's default setup runs CodeQL on every push to a pull request and never can
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A CodeQL workflow analyses actions, c-cpp, javascript-typescript, python and rust with the default suite, build mode none and categories /language:<language>, on pushes to main, pull requests to main and weekly
+- [x] #1 A CodeQL workflow analyses actions, c-cpp, javascript-typescript, python and rust with the default suite, build mode none and categories /language:<language>, on pushes to main, pull requests to main and weekly
 - [ ] #2 A pull request's newer push cancels its older CodeQL run; runs on main never cancel each other; every job has a timeout
-- [ ] #3 After the switch, the analyses on main carry the same categories and no open alert closes and no dismissed alert reopens because of new keys
+- [x] #3 After the switch, the analyses on main carry the same categories and no open alert closes and no dismissed alert reopens because of new keys
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -44,4 +44,6 @@ GitHub's default setup runs CodeQL on every push to a pull request and never can
 - Default setup today (gh api .../code-scanning/default-setup and /analyses): languages actions, c-cpp, javascript-typescript, python, rust (javascript and typescript are aliases); query_suite default; threat_model remote; build-mode none for all; runner ubuntu-latest; CLI 2.27.6; categories /language:<language>; analysis_key dynamic/github-code-scanning/codeql:analyze.
 - The pinned codeql-action (915412ff, v4.39.5, as scorecard.yml) bundles CLI 2.27.6 (its src/defaults.json): the same rules.
 - Alert snapshot before the switch: open 3 (#71, #65, #64, all Scorecard); CodeQL open 0, dismissed 22 (all /language:rust), fixed 19 (12 rust, 7 javascript-typescript).
+
+Closing sweep 2026-12-24: #1 and #3 on main (082a159e5): .github/workflows/codeql.yml, push run 51517710848 and schedule run 50964301995, and main's code-scanning analyses under /language:* with the 22 dismissed alerts still dismissed. Not proven: #2, 26b9d2fce puts every main push in one concurrency group, so a newer main push drops a pending main run; the criterion says main runs never cancel each other.
 <!-- SECTION:NOTES:END -->

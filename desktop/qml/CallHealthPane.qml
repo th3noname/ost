@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' Call health pane (More ▸ Settings ▸ Call health; measured on
@@ -153,7 +154,7 @@ Rectangle {
             icon: "dismiss-16"; glyph: 16; tip: qsTr("Close call health pane")
             onClicked: root.closed()
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
     }
 
     Flickable {
@@ -181,7 +182,7 @@ Rectangle {
                 font.family: root.th.font; font.pixelSize: 12
                 lineHeight: 16; lineHeightMode: Text.FixedHeight
                 color: root.th.text
-                onLinkActivated: link => backend.openExternal(link)
+                onLinkActivated: link => Backends.core.openExternal(link)
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             }
             Item { width: 1; height: 5 }

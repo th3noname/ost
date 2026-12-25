@@ -167,6 +167,11 @@ pub mod qobject {
         /// "" otherwise.
         #[qinvokable]
         fn harness_guard_script(self: &AppHostBackend) -> QString;
+        /// Whether an embedded page's guard may ask OST about a change
+        /// (TASK-0844): in a test-harness build's harness run only; the
+        /// host relays nothing otherwise.
+        #[qinvokable]
+        fn harness_guard_on(self: &AppHostBackend) -> bool;
         /// The script a view whose app has its Media permission on adds
         /// for its own frames: it opens the media gate for video, with
         /// this run's key, which the page never sees (review L-03), in
@@ -290,6 +295,10 @@ pub mod qobject {
         /// The same for the call window into meeting_tabs_json.
         #[qinvokable]
         fn meeting_tabs_load(self: Pin<&mut AppHostBackend>, chat_id: &QString);
+        /// The call window emptied its meeting's tabs (another meeting, or
+        /// the call over): its next load is a first one again.
+        #[qinvokable]
+        fn meeting_tabs_forget(self: Pin<&mut AppHostBackend>);
         /// Teams' Add a tab picker for a conversation into agent_store_json
         /// (with `mode: "tab"`): `kind` "chat", "meeting" or "channel";
         /// `team_thread` is a channel's team (its General thread).
@@ -416,6 +425,82 @@ use super::*;
 
 domain::domain_slot!(APP_HOST, qobject::AppHostBackend);
 
+/// Where a conversation's tabs are answered: the conversation's strip
+/// (channel_tabs_json) or the call window's (meeting_tabs_json).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum TabSlot {
+    Conversation = 0,
+    Meeting = 1,
+}
+
+/// The latest load asked for in each tab slot (TASK-1092): an answer to an
+/// earlier one, which comes after a later one's (a meeting chat's middle
+/// tier is slow), mustn't replace it. And the account and conversation each
+/// slot last had a whole answer for: a refresh of it gets no early
+/// (thread-only) answer, which would take its middle-tier tabs away, and an
+/// open app's page with them, until the whole one comes.
+#[derive(Default, Debug)]
+pub(crate) struct TabAnswers {
+    asked: [u64; 2],
+    whole: [(String, String); 2],
+}
+
+/// One answer for a tab slot: the account and conversation it's for,
+/// whether it's the early one (the thread's tabs before the middle tier's)
+/// or an error, and its JSON.
+pub(crate) struct TabAnswer {
+    pub(crate) account: String,
+    pub(crate) conversation: String,
+    pub(crate) early: bool,
+    pub(crate) failed: bool,
+    pub(crate) text: String,
+}
+
+impl TabAnswers {
+    /// A new load into `slot`: its ticket.
+    pub(crate) fn ask(&mut self, slot: TabSlot) -> u64 {
+        self.asked[slot as usize] += 1;
+        self.asked[slot as usize]
+    }
+    /// `ticket`'s answer's text, if it goes into `slot`: not when a later
+    /// load's answer is there or coming, nor an early one for the account's
+    /// conversation the slot already has a whole answer for.
+    pub(crate) fn take(&mut self, slot: TabSlot, ticket: u64, answer: TabAnswer) -> Option<String> {
+        let i = slot as usize;
+        if self.asked[i] != ticket {
+            return None;
+        }
+        let whose = (answer.account, answer.conversation);
+        if answer.early {
+            if self.whole[i] == whose {
+                return None;
+            }
+        } else if answer.failed {
+            // (An error shows no tabs: the next load's early answer goes in.)
+            self.whole[i] = Default::default();
+        } else {
+            self.whole[i] = whose;
+        }
+        Some(answer.text)
+    }
+    /// `slot` shows no tabs any more: its next load is a first one.
+    pub(crate) fn forget(&mut self, slot: TabSlot) {
+        self.whole[slot as usize] = Default::default();
+    }
+}
+
+/// The signed-in account, as teams-cli names it for a chat's tabs.
+fn tab_account() -> String {
+    teams_cli::config::Config::load()
+        .map(|c| {
+            api::tab_add::account_name(
+                &c.tenant_id().unwrap_or_default(),
+                &c.user_principal_name().unwrap_or_default(),
+            )
+        })
+        .unwrap_or_default()
+}
+
 #[derive(Default)]
 pub struct AppHostRust {
     store_json: QString,
@@ -428,6 +513,9 @@ pub struct AppHostRust {
     /// a tab picker's kind): an answer to an older one of that kind is
     /// dropped (each picker searches its own kind).
     tab_search_latest: std::collections::HashMap<String, String>,
+    /// The latest tabs load of each answer slot: an older one's answers
+    /// (a meeting chat's come twice, the middle tier's late) are dropped.
+    tab_answers: TabAnswers,
     channel_tab_result: QString,
     page_link_json: QString,
     app_about_json: QString,
@@ -876,13 +964,22 @@ impl qobject::AppHostBackend {
             return;
         }
         self.as_mut().rust_mut().channel_tabs_name = name.clone();
+        // (A chat's answer still to come mustn't replace the channel's, nor
+        // this one a later load's.)
+        let ticket = self
+            .as_mut()
+            .rust_mut()
+            .tab_answers
+            .ask(TabSlot::Conversation);
+        let account = tab_account();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
                 api::tabs::channel_tabs(&TeamsClient::new().await?, &team, &channel, &name).await
             }
             .await;
-            let _ = qt.queue(move |mut this| {
+            let _ = qt.queue(move |this| {
+                let failed = result.is_err();
                 let text = match result {
                     Ok(tabs) => {
                         json!({ "channel": channel, "kind": "channel", "tabs": allowed_tabs(tabs) })
@@ -893,8 +990,17 @@ impl qobject::AppHostBackend {
                             .to_string()
                     }
                 };
-                this.as_mut()
-                    .set_channel_tabs_json(QString::from(text.as_str()));
+                this.put_tabs(
+                    TabSlot::Conversation,
+                    ticket,
+                    TabAnswer {
+                        account,
+                        conversation: channel,
+                        early: false,
+                        failed,
+                        text,
+                    },
+                );
             });
         });
     }
@@ -942,9 +1048,14 @@ impl qobject::AppHostBackend {
             harness_guard_source(
                 teams_cli::api::harness_guard::harness_run(),
                 teams_cli::api::harness_guard::extra_test_accounts(),
+                teams_cli::api::harness_guard::page_key(),
             )
             .as_str(),
         )
+    }
+
+    pub fn harness_guard_on(&self) -> bool {
+        cfg!(feature = "test-harness") && teams_cli::api::harness_guard::harness_run()
     }
 
     pub fn media_allow_script(self: Pin<&mut Self>, app_id: &QString) -> QString {
@@ -1085,6 +1196,24 @@ impl qobject::AppHostBackend {
                     }
                     .await;
                     api::app_host::joined_teams_from(&r.unwrap_or_default()).to_string()
+                }
+                // The page guard's question about a hosted page's change
+                // to an existing event, in a harness run (TASK-0844): the
+                // same check as OST's own requests', answered for that
+                // question only and signed with this run's key, so only the
+                // guard that asked can take it. Nothing is sent from here.
+                // Only in a test-harness build: elsewhere the name is
+                // unknown, as any other.
+                #[cfg(feature = "test-harness")]
+                "harnessCheck" => {
+                    let q = s("id");
+                    use teams_cli::api::harness_guard as guard;
+                    let r: guard::PageRequest = serde_json::from_value(p.clone()).unwrap_or_default();
+                    // (Outside a harness run, a no at once, nothing kept; an
+                    // id asked before is a no: one answer per question.)
+                    let ok = guard::harness_run() && !q.is_empty() && q.len() <= 64 && guard::page_question_first(&q) && guard::check_page(&r).await.is_ok();
+                    let sig = guard::page_answer_sig(guard::page_key(), &q, ok, &r);
+                    json!({ "id": q, "ok": ok, "sig": sig }).to_string()
                 }
                 // The token Teams posts with a server-rendered app's first
                 // page (Copilot): brokered for the app's own Azure AD app
@@ -1865,13 +1994,14 @@ impl qobject::AppHostBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                // A chat's tabs (no team) are its thread properties.
+                // A chat's tabs (no team) are its thread properties, or
+                // the middle tier's (TASK-1092).
                 if team.is_empty() {
                     return match op.as_str() {
                         "rename" => api::tab_add::rename_property(&client, &channel, &tab, &arg)
                             .await
                             .map(|_| String::new()),
-                        "remove" => api::tab_add::remove_property(&client, &channel, &tab)
+                        "remove" => api::tab_add::remove_chat_tab(&client, &channel, &tab)
                             .await
                             .map(|_| String::new()),
                         _ => Err(anyhow::anyhow!("Unknown tab change")),
@@ -1970,6 +2100,34 @@ impl qobject::AppHostBackend {
         self.tabs_load_into(chat_id, true);
     }
 
+    pub fn meeting_tabs_forget(mut self: Pin<&mut Self>) {
+        self.as_mut()
+            .rust_mut()
+            .tab_answers
+            .forget(TabSlot::Meeting);
+    }
+
+    /// Every tabs answer is written here: into its slot's property, only if
+    /// its load is still that slot's latest (TabAnswers::take).
+    fn put_tabs(mut self: Pin<&mut Self>, slot: TabSlot, ticket: u64, answer: TabAnswer) {
+        let Some(text) = self
+            .as_mut()
+            .rust_mut()
+            .tab_answers
+            .take(slot, ticket, answer)
+        else {
+            return;
+        };
+        match slot {
+            TabSlot::Meeting => self
+                .as_mut()
+                .set_meeting_tabs_json(QString::from(text.as_str())),
+            TabSlot::Conversation => self
+                .as_mut()
+                .set_channel_tabs_json(QString::from(text.as_str())),
+        }
+    }
+
     fn tabs_load_into(mut self: Pin<&mut Self>, chat_id: &QString, meeting: bool) {
         let chat = chat_id.to_string();
         // (The call window's answer changes with each load, the same tabs
@@ -1987,19 +2145,49 @@ impl qobject::AppHostBackend {
         if chat.ends_with("@thread.tacv2") {
             return;
         }
+        let slot = if meeting {
+            TabSlot::Meeting
+        } else {
+            TabSlot::Conversation
+        };
+        let ticket = self.as_mut().rust_mut().tab_answers.ask(slot);
+        let account = tab_account();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = async { api::tab_add::chat_tabs(&TeamsClient::new().await?, &chat).await }.await;
-            let _ = qt.queue(move |mut this| {
+            // The thread's own tabs as soon as they're read, where the
+            // middle tier's come later (TASK-1092).
+            let early = {
+                let (qt, account, chat) = (qt.clone(), account.clone(), chat.clone());
+                move |tabs: Vec<api::tabs::Tab>| {
+                    let text = json!({ "channel": chat, "kind": "chat", "tabs": allowed_tabs(tabs) }).to_string();
+                    let answer = TabAnswer {
+                        account,
+                        conversation: chat,
+                        early: true,
+                        failed: false,
+                        text,
+                    };
+                    let _ = qt.queue(move |this| this.put_tabs(slot, ticket, answer));
+                }
+            };
+            let result = async { api::tab_add::chat_tabs_then(&TeamsClient::new().await?, &chat, early).await }.await;
+            let _ = qt.queue(move |this| {
+                let failed = result.is_err();
                 let text = match result {
                     Ok(tabs) => json!({ "channel": chat, "kind": "chat", "tabs": allowed_tabs(tabs) }).to_string(),
                     Err(e) => json!({ "channel": chat, "kind": "chat", "tabs": [], "error": short_error(&e) }).to_string(),
                 };
-                if meeting {
-                    this.as_mut().set_meeting_tabs_json(QString::from(text.as_str()));
-                } else {
-                    this.as_mut().set_channel_tabs_json(QString::from(text.as_str()));
-                }
+                this.put_tabs(
+                    slot,
+                    ticket,
+                    TabAnswer {
+                        account,
+                        conversation: chat,
+                        early: false,
+                        failed,
+                        text,
+                    },
+                );
             });
         });
     }
@@ -2204,7 +2392,9 @@ impl qobject::AppHostBackend {
                         let client = TeamsClient::new().await?;
                         let page_kind = api::loop_page::Kind::parse(&s("kind"));
                         let mut cfg = api::loop_page::host_config(&client, page_kind);
-                        if s("mode") == "create" && page_kind == api::loop_page::Kind::MeetingNotes {
+                        if s("mode") == "create"
+                            && matches!(page_kind, api::loop_page::Kind::MeetingNotes | api::loop_page::Kind::CalendarNotes)
+                        {
                             // A meeting's notes: Loop's meeting blueprint in
                             // your OneDrive's Meetings folder, no share link
                             // yet (Teams makes the organization link after).

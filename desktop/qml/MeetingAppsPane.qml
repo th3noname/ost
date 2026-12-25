@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtQuick.Controls.Basic
+import "meeting_apps.mjs" as MeetingApps
 
 // Teams' in-meeting Apps pane (the bar's Apps, "Find apps and more": the
 // extensibility app picker's right rail, ECS meetingAddTabPanelConfig;
@@ -85,14 +86,9 @@ Rectangle {
     }
     onQueryChanged: found = null
     /// "Add a new app": every app the meeting can take as a tab, once each,
-    /// by name (Teams' suggested section, sorted).
-    readonly property var addable: {
-        var seen = {}, out = []
-        for (var c of (store && store.collections ? store.collections : []))
-            for (var a of (c.apps || []))
-                if (!seen[a.id] && !meetingApps.some(t => t.app_id === a.id)) { seen[a.id] = true; out.push(a) }
-        return out.sort((a, b) => a.name.localeCompare(b.name))
-    }
+    /// by name in Teams' order (meeting_apps.mjs: by character code,
+    /// TASK-1093).
+    readonly property var addable: MeetingApps.addableApps(store && store.collections ? store.collections : [], meetingApps)
     readonly property string query: search.text.trim()
     property bool showAll: false
     function open() {

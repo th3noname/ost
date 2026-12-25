@@ -136,7 +136,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close audio pane")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
     }
 
     Flickable {

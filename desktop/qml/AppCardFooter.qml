@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
+import com.ost.desktop
 // What Teams draws under a shared app's card in a chat (measured on winpc
 // 2026-11-09, scratchpad ab/chatcard-dump.txt): "Privacy | Terms of use |
 // Permissions" (10/14, NeutralForeground2, 1 x 10 dividers 8 either side),
@@ -21,8 +22,8 @@ Item {
     width: parent ? parent.width : 324
     height: 72
 
-    readonly property var links: { const m = appHostBackend.appLinksJson ? JSON.parse(appHostBackend.appLinksJson) : ({}); return m[appId] || null }
-    Component.onCompleted: if (!links && appId) appHostBackend.appLinksLoad(appId)
+    readonly property var links: { const m = Backends.appHost.appLinksJson ? JSON.parse(Backends.appHost.appLinksJson) : ({}); return m[appId] || null }
+    Component.onCompleted: if (!links && appId) Backends.appHost.appLinksLoad(appId)
 
     component SmallLink: Text {
         id: sl
@@ -32,7 +33,7 @@ Item {
         font.family: root.th.font; font.pixelSize: 10; color: root.th.textStrong
         font.underline: slHover.hovered
         HoverHandler { id: slHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: { if (sl.url) backend.openExternal(sl.url); sl.activated() } }
+        TapHandler { onTapped: { if (sl.url) Backends.core.openExternal(sl.url); sl.activated() } }
         Accessible.role: Accessible.Link
         Accessible.name: text
     }

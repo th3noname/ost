@@ -469,6 +469,15 @@ folders, not from the client:
 (apiName `ConversationFolders`; same base as OST's conversations call;
 extra query `setUnifiedForDesktop`, `hasUserVisitedSettings` on some calls).
 
+Hover and press (Teams 26334 on testpc2, 2026-12-22, Light, computed styles
+over CDP; TASK-0759): a section header's row is a `fui-TreeItemLayout` (328 x
+28, radius 4) that hovers in the tree rows' fill (white at 0.7 over the pane,
+as a chat's, Copilot's or a quick view's), and its text goes from #616161 to
+#424242 (NeutralForeground3 to its hover), as Copilot's and a quick view's
+do. OST: Theme.listRowFill on the header, pressed as the rows press, and the
+header's text and chevron, and a link row's text and icon, in textStrong
+hovered (#424242, #D6D6D6 Dark; black on High contrast's #1AEBFF).
+
 Folder types seen in the client: `QUICK_VIEWS`, `FAVORITES` (legacy),
 user-defined (`OneGQL_UserDefinedConversationFolder`), `RECENT_CHATS`,
 `MEETING_CHATS`, `MUTED_CHATS`, `TEAMS_AND_CHANNELS`, `HIDDEN_CHANNELS`,

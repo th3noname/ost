@@ -142,6 +142,12 @@ fn kinds_name_their_pages_and_settings_categories() {
             "meetingNotes",
             "fluidThread",
         ),
+        (
+            "calendarNotes",
+            Kind::CalendarNotes,
+            "calendarNotes",
+            "calendar",
+        ),
         ("compose", Kind::Compose, "compose", "messaging"),
         ("message", Kind::Message, "message", "messaging"),
         ("fluidThread", Kind::ChatNotes, "fluidThread", "fluidThread"),

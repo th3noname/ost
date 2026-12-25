@@ -465,13 +465,23 @@ impl calling::qobject::CallBackend {
         self.as_mut().control_notice("request", &mri);
     }
 
-    /// The roster changed: who we watch (the presenter's data source),
-    /// who left, and whose camera carries an implicit mask.
+    /// The roster changed: every data source in it (only they can be
+    /// viewers who ask for control), who we watch (the presenter's data
+    /// source), who left, and whose camera carries an implicit mask.
     pub(super) fn presenting_roster(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
+        roster: &[teams_cli::calling::roster::Participant],
         left: &[teams_cli::calling::roster::Participant],
         presenter: Option<&teams_cli::calling::roster::Participant>,
     ) {
+        if let Some(known) = roster_to_tell(&self.rust().presenting_known, roster) {
+            self.as_mut().rust_mut().presenting_known = known.clone();
+            // Kept for a data channel that isn't up yet, too.
+            teams_cli::calling::meeting_media::remember_control_role(&ControlCommand::Roster(
+                known.clone(),
+            ));
+            command(ControlCommand::Roster(known));
+        }
         let (gone, viewing) = roster_sources(left, presenter);
         if !gone.is_empty() {
             command(ControlCommand::Left(gone));

@@ -24,7 +24,7 @@ const CONFIG = JSON.stringify({ kind: "chat", mode: "load", audience: "Productio
 const plain = x => JSON.parse(JSON.stringify(x));
 const settle = () => new Promise(r => setImmediate(r));
 
-function page({ fluid = true } = {}) {
+function page({ fluid = true, pre = "" } = {}) {
     const posted = [];
     const listeners = [];
     const containers = [];
@@ -57,6 +57,7 @@ function page({ fluid = true } = {}) {
     vm.createContext(sandbox);
     const run = code => vm.runInContext(code, sandbox);
     run("var window = globalThis;");
+    if (pre) run(pre);
     run(SOURCE);
     const win = run("window");
     // A message as the bridge (or another window) posts it.
@@ -70,9 +71,9 @@ function page({ fluid = true } = {}) {
     return { posted, listeners, containers, send, bridge, sent, events, service, win, run };
 }
 
-async function started() {
-    const p = page();
-    p.bridge({ dir: "config", json: CONFIG });
+async function started(config = CONFIG, pre = "") {
+    const p = page({ pre });
+    p.bridge({ dir: "config", json: config });
     await settle();
     return p;
 }
@@ -225,4 +226,44 @@ test("a second copy of the script adds nothing", () => {
     p.run(SOURCE);
     assert.equal(p.listeners.length, 1);
     assert.equal(p.posted.length, 1);
+});
+
+// Teams' theme properties as OST builds them (backend_app_host.rs): the
+// dumped light set, and the dark and high-contrast ones.
+const THEMES = "window.__ostLoopTeamsTheme = " + readFileSync(new URL("../src/loop_theme_light.json", import.meta.url), "utf8")
+    + ";\nwindow.__ostLoopTeamsThemes = { dark: " + readFileSync(new URL("../src/loop_theme_dark.json", import.meta.url), "utf8")
+    + ", contrast: " + readFileSync(new URL("../src/loop_theme_contrast.json", import.meta.url), "utf8") + " };";
+const config = (kind, theme) => JSON.stringify({ kind, theme, mode: "load", audience: "Production", hostName: "Teams", user: { tid: "t", oid: "o" } });
+const props = styling => Object.fromEntries(styling.themeProperties);
+const backgrounds = p => [1, 2, 3].map(n => p["--colorNeutralBackground" + n]);
+
+test("a calendar card's Loop page gets Teams' calendar colours; a chat's keeps the dumped ones", async () => {
+    for (const [theme, card, chat] of [
+        ["default", ["#ffffff", "#fafafa", "#f5f5f5"], ["#fff", "#fafafa", "#ffffff"]],
+        ["dark", ["#292929", "#242424", "#1f1f1f"], ["#1f1f1f", "#242424", "#292929"]],
+    ]) {
+        const cal = props(await (await started(config("calendarNotes", theme), THEMES)).service("StylingProvider"));
+        const own = props(await (await started(config("chat", theme), THEMES)).service("StylingProvider"));
+        assert.deepEqual(backgrounds(cal), card, theme);
+        assert.deepEqual(backgrounds(own), chat, theme);
+        // The chat page's layout values aren't handed to the card.
+        assert.equal(cal["--scriptor-canvasLeftMargin"], undefined, theme);
+        assert.equal(cal["--scriptor-paragraphContentWidth"], undefined, theme);
+        assert.equal(own["--scriptor-canvasLeftMargin"], "40px", theme);
+        assert.equal(cal["--ms-themeColorWarningIcon"], "var(--colorNeutralForeground1)", theme);
+        // Every other token is the dumped one.
+        const changed = Object.keys(own).filter(k => cal[k] !== own[k]).sort();
+        assert.deepEqual(changed, ["--colorNeutralBackground1", "--colorNeutralBackground3",
+            "--scriptor-canvasLeftMargin", "--scriptor-paragraphContentWidth"], theme);
+        assert.equal(cal["--ms-themeColorThemeName"], theme);
+    }
+});
+
+test("the calendar card's colours follow a theme change", async () => {
+    const p = await started(config("calendarNotes", "default"), THEMES);
+    const styling = await p.service("StylingProvider");
+    p.bridge({ dir: "theme", theme: "dark" });
+    assert.deepEqual(backgrounds(props(styling)), ["#292929", "#242424", "#1f1f1f"]);
+    p.bridge({ dir: "theme", theme: "default" });
+    assert.deepEqual(backgrounds(props(styling)), ["#ffffff", "#fafafa", "#f5f5f5"]);
 });

@@ -783,6 +783,27 @@
             if (fromVideoApp && d && d.ostTexture === "out") { video.drawn(d); return; }
             if (fromVideoApp && d && d.ostTexture === "log") { ost.log("app: " + String(d.text || "").slice(0, 300)); return; }            if (!d || typeof d !== "object" || !frame) return;
             const fromFrame = e.source === frame.contentWindow;
+            // The test harness's page guard asks about a change to an
+            // existing event (harness_web_guard.js, TASK-0844): from the
+            // app's frame or a frame in it only, passed to OST's check, and
+            // its signed answer posted back to the asking frame. Nothing
+            // else is done with it. Only when OST says the guard is on (a
+            // test-harness build's harness run); otherwise the message is
+            // an unknown one, unanswered.
+            if (cfg.harnessGuard === true && d.ostHarnessCheck && typeof d.ostHarnessCheck === "object") {
+                let inApp = fromFrame;
+                if (!inApp) { try { inApp = !!e.source && e.source !== window && e.source.top === window } catch (x) { inApp = false } }
+                const q = d.ostHarnessCheck, src = e.source;
+                if (!inApp || typeof q.id !== "string" || !/^[0-9a-f]{32}$/.test(q.id)) return;
+                const str = v => typeof v === "string" ? v : "";
+                native("harnessCheck", { id: q.id, method: str(q.method), url: str(q.url), action: str(q.action), postData: str(q.postData), body: str(q.body) }).then(json => {
+                    let a = {};
+                    try { a = JSON.parse(json) } catch (x) {}
+                    if (a.id !== q.id) return;
+                    try { src.postMessage({ ostHarnessAnswer: { id: a.id, ok: a.ok === true, sig: String(a.sig || "") } }, "*") } catch (x) {}
+                });
+                return;
+            }
             // A print from the app's frame or a frame in it (OST's print
             // hook): its document, for the host to print. Only from a page
             // of the app's own (its origin or valid domains), a few seconds

@@ -335,7 +335,7 @@ pub async fn send(
             crate::text::truncate_utf8(&text, 300)
         );
     }
-    tracing::info!(%status, reply = %text.chars().take(120).collect::<String>(), "recorder command sent");
+    tracing::info!(%status, reply_len = text.len(), "recorder command sent");
     Ok(())
 }
 

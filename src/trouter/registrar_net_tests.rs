@@ -472,3 +472,53 @@ fn only_https_hosts_under_microsoft_without_credentials_pass_the_tld_check() {
         assert!(!under_microsoft_tld(bad), "{bad}");
     }
 }
+
+/// Signing out removes this account's kept Trouter endpoint from its
+/// profile folder (TASK-0823): both endpoint ids and the chat socket's
+/// saved v4/c connection parameters (written owner-only, as the socket
+/// keeps them), and nothing else there.
+#[test]
+fn signing_out_leaves_no_kept_endpoint_in_the_profile() {
+    let dir = temp_dir("forget-endpoint").join("profile");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("calling-endpoint-id"), "c\n").unwrap();
+    std::fs::write(dir.join("chat-endpoint-id"), "e\nm\n").unwrap();
+    let saved = super::super::v4c::Saved {
+        service_url: super::super::v4c::service_url("go.trouter.teams.microsoft.com"),
+        epid: "synthetic-epid".into(),
+        reconnect_url: Some("wss://pub-ent-test-t.trouter.teams.microsoft.com/v4/c".into()),
+        connectparams: serde_json::json!({"se": "1", "sig": "synthetic"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    };
+    let cache = dir.join(super::super::v4c::cache_file_name("synthetic-epid"));
+    super::super::v4c::save(&cache, &saved);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&cache).unwrap().permissions().mode();
+        assert_eq!(
+            mode & 0o777,
+            0o600,
+            "the saved parameters are the owner's only"
+        );
+    }
+    assert_eq!(super::super::v4c::load(&cache), Some(saved));
+    std::fs::write(dir.join("config.json"), "{}").unwrap();
+    // A second instance's (its own endpoint id) goes too.
+    std::fs::write(
+        dir.join(super::super::v4c::cache_file_name("second-instance")),
+        "{}",
+    )
+    .unwrap();
+
+    forget_kept_endpoint_in(&dir);
+    let left: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(left, ["config.json"]);
+    // Again, with nothing left to remove: fine.
+    forget_kept_endpoint_in(&dir);
+}

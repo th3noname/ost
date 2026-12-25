@@ -11,13 +11,15 @@ import QtQuick.Controls.Basic
 // two at most, zero-padded; focus selects them.
 Rectangle {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property int value: 0
     property int max: 59
     property string label
     property string tip
     signal edited(int v)
     width: 70; height: 42.67; radius: 4
-    color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+    color: root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
     function pad(v) { return (v < 10 ? "0" : "") + v }
     // Filled from outside (+N min, a new length): show it unless typing.
     onValueChanged: if (!input.activeFocus) input.text = pad(value)
@@ -30,8 +32,8 @@ Rectangle {
         Component.onCompleted: text = root.pad(root.value)
         maximumLength: 2
         validator: RegularExpressionValidator { regularExpression: /[0-9]{0,2}/ }
-        font.family: theme.font; font.pixelSize: 32; font.weight: Font.DemiBold
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 32; font.weight: Font.DemiBold
+        color: root.th.text
         selectByMouse: true
         onActiveFocusChanged: if (activeFocus) selectAll(); else root.set(parseInt(text || "0"))
         onTextEdited: if (text.length > 0) root.edited(Math.min(root.max, parseInt(text)))
@@ -42,24 +44,28 @@ Rectangle {
     }
     component Step: Rectangle {
         id: st
+        /// The box's theme (its root's), typed: read it as st.th.<token>.
+        required property Theme th
         property bool up: true
+        /// Tapped: the box steps its value (one up, or one down).
+        signal stepped()
         x: 46; y: up ? 0 : 21.33
         width: 24; height: 16
         radius: 4
-        color: sh.hovered ? theme.pick("#E0E0E0", "#333333", "#1AEBFF") : "transparent"
+        color: sh.hovered ? st.th.pick("#E0E0E0", "#333333", "#1AEBFF") : "transparent"
         FluentIcon {
             anchors.horizontalCenter: parent.horizontalCenter
             y: st.up ? 1.5 : -1.5
             name: st.up ? "chevron-up-16" : "chevron-down-16"; size: 14
-            color: theme.onFill(st, theme.textSecondary)
+            color: st.th.onFill(st, st.th.textSecondary)
         }
         HoverHandler { id: sh; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.set(root.value + (st.up ? 1 : -1)) }
+        TapHandler { onTapped: st.stepped() }
         Accessible.role: Accessible.Button
         Accessible.name: st.up ? qsTr("Increment value") : qsTr("Decrement value")
     }
-    Step { up: true }
-    Step { up: false }
+    Step { th: root.th; up: true; onStepped: root.set(root.value + 1) }
+    Step { th: root.th; up: false; onStepped: root.set(root.value - 1) }
     ToolTip.visible: hov.hovered
     ToolTip.delay: 500
     ToolTip.text: root.tip

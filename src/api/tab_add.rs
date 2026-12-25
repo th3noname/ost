@@ -1253,39 +1253,316 @@ pub async fn chat_member_upns(client: &TeamsClient, thread_id: &str) -> Result<V
 /// keep them, the page turning them on or off by the tab's place
 /// ([`meeting_tab_moves`]).
 pub async fn chat_tabs(client: &TeamsClient, chat_id: &str) -> Result<Vec<Tab>> {
+    chat_tabs_then(client, chat_id, |_| {}).await
+}
+
+/// [`chat_tabs`], with `first` given the thread's own tabs before the
+/// middle tier is read, where it is (TASK-1092): that read took 219–950 ms
+/// (median about 350) on 2026-12-24, so the strip shows the thread's tabs
+/// without waiting and the answer then has all of them, in Teams' order.
+/// Not called where there's no middle tier read (the answer comes as
+/// soon).
+pub async fn chat_tabs_then(
+    client: &TeamsClient,
+    chat_id: &str,
+    first: impl FnOnce(Vec<Tab>) + Send,
+) -> Result<Vec<Tab>> {
+    let started = std::time::Instant::now();
     let props = thread_properties(client, chat_id).await?;
+    let thread_ms = started.elapsed().as_millis();
     let ctx = tabs::TabContext {
         tenant: client.tenant_id().unwrap_or_default(),
         upn: client.user_principal_name().unwrap_or_default(),
         ..Default::default()
     };
-    let mut out = Vec::new();
-    for t in property_tabs(&props) {
-        let mut tab = tab_from_property(&t, &ctx);
-        let (perms, icon, config) = tabs::app_facts(client, &tab.app_id).await;
-        let (menu, context) = tabs::menus(tab.kind, true, perms, false, false);
-        // (A channel meeting's tab has no Copy link to tab either: its
-        // chevron showed Rename, About this tab and Remove on winpc.)
-        let meeting = meeting_post(chat_id).is_some();
-        let here = |m: &Vec<tabs::MenuItem>| -> Vec<tabs::MenuItem> {
-            m.iter()
-                .filter(|i| meeting || (i.key != "moveLeft" && i.key != "moveRight"))
-                .filter(|i| !meeting || i.key != "copyLink")
-                .cloned()
-                .collect()
-        };
-        tab.menu = here(&menu);
-        tab.context_menu = here(&context);
-        tab.icon = icon;
-        // (In this conversation's scope: a channel meeting's post is the
-        // team's, a chat a group chat.)
-        tab.meeting_side_panel = perms.side_panel_in(meeting);
-        if tab.menu.iter().any(|m| m.key == "updateTab") {
-            tab.config_url = config;
+    let own = property_tabs(&props);
+    let mut built = Vec::new();
+    for t in merge_chat_tabs(own.clone(), &[]) {
+        built.push(chat_tab(client, chat_id, &t, &ctx, false).await);
+    }
+    if !reads_mt_tabs(&props, chat_id) {
+        return Ok(built);
+    }
+    first(built.clone());
+    // The middle tier's tabs too, where Teams reads them: a failed read
+    // leaves the thread's own.
+    let asked = std::time::Instant::now();
+    let read = mt_chat_tabs(client, chat_id).await;
+    // (How long the middle tier adds to a meeting chat's tab strip.)
+    tracing::info!(
+        "chat tabs: the thread's in {thread_ms} ms (shown then), the middle tier's in {} ms more",
+        asked.elapsed().as_millis()
+    );
+    // A failed read (throttled, offline, a refused token) keeps the ones
+    // last read for this chat, so a refresh doesn't take an open app's tab
+    // away; with none read yet, the thread's alone.
+    let key = (account_of(client), chat_id.to_string());
+    let stored = match read {
+        Ok(v) => {
+            mt_known(|known| {
+                known.insert(key, v.clone());
+            });
+            v
         }
-        out.push(tab);
+        Err(e) => match mt_known(|known| known.get(&key).cloned()) {
+            Some(v) => {
+                tracing::info!("chat tabs from the middle tier: {e:#} (the last read kept)");
+                v
+            }
+            None => {
+                tracing::info!("chat tabs from the middle tier: {e:#}");
+                return Ok(built);
+            }
+        },
+    };
+    // In Teams' order (the thread's and the middle tier's sorted together):
+    // the middle tier's usually come last, having the higher orders. The
+    // thread's, already built, are reused.
+    let own_ids: HashSet<String> = own.iter().map(|t| str_at(t, "/id")).collect();
+    let mut out = Vec::new();
+    for t in merge_chat_tabs(own, &stored) {
+        let id = str_at(&t, "/id");
+        if own_ids.contains(&id)
+            && let Some(i) = built.iter().position(|b| b.id == id)
+        {
+            out.push(built.swap_remove(i));
+            continue;
+        }
+        out.push(chat_tab(client, chat_id, &t, &ctx, !own_ids.contains(&id)).await);
     }
     Ok(out)
+}
+
+/// Whose tabs these are: the signed-in account (the tenant and the user).
+fn account_of(client: &TeamsClient) -> String {
+    account_name(
+        &client.tenant_id().unwrap_or_default(),
+        &client.user_principal_name().unwrap_or_default(),
+    )
+}
+
+/// An account's name for its chats' tabs: its tenant and user.
+pub fn account_name(tenant: &str, upn: &str) -> String {
+    format!("{tenant}/{upn}")
+}
+
+/// The middle tier's tabs last read, by (account, chat).
+type KnownMtTabs = HashMap<(String, String), Vec<serde_json::Value>>;
+
+/// `f` on the middle tier's tabs last read for each (account, chat).
+fn mt_known<T>(f: impl FnOnce(&mut KnownMtTabs) -> T) -> T {
+    static KNOWN: Mutex<Option<KnownMtTabs>> = Mutex::new(None);
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    f(known.get_or_insert_with(HashMap::new))
+}
+
+/// One of a chat's tabs, from its thread property or the middle tier's
+/// (`from_mt`), with its menus, icon and side panel.
+async fn chat_tab(
+    client: &TeamsClient,
+    chat_id: &str,
+    t: &serde_json::Value,
+    ctx: &tabs::TabContext,
+    from_mt: bool,
+) -> Tab {
+    let mut tab = tab_from_property(t, ctx);
+    // (How Teams renames the middle tier's tabs isn't known: not offered
+    // for them.)
+    let (perms, icon, config) = tabs::app_facts(client, &tab.app_id).await;
+    let (menu, context) = tabs::menus(tab.kind, true, perms, false, false);
+    // (A channel meeting's tab has no Copy link to tab either: its
+    // chevron showed Rename, About this tab and Remove on winpc.)
+    let meeting = meeting_post(chat_id).is_some();
+    let here = |m: &Vec<tabs::MenuItem>| -> Vec<tabs::MenuItem> {
+        m.iter()
+            .filter(|i| meeting || (i.key != "moveLeft" && i.key != "moveRight"))
+            .filter(|i| !meeting || i.key != "copyLink")
+            .cloned()
+            .collect()
+    };
+    // Rename, and Settings (whose save writes the thread's property: how
+    // Teams saves a middle-tier tab's isn't known), aren't offered for the
+    // middle tier's tabs; nor the divider that shows with Rename.
+    let here = |m: &Vec<tabs::MenuItem>| -> Vec<tabs::MenuItem> {
+        let mut out = here(m);
+        if from_mt {
+            if let Some(i) = out.iter().position(|i| i.key == "renameTab")
+                && i > 0
+                && out[i - 1].key == "divider"
+            {
+                out.remove(i - 1);
+            }
+            out.retain(|i| i.key != "renameTab" && i.key != "updateTab");
+        }
+        out
+    };
+    tab.menu = here(&menu);
+    tab.context_menu = here(&context);
+    tab.icon = icon;
+    // (In this conversation's scope: a channel meeting's post is the
+    // team's, a chat a group chat.)
+    tab.meeting_side_panel = perms.side_panel_in(meeting);
+    if tab.menu.iter().any(|m| m.key == "updateTab") {
+        tab.config_url = config;
+    }
+    tab
+}
+
+/// Whether Teams reads a chat's tabs from the middle tier as well as from
+/// its thread properties (TASK-1092): when the thread's
+/// extensionDefinitionContainer has a tabs etag (an empty one counts), or
+/// for a meeting's chat while extensibility.enableAdminPrePinnedTabsInMeetings
+/// is on (Teams' default). Not a channel meeting's post.
+pub fn reads_mt_tabs(props: &serde_json::Value, chat_id: &str) -> bool {
+    if meeting_post(chat_id).is_some() {
+        return false;
+    }
+    let container: Option<serde_json::Value> = match props.get("extensionDefinitionContainer") {
+        Some(serde_json::Value::String(s)) => serde_json::from_str(s).ok(),
+        Some(v @ serde_json::Value::Object(_)) => Some(v.clone()),
+        _ => None,
+    };
+    let etag = container.as_ref().is_some_and(|c| {
+        ["tabsEtag", "TabsEtag"]
+            .iter()
+            .any(|k| c.get(*k).is_some_and(|v| v.is_string()))
+    });
+    if etag {
+        return true;
+    }
+    let meeting = props
+        .get("threadType")
+        .and_then(|t| t.as_str())
+        .is_some_and(|t| t.eq_ignore_ascii_case("meeting"));
+    meeting
+        && super::ecs::setting("extensibility", "enableAdminPrePinnedTabsInMeetings")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true)
+}
+
+/// The middle tier's tabs of a chat (`GET {mt}/beta/chats/{thread}/tabs`,
+/// v1.0 where extensibility.enableConfigurableTabsFromMT is on), as Teams
+/// reads them; the directives Teams leaves out (websites, folders, pinned
+/// messages: those come from the thread) left out.
+async fn mt_chat_tabs(client: &TeamsClient, chat_id: &str) -> Result<Vec<serde_json::Value>> {
+    check_thread(chat_id)?;
+    let (base, token) = tabs::middle_tier(client).await?;
+    let v: serde_json::Value = client
+        .http()
+        .get(format!(
+            "{base}/{}/chats/{}/tabs",
+            mt_tabs_version(),
+            super::path_segment(chat_id)
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await
+        .context("Chat tabs")?;
+    Ok(mt_tabs_in(&v))
+}
+
+fn mt_tabs_version() -> &'static str {
+    let v1 = super::ecs::setting("extensibility", "enableConfigurableTabsFromMT")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    if v1 { "v1.0" } else { "beta" }
+}
+
+/// The middle tier's answer's tabs, each in a thread property's shape
+/// (what [`tab_from_property`] reads).
+pub fn mt_tabs_in(v: &serde_json::Value) -> Vec<serde_json::Value> {
+    v.get("value")
+        .and_then(|x| x.as_array())
+        .into_iter()
+        .flatten()
+        .filter(|t| {
+            !matches!(
+                t.get("directive").and_then(|d| d.as_str()),
+                Some("webpage-tab" | "tab-folder" | "pinned-message-tab")
+            )
+        })
+        .filter(|t| !str_at(t, "/id").is_empty())
+        .map(|t| {
+            let c = |k: &str| str_at(t, &format!("/configuration/{k}"));
+            serde_json::json!({
+                "id": str_at(t, "/id"),
+                "definitionId": str_at(t, "/appId"),
+                "name": str_at(t, "/name"),
+                "order": t.get("order").cloned().unwrap_or(serde_json::Value::Null),
+                "directive": str_at(t, "/directive"),
+                "settings": {
+                    "entityId": c("entityId"),
+                    "contentUrl": c("contentUrl"),
+                    "websiteUrl": c("websiteUrl"),
+                    "removeUrl": c("removeUrl"),
+                },
+            })
+        })
+        .collect()
+}
+
+/// A chat's tabs as Teams merges its two sources: the thread's first, the
+/// middle tier's after; one per id (the first kept); in order. Of the
+/// middle tier's, only those with an order of 0 or more (Teams drops the
+/// others of both; the thread's are kept as OST read them before).
+pub fn merge_chat_tabs(
+    thread: Vec<serde_json::Value>,
+    mt: &[serde_json::Value],
+) -> Vec<serde_json::Value> {
+    let mut seen = HashSet::new();
+    let placed = |t: &serde_json::Value| {
+        t.get("order")
+            .and_then(|o| o.as_f64())
+            .is_some_and(|o| o >= 0.0)
+    };
+    let mut out: Vec<serde_json::Value> = thread
+        .into_iter()
+        .chain(mt.iter().filter(|t| placed(t)).cloned())
+        .filter(|t| seen.insert(str_at(t, "/id")))
+        .collect();
+    out.sort_by(|a, b| order_of(a).total_cmp(&order_of(b)));
+    out
+}
+
+/// Remove a chat's tab where it's kept: its thread property, or the
+/// middle tier's tab (`DELETE {mt}/beta/chats/{thread}/tabs/{id}`, Teams'
+/// Remove for one it added there, TASK-1092).
+pub async fn remove_chat_tab(client: &TeamsClient, thread_id: &str, tab_id: &str) -> Result<()> {
+    let props = thread_properties(client, thread_id).await?;
+    let in_thread = property_tabs(&props)
+        .iter()
+        .any(|t| str_at(t, "/id") == tab_id);
+    if in_thread || !reads_mt_tabs(&props, thread_id) {
+        return remove_property(client, thread_id, tab_id).await;
+    }
+    check_thread(thread_id)?;
+    if uuid::Uuid::parse_str(tab_id.trim_start_matches("tab::")).is_err() {
+        bail!("Not a tab");
+    }
+    let (base, token) = tabs::middle_tier(client).await?;
+    client
+        .http()
+        .delete(format!(
+            "{base}/{}/chats/{}/tabs/{}",
+            mt_tabs_version(),
+            super::path_segment(thread_id),
+            super::path_segment(tab_id)
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await?
+        .error_for_status()
+        .context("Remove the tab")?;
+    // (Gone from what a failed read keeps, too.)
+    mt_known(|known| {
+        if let Some(v) = known.get_mut(&(account_of(client), thread_id.to_string())) {
+            v.retain(|t| str_at(t, "/id") != tab_id);
+        }
+    });
+    Ok(())
 }
 
 /// A tab from its thread property (menus and icon left for the caller).
@@ -2148,6 +2425,93 @@ pub async fn tab_store_search(
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_meeting_chat_or_a_tabs_etag_reads_the_middle_tiers_tabs() {
+        let chat = "19:abc@thread.v2";
+        // A meeting's chat (Teams' enableAdminPrePinnedTabsInMeetings, on by
+        // default).
+        assert!(reads_mt_tabs(
+            &serde_json::json!({"threadType": "meeting"}),
+            "19:meeting_x@thread.v2"
+        ));
+        assert!(reads_mt_tabs(
+            &serde_json::json!({"threadType": "Meeting"}),
+            chat
+        ));
+        // A tabs etag in the thread's extension container, an empty one too,
+        // as text or as an object.
+        for c in [
+            serde_json::json!({"extensionDefinitionContainer": "{\"tabsEtag\":\"\"}"}),
+            serde_json::json!({"extensionDefinitionContainer": {"TabsEtag": "W/1"}}),
+        ] {
+            assert!(reads_mt_tabs(&c, chat), "{c}");
+        }
+        // Not: a plain chat, an etag that isn't text, a channel meeting's
+        // post.
+        for c in [
+            serde_json::json!({"threadType": "chat"}),
+            serde_json::json!({"extensionDefinitionContainer": "{\"tabsEtag\":1}"}),
+            serde_json::json!({"extensionDefinitionContainer": "not json"}),
+            serde_json::Value::Null,
+        ] {
+            assert!(!reads_mt_tabs(&c, chat), "{c}");
+        }
+        assert!(!reads_mt_tabs(
+            &serde_json::json!({"threadType": "meeting"}),
+            "19:ch@thread.tacv2;messageid=12"
+        ));
+    }
+
+    #[test]
+    fn the_middle_tiers_tabs_read_as_thread_properties_without_websites_folders_or_pins() {
+        let v = serde_json::json!({"value": [
+            {"id": "024acb4f-0000-4000-8000-000000000001", "appId": "polls-app", "name": "Polls", "order": 110000,
+             "directive": "extension-tab",
+             "configuration": {"entityId": "e1", "contentUrl": "https://polls.example.test/tab?l={locale}",
+                               "websiteUrl": "https://polls.example.test/", "removeUrl": "https://polls.example.test/rm"}},
+            {"id": "w", "appId": WEB_APP, "name": "Site", "order": 1, "directive": "webpage-tab"},
+            {"id": "f", "appId": "x", "name": "Folder", "order": 2, "directive": "tab-folder"},
+            {"id": "p", "appId": "x", "name": "Pin", "order": 3, "directive": "pinned-message-tab"},
+            {"appId": "no-id", "name": "No id", "order": 4},
+            {"id": "s", "appId": "static-app", "name": "Static", "order": 5},
+        ]});
+        let t = mt_tabs_in(&v);
+        assert_eq!(t.len(), 2);
+        assert_eq!(t[0]["definitionId"], "polls-app");
+        assert_eq!(
+            t[0]["settings"]["contentUrl"],
+            "https://polls.example.test/tab?l={locale}"
+        );
+        assert_eq!(t[0]["settings"]["entityId"], "e1");
+        assert_eq!(t[0]["order"], 110000);
+        assert_eq!(t[1]["id"], "s");
+        let tab = tab_from_property(&t[0], &tabs::TabContext::default());
+        assert_eq!(tab.name, "Polls");
+        assert_eq!(tab.kind, Kind::Extension);
+        assert_eq!(tab.website_url, "https://polls.example.test/");
+        assert!(mt_tabs_in(&serde_json::json!({})).is_empty());
+    }
+
+    #[test]
+    fn a_chats_tabs_merge_the_threads_first_one_per_id_in_order() {
+        let t = |id: &str, name: &str, order: serde_json::Value| serde_json::json!({"id": id, "name": name, "order": order});
+        let thread = vec![
+            t("tab::a", "Thread A", serde_json::json!(120000)),
+            t("same", "Thread copy", serde_json::json!(130000)),
+        ];
+        let mt = [
+            t("same", "Middle tier copy", serde_json::json!(100)),
+            t("m", "Middle tier", serde_json::json!(110000)),
+            t("neg", "Below zero", serde_json::json!(-1)),
+            t("none", "No order", serde_json::Value::Null),
+        ];
+        let names: Vec<String> = merge_chat_tabs(thread, &mt)
+            .iter()
+            .map(|x| str_at(x, "/name"))
+            .collect();
+        assert_eq!(names, ["Middle tier", "Thread A", "Thread copy"]);
+    }
 
     #[test]
     fn remembered_chats_merge_with_other_instances() {

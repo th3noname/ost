@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // About this tab (Teams' About dialog, as measured): padding 27/32/42,
@@ -15,10 +16,10 @@ Popup {
     readonly property Theme th: theme
     property var tab: null
     readonly property var about: {
-        const r = appHostBackend.appAboutJson ? JSON.parse(appHostBackend.appAboutJson) : null
+        const r = Backends.appHost.appAboutJson ? JSON.parse(Backends.appHost.appAboutJson) : null
         return r && tab && r.app === tab.app_id && r.about ? r.about : null
     }
-    function start(t) { tab = t; appHostBackend.appAboutLoad(t.app_id); open() }
+    function start(t) { tab = t; Backends.appHost.appAboutLoad(t.app_id); open() }
     anchors.centerIn: Overlay.overlay
     modal: true; width: 600
     topPadding: 27; leftPadding: 32; rightPadding: 32; bottomPadding: 42
@@ -57,7 +58,7 @@ Popup {
                 spacing: 15
                 Image {
                     width: 36; height: 36
-                    source: { backend.emoticonsVersion; return backend.appPicture(aboutDialog.about ? aboutDialog.about.icon : "") }
+                    source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(aboutDialog.about ? aboutDialog.about.icon : "") }
                     asynchronous: true; sourceSize: Qt.size(72, 72)
                     // Teams rounds the logo's corners (4 px).
                     RoundedCorners { anchors.fill: parent; radius: 4; background: aboutDialog.th.menu }
@@ -73,15 +74,15 @@ Popup {
                         text: aboutDialog.about ? aboutDialog.th.linkCss(linkColor) + aboutDialog.about.description : ""
                         font.family: aboutDialog.th.font; font.pixelSize: aboutDialog.th.base; color: aboutDialog.th.text
                         linkColor: aboutDialog.th.hc("#0000EE", "#FFFF00")
-                        onLinkActivated: link => { if (/^https:/.test(link)) backend.openExternal(link) }
+                        onLinkActivated: link => { if (/^https:/.test(link)) Backends.core.openExternal(link) }
                     }
                     Text {
                         visible: !!aboutDialog.about && !!aboutDialog.about.developer && !!aboutDialog.about.developer_url
                         textFormat: Text.StyledText
-                        text: aboutDialog.about ? "<a href=\"" + backend.linkHref(aboutDialog.about.developer_url) + "\">" + aboutDialog.th.esc(aboutDialog.about.developer) + "</a>" : ""
+                        text: aboutDialog.about ? "<a href=\"" + Backends.core.linkHref(aboutDialog.about.developer_url) + "\">" + aboutDialog.th.esc(aboutDialog.about.developer) + "</a>" : ""
                         font.family: aboutDialog.th.font; font.pixelSize: aboutDialog.th.base
                         linkColor: aboutDialog.th.brandLink
-                        onLinkActivated: link => backend.openExternal(link)
+                        onLinkActivated: link => Backends.core.openExternal(link)
                     }
                 }
             }
@@ -96,10 +97,10 @@ Popup {
                 width: parent.width; wrapMode: Text.Wrap
                 textFormat: Text.StyledText
                 text: aboutDialog.about ? qsTr("By using this tab, you agree to the developer's <0>%1</0> and <1>%2</1>.").arg(qsTr("privacy policy")).arg(qsTr("terms of use"))
-                    .replace("<0>", () => "<a href=\"" + backend.linkHref(aboutDialog.about.privacy_url) + "\">").replace("</0>", "</a>").replace("<1>", () => "<a href=\"" + backend.linkHref(aboutDialog.about.terms_url) + "\">").replace("</1>", "</a>") : ""
+                    .replace("<0>", () => "<a href=\"" + Backends.core.linkHref(aboutDialog.about.privacy_url) + "\">").replace("</0>", "</a>").replace("<1>", () => "<a href=\"" + Backends.core.linkHref(aboutDialog.about.terms_url) + "\">").replace("</1>", "</a>") : ""
                 font.family: aboutDialog.th.font; font.pixelSize: aboutDialog.th.base; color: aboutDialog.th.text
                 linkColor: aboutDialog.th.brandLink
-                onLinkActivated: link => backend.openExternal(link)
+                onLinkActivated: link => Backends.core.openExternal(link)
             }
         }
     }

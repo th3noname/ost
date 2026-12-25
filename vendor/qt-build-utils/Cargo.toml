@@ -4,7 +4,10 @@
 # qmlcachegen's outputs are kept when none of its inputs changed (a
 # fingerprint of the tool, the qmldir, the module's resource list and every
 # QML/JS file), compiled on NUM_JOBS threads when one did, and one
-# qmlcachegen --help check per build instead of one per file. Licence: MIT OR
+# qmlcachegen --help check per build instead of one per file; each qmlcachegen's
+# own peak memory read from its wait4 (libc, unix), a QML file above
+# OST_QMLCACHEGEN_LIMIT_MB (2048) named in a cargo:warning, a failed build
+# only with OST_QMLCACHEGEN_LIMIT_FAIL=1 (CI; TASK-1017). Licence: MIT OR
 # Apache-2.0 (LICENSE-MIT.txt, LICENSE-Apache-2.0.txt, from cxx-qt's
 # LICENSES/). Drop it, with its [patch.crates-io] entry in the root
 # Cargo.toml, when cxx-qt skips unchanged QML itself.
@@ -119,6 +122,9 @@ optional = true
 
 [dependencies.thiserror]
 version = "1.0"
+
+[target."cfg(unix)".dependencies.libc]
+version = "0.2"
 
 [dependencies.which]
 version = "8.0.0"

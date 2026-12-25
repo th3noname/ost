@@ -55,6 +55,41 @@ export function tokens(html) {
     return out
 }
 
+const NAMED = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " " };
+// Tags that end a line or a block: a space where they were, so words on
+// either side don't run together.
+const BREAKS = /^<\/?(br|p|div|li|tr|td|th|h[1-6]|blockquote|ul|ol|table|hr)\b/i;
+
+/// The text the HTML shows, as a screen reader should read it: no tags
+/// (a line or block break as one space), character references as their
+/// characters (&nbsp; as a space), runs of white space as one, trimmed.
+/// Plain text without markup comes back as it is, trimmed and with its
+/// white space collapsed. The one place QML turns markup into an
+/// accessible name (TASK-1109): theme.plain.
+export function plainText(html) {
+    let out = "";
+    for (const t of tokens(html)) {
+        // (A "<" that starts no tag, "a < b", is the text's own.)
+        if (t.tag !== undefined && !/^<[/!A-Za-z]/.test(t.tag)) out += t.tag;
+        else if (t.tag !== undefined) out += BREAKS.test(t.tag) ? " " : "";
+        else if (t.entity !== undefined) out += decodeEntity(t.entity);
+        else out += t.text;
+    }
+    return out.replace(/\s+/g, " ").trim();
+}
+
+function decodeEntity(e) {
+    const name = e.slice(1, -1);
+    if (Object.prototype.hasOwnProperty.call(NAMED, name)) return NAMED[name];
+    const m = /^#(x[0-9a-f]+|[0-9]+)$/i.exec(name);
+    if (m) {
+        const n = m[1][0] === "x" || m[1][0] === "X" ? parseInt(m[1].slice(1), 16) : parseInt(m[1], 10);
+        if (n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff)) return String.fromCodePoint(n);
+        return "";
+    }
+    return e;
+}
+
 /// The HTML with each tag replaced by `rewrite(tag)` (the tag itself when
 /// it gives nothing back); text and entities stay as they are. (One pass;
 /// sanitized text holds no "<", only "&lt;".)

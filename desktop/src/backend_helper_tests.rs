@@ -123,15 +123,15 @@ fn a_number_invited_into_a_call_is_a_chat_target_as_teams() {
         Some(json!({ "kind": "person", "oid": "9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5" }))
     );
     assert_eq!(
-        invitee_target("4:+18056971662"),
-        Some(json!({ "kind": "phone", "mri": "4:+18056971662" }))
+        invitee_target("4:+18055550100"),
+        Some(json!({ "kind": "phone", "mri": "4:+18055550100" }))
     );
     assert_eq!(invitee_target("4:"), None);
     assert_eq!(invitee_target("28:bot"), None);
-    assert!(is_phone_invitee("4:8056971662;ext=5"));
+    assert!(is_phone_invitee("4:8055550100;ext=5"));
     assert!(!is_phone_invitee("8:orgid:x"));
-    assert!(is_e164("+18056971662"));
-    assert!(!is_e164("8056971662;ext=5"));
+    assert!(is_e164("+18055550100"));
+    assert!(!is_e164("8055550100;ext=5"));
     assert!(!is_e164("+"));
     assert!(!is_e164("5646.363"));
     // What Teams' picker makes of text that isn't a number rings nobody
@@ -148,7 +148,7 @@ fn a_dialed_number_rings_its_work_user_but_not_you_or_the_peer() {
     let me = "8:orgid:aaaaaaaa-0000-4000-8000-000000000001";
     let peer = "8:orgid:bbbbbbbb-0000-4000-8000-000000000002";
     let other = "8:orgid:cccccccc-0000-4000-8000-000000000003";
-    let n = "4:+18056971662";
+    let n = "4:+18055550100";
     assert_eq!(dialed_number_invitee(n, None, me, peer).as_deref(), Some(n));
     assert_eq!(
         dialed_number_invitee(n, Some(other.into()), me, peer).as_deref(),
@@ -363,19 +363,17 @@ fn a_failed_chat_load_shows_its_cause_and_retries_when_it_can() {
     ] {
         assert!(!shown.contains(leak), "{leak} in {shown}");
     }
-    // As the gate opens, and a second more; never past its longest hold.
-    assert_eq!(
-        chat::messages_retry_wait(&refused(175), 1),
-        Duration::from_secs(145)
-    );
-    assert_eq!(
-        chat::messages_retry_wait(&refused(20), 1),
-        Duration::from_secs(21)
-    );
+    // As the gate opens, a second more and a spread of up to one more;
+    // never past its longest hold.
+    let within = |w: Option<Duration>, lo: u64| {
+        w.is_some_and(|w| w >= Duration::from_secs(lo) && w < Duration::from_secs(lo + 1))
+    };
+    assert!(within(chat::messages_retry_wait(&refused(175), 1), 145));
+    assert!(within(chat::messages_retry_wait(&refused(20), 1), 21));
     // A network error: 5, 15, 30, then every 60 s.
     let net = anyhow::anyhow!("connection reset").context(format!("Chat GET {url} failed"));
     let waits: Vec<u64> = (1..=5)
-        .map(|n| chat::messages_retry_wait(&net, n).as_secs())
+        .map(|n| chat::messages_retry_wait(&net, n).map_or(0, |w| w.as_secs()))
         .collect();
     assert_eq!(waits, [5, 15, 30, 60, 60]);
 }
@@ -1223,6 +1221,74 @@ fn presences_refresh_only_on_change() {
     assert_eq!(refreshed_presences("[]", std::iter::empty()), None);
 }
 
+/// TASK-1020: a clip's message is the clip's card, then the box's text as
+/// it goes without a clip: its inline code, quote and code block, its
+/// mention and custom emoji, and a picture in its place.
+#[test]
+fn a_clips_message_keeps_the_texts_formats() {
+    use teams_cli::api::messages::{ComposeMedia, compose_media_html, teams_html_with_media};
+    let url = "https://us-api.asm.skype.com/v1/objects/0-wus-d1-clip/views/video";
+    let clip =
+        json!({ "id": "0-wus-d1-clip", "url": url, "duration": 4.0, "width": 640, "height": 360 });
+    let party = ComposeMedia {
+        kind: "custom".into(),
+        src: "https://e/custom/party.png".into(),
+        id: "party;doc-1".into(),
+        title: "party".into(),
+        url: "https://e/custom/party/views/imgt2_anim".into(),
+        ..Default::default()
+    };
+    let pic = ComposeMedia {
+        kind: "pasted".into(),
+        src: "file:///tmp/ost1020-pic.png".into(),
+        id: "0-wus-d1-pic".into(),
+        url: "https://us-api.asm.skype.com/v1/objects/0-wus-d1-pic/views/imgo".into(),
+        width: 64,
+        height: 48,
+        ..Default::default()
+    };
+    let text = |at: &str| {
+        format!(
+            "<p>run <code>cargo test</code> with <a href=\"mention:8:orgid:ann#p1\">Ann</a>&nbsp;<img src=\"https://e/custom/party.png\" width=\"20\" height=\"20\">{at} now</p>\
+             <blockquote><p>quoted line</p></blockquote>\
+             <p itemtype=\"http://schema.skype.com/CodeBlockEditor\" id=\"codeBlockEditor-1\">&nbsp;</p><pre class=\"language-rust\" itemid=\"codeBlockEditor-1\"><code>fn main() {{\n    let x = 1;\n}}</code></pre>"
+        )
+    };
+    let (alone, alone_mentions) = teams_html_with_media(&text(""), std::slice::from_ref(&party));
+    // With a clip alone, and with a clip and a picture.
+    let (html, mentions, id) =
+        super::chat::clip_send_html(&clip, &text(""), std::slice::from_ref(&party))
+            .expect("a clip message");
+    assert_eq!(id, "0-wus-d1-clip");
+    // (The card first: its id is new each time.)
+    let video = format!("<video src=\"{url}\"");
+    assert!(
+        html.find(&video)
+            .is_some_and(|v| v < html.len() - alone.len()),
+        "{html}"
+    );
+    assert!(html.ends_with(&alone), "{html}");
+    assert_eq!(mentions, alone_mentions);
+    for part in [
+        "<code>cargo test</code>",
+        "<blockquote><p>quoted line</p></blockquote>",
+        "<pre class=\"language-rust\" itemid=\"codeBlockEditor-1\"><code>fn main() {\n    let x = 1;\n}</code></pre>",
+        "itemtype=\"http://schema.skype.com/Mention\"",
+        "itemtype=\"http://schema.skype.com/CustomEmoji\"",
+    ] {
+        assert!(html.contains(part), "{part} in {html}");
+    }
+    let at = "<img src=\"file:///tmp/ost1020-pic.png\" width=\"64\" height=\"48\">";
+    let (html, _, _) =
+        super::chat::clip_send_html(&clip, &text(at), &[party, pic.clone()]).unwrap();
+    let shown = compose_media_html(&pic);
+    assert!(
+        html.ends_with(&alone.replacen(" now", &format!("{shown} now"), 1)),
+        "{html}"
+    );
+    assert!(shown.contains("width=\"64\" height=\"48\""), "{shown}");
+}
+
 /// A recorded clip's message: only for a media store clip with a safe id,
 /// sized from the clip (Teams' defaults otherwise).
 #[test]
@@ -1276,8 +1342,12 @@ fn share_sources_by_name() {
 /// gets no script (TASK-0841).
 #[test]
 fn the_pages_harness_guard_is_for_harness_runs_only() {
-    assert_eq!(harness_guard_source(false, &[]), "");
-    let s = harness_guard_source(true, &["ost.personal.x@outlook.example".to_string()]);
+    assert_eq!(harness_guard_source(false, &[], "k"), "");
+    let s = harness_guard_source(
+        true,
+        &["ost.personal.x@outlook.example".to_string()],
+        "k\"1",
+    );
     assert!(s.contains("OST harness: refused"), "{s}");
     // (The extra test accounts in place of the placeholder.)
     assert!(!s.contains("__OST_HARNESS_ACCOUNTS__"));
@@ -1285,6 +1355,35 @@ fn the_pages_harness_guard_is_for_harness_runs_only() {
         s.contains(r#"const EXTRA = ["ost.personal.x@outlook.example"];"#),
         "{s}"
     );
+    // (The key its host's answers are signed with, quoted: TASK-0844.)
+    assert!(!s.contains("__OST_HARNESS_KEY__"));
+    assert!(s.contains(r#"const KEY = "k\"1";"#), "{s}");
+}
+
+/// The page guard's question reaches OST in a test-harness build only
+/// (TASK-0844): the backend's "harnessCheck" request is compiled into
+/// that build alone, so in a release build the name is unknown, as any
+/// other; and WebApp tells the host to relay it only when OST says the
+/// guard is on.
+#[test]
+fn the_page_guards_question_is_known_to_test_harness_builds_only() {
+    let host = include_str!("backend_app_host.rs");
+    let arm = host
+        .find("\"harnessCheck\" => {")
+        .expect("the harnessCheck request");
+    let before: Vec<&str> = host[..arm].lines().rev().take(3).collect();
+    assert!(
+        before
+            .iter()
+            .any(|l| l.trim() == "#[cfg(feature = \"test-harness\")]"),
+        "{before:?}"
+    );
+    assert_eq!(host.matches("\"harnessCheck\" =>").count(), 1);
+    assert!(host.contains(
+        "cfg!(feature = \"test-harness\") && teams_cli::api::harness_guard::harness_run()"
+    ));
+    let web_app = include_str!("../qml/WebApp.qml");
+    assert!(web_app.contains("harnessGuard: Backends.appHost.harnessGuardOn()"));
 }
 
 /// The media gate script carries its key, quoted, in place of the
@@ -1634,7 +1733,18 @@ fn web_storage_is_per_profile() {
         assert!(d.to_string_lossy().contains(&name), "{}", d.display());
     }
     assert!(ost_cache_dir().ends_with("ost"));
-    assert_eq!(feedback_base(), ost_cache_dir().join("feedback"));
+    // (This profile's own folder: TASK-0996.)
+    let base = feedback_base().unwrap();
+    assert!(base.ends_with("feedback"));
+    assert!(base.to_string_lossy().contains("/ost/accounts/"));
+    // Only a report folder made there counts as one (C: never the working
+    // folder, never a path out of it).
+    assert!(is_feedback_dir(&base.join("2026-12-22 10-00-00")));
+    assert!(!is_feedback_dir(&base));
+    assert!(!is_feedback_dir(&base.join("..")));
+    assert!(!is_feedback_dir(&base.join("a/b")));
+    assert!(!is_feedback_dir(std::path::Path::new("")));
+    assert!(!is_feedback_dir(std::path::Path::new("/tmp/x")));
     assert_eq!(local_open_roots()[0], ost_cache_dir());
     assert!(cache_base().ends_with("ost"));
 }
@@ -1777,6 +1887,194 @@ fn sign_out_removes_only_this_profiles_state_files() {
     remove_state_files_in(&dir, Some("test2"));
     let left = std::fs::read_dir(&dir).unwrap().count();
     assert_eq!(left, 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Codex on #870 (security): signing out with a chat open whose box has a
+/// quote, delivery option or schedule set. Sign-out removes drafts.json,
+/// then the window leaves the chat, and the box keeps its options in the
+/// chat's draft (keep_draft_options) and saves its text (store_draft):
+/// neither may find the signed-out account's drafts, nor write drafts.json
+/// again, which the next account to sign in here would be shown. Once
+/// someone signs in, drafts are written again.
+#[test]
+fn signing_out_with_a_draft_open_doesnt_write_drafts_again() {
+    let dir = std::env::temp_dir().join(format!("ost-drafts-sealed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("drafts.json");
+    let chat = "19:sealed-a-0978@thread.v2";
+    let draft = |text: &str| Draft {
+        text: text.into(),
+        time: 7,
+        ..Default::default()
+    };
+    let mut drafts = Some(HashMap::from([(
+        chat.to_string(),
+        draft("A's unsent text"),
+    )]));
+    save_drafts_at(&path, drafts.as_ref().unwrap()).unwrap();
+    assert!(path.exists());
+    // Sign-out: the state files go (forget_signed_out_account_state), then
+    // the drafts in memory, before the window leaves its chat.
+    std::fs::remove_file(&path).unwrap();
+    seal_drafts(&mut drafts);
+    // The window leaves its chat: the box's options find no draft to keep
+    // them in, and its text saved, as store_draft does, isn't written.
+    let all = drafts.as_mut().unwrap();
+    assert!(all.get_mut(chat).is_none());
+    let options =
+        json!({ "quote": null, "importance": "urgent", "scheduleAt": 1_900_000_000_000_i64 });
+    assert!(
+        !all.get_mut(chat)
+            .is_some_and(|d| chat::keep_options_in_draft(d, &options))
+    );
+    all.insert(chat.to_string(), draft("A's unsent text"));
+    save_drafts_at(&path, all).unwrap();
+    assert!(!path.exists(), "drafts.json written again after sign-out");
+    // Signed in again: read again from that account's file, and written.
+    unseal_drafts(&mut drafts);
+    assert!(drafts.is_none());
+    save_drafts_at(
+        &path,
+        &HashMap::from([(chat.to_string(), draft("B's own"))]),
+    )
+    .unwrap();
+    assert!(path.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// 0.6.1: a sign-in as another account than the one this profile kept
+/// sends, drafts and answered requests for removes them (A's draft is never
+/// roamed, nor A's queue sent, as B); the same account signing in again,
+/// its id in another case or form, keeps every one.
+#[test]
+fn another_accounts_kept_state_goes_at_sign_in_and_the_same_accounts_stays() {
+    use teams_cli::identity::AccountIdentity;
+    let dir = std::env::temp_dir().join(format!("ost-account-switch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let a_oid = "0a0a0a0a-0000-4000-8000-00000000000a";
+    let b_oid = "0b0b0b0b-0000-4000-8000-00000000000b";
+    let a = AccountIdentity::work(a_oid, Some("t".into()), None, None);
+    let b = AccountIdentity::work(b_oid, Some("t".into()), None, None);
+    let keep = |dir: &std::path::Path| {
+        for n in ["outbox.json", "drafts.json", "chat-requests.json"] {
+            std::fs::write(
+                dir.join(n),
+                b"{\"19:x@thread.v2\":{\"text\":\"A's\",\"time\":1}}",
+            )
+            .unwrap();
+        }
+    };
+    let kept = |dir: &std::path::Path| {
+        let mut v: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    };
+    let marker = |dir: &std::path::Path| std::fs::read_to_string(dir.join("account.json")).unwrap();
+    let all = [
+        "account.json",
+        "chat-requests.json",
+        "drafts.json",
+        "outbox.json",
+    ];
+    // A signed in (state from before 0.6.1: no account recorded, A's queue).
+    keep(&dir);
+    assert!(!forget_another_accounts_files_in(
+        &dir,
+        None,
+        &a,
+        &[format!("8:orgid:{a_oid}")]
+    ));
+    assert_eq!(kept(&dir), all);
+    assert!(marker(&dir).contains(&a.mri));
+    // A again, its session ended: kept, whatever the case.
+    let a_upper = AccountIdentity::work(&a_oid.to_uppercase(), Some("t".into()), None, None);
+    assert!(!forget_another_accounts_files_in(&dir, None, &a_upper, &[]));
+    assert_eq!(kept(&dir), all);
+    // B signs in: A's go; B is recorded.
+    assert!(forget_another_accounts_files_in(&dir, None, &b, &[]));
+    assert_eq!(kept(&dir), ["account.json"]);
+    assert!(marker(&dir).contains(&b.mri));
+    // No account recorded: told by the queue's senders (A's, bare id).
+    std::fs::remove_file(dir.join("account.json")).unwrap();
+    keep(&dir);
+    assert!(forget_another_accounts_files_in(
+        &dir,
+        None,
+        &b,
+        &[a_oid.to_string()]
+    ));
+    assert_eq!(kept(&dir), ["account.json"]);
+    // No account and nothing queued (a first start): nothing goes.
+    std::fs::remove_file(dir.join("account.json")).unwrap();
+    keep(&dir);
+    assert!(!forget_another_accounts_files_in(&dir, None, &b, &[]));
+    assert_eq!(kept(&dir), all);
+    // The identity not known yet (no object ID: an early start, a renewal
+    // under way): nothing goes, nothing is recorded, B is told later.
+    let unknown = AccountIdentity {
+        object_id: String::new(),
+        ..b.clone()
+    };
+    assert!(!forget_another_accounts_files_in(&dir, None, &unknown, &[]));
+    assert!(marker(&dir).contains(b_oid), "the record stands");
+    std::fs::remove_file(dir.join("account.json")).unwrap();
+    assert!(!forget_another_accounts_files_in(
+        &dir,
+        None,
+        &unknown,
+        &[format!("8:orgid:{a_oid}")]
+    ));
+    assert_eq!(
+        kept(&dir),
+        ["chat-requests.json", "drafts.json", "outbox.json"],
+        "kept, unrecorded"
+    );
+    // A personal account: its queue under its Skype ID while this sign-in
+    // knows only its cid form can't be told: kept, unrecorded. Its cid
+    // form, or a record of its object ID, is sure: kept and recorded.
+    let personal = |mri: &str| AccountIdentity {
+        kind: teams_cli::identity::AccountKind::Personal,
+        mri: mri.into(),
+        object_id: "00000000-0000-0000-0ca2-738c364862c6".into(),
+        tenant_id: None,
+        display_name: None,
+        upn: None,
+    };
+    let early = personal("8:live:.cid.ca2738c364862c6");
+    assert!(!forget_another_accounts_files_in(
+        &dir,
+        None,
+        &early,
+        &["8:live:someone_1".into()]
+    ));
+    assert!(!dir.join("account.json").exists());
+    assert!(!forget_another_accounts_files_in(
+        &dir,
+        None,
+        &early,
+        &["8:live:.cid.ca2738c364862c6".into()]
+    ));
+    assert!(marker(&dir).contains("0ca2-738c364862c6"));
+    let known = personal("8:live:someone_1");
+    assert!(!forget_another_accounts_files_in(
+        &dir,
+        None,
+        &known,
+        &["8:live:someone_1".into()]
+    ));
+    assert_eq!(kept(&dir), all);
+    // Another personal account (its own object ID) signing in here: goes.
+    let other = AccountIdentity {
+        object_id: "00000000-0000-0000-0111-111111111111".into(),
+        ..personal("8:live:someone_else")
+    };
+    assert!(forget_another_accounts_files_in(&dir, None, &other, &[]));
+    assert_eq!(kept(&dir), ["account.json"]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -2051,4 +2349,48 @@ fn meeting_chats_muted_by_your_settings_follow_them() {
     assert!(remute_by_settings(&mut rows, api::meeting_chat_muted_in));
     let muted: Vec<bool> = rows.iter().map(|c| c["muted"].as_bool().unwrap()).collect();
     assert_eq!(muted, [false, true, false, false, false, true, true, false]);
+}
+
+// TASK-0894: a meeting chat's row once Teams' answer to a send, a join, a
+// mention or the menu's unmute is written.
+#[test]
+fn a_woken_meeting_chat_is_shown_unmuted_and_listed_again() {
+    use api::meeting_wake::{Wake, Woken};
+    let mut rows = vec![
+        json!({"id": "19:meeting_a@thread.v2", "muted": true, "hidden": true,
+               "settingsMute": {"madeByYou": false, "rsvp": "Declined"}}),
+        json!({"id": "19:meeting_b@thread.v2", "muted": true, "hidden": true,
+               "settingsMute": {"madeByYou": false, "rsvp": "Declined"}}),
+    ];
+    let woken = |id: &str, unmute, unhide, still_hidden| Woken {
+        chat_id: id.into(),
+        wake: Wake { unmute, unhide },
+        still_hidden,
+    };
+    assert!(apply_woken(
+        &mut rows,
+        &woken("19:meeting_a@thread.v2", true, true, false)
+    ));
+    assert_eq!(rows[0]["muted"], json!(false));
+    assert_eq!(rows[0]["hidden"], json!(false));
+    assert_eq!(rows[0]["settingsMute"], serde_json::Value::Null);
+    // Listed again but hidden for another reason (Hide): still hidden;
+    // only the unhide written: its mute as it was.
+    assert!(apply_woken(
+        &mut rows,
+        &woken("19:meeting_b@thread.v2", false, true, true)
+    ));
+    assert_eq!(rows[1]["hidden"], json!(true));
+    assert_eq!(rows[1]["muted"], json!(true));
+    assert_eq!(rows[1]["settingsMute"]["rsvp"], json!("Declined"));
+    // A chat with no row, or nothing written: nothing changes.
+    assert!(!apply_woken(
+        &mut rows,
+        &woken("19:meeting_c@thread.v2", true, true, false)
+    ));
+    assert!(!apply_woken(
+        &mut rows,
+        &woken("19:meeting_b@thread.v2", false, false, false)
+    ));
+    assert_eq!(rows[1]["hidden"], json!(true));
 }

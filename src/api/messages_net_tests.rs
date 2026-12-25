@@ -245,12 +245,17 @@ async fn who_reacted_is_paged_through_the_annotations_with_a_cursor() {
     let users = reaction_users(&client, "19:r@thread.v2", "1700", "heart", &me())
         .await
         .unwrap();
-    let names: Vec<_> = users.iter().map(|u| (u.name.as_str(), u.me)).collect();
+    assert!(users.complete);
+    let names: Vec<_> = users
+        .people
+        .iter()
+        .map(|u| (u.name.as_str(), u.me))
+        .collect();
     assert_eq!(
         names,
         [("Pat One", false), ("Pat Two", false), ("Me Myself", true)]
     );
-    assert!(users.iter().all(|u| u.key == "heart"));
+    assert!(users.people.iter().all(|u| u.key == "heart"));
     let sent = server.requests_to(&url);
     assert_eq!(sent.len(), 2);
     assert_eq!(sent[0].header("cursor"), None);

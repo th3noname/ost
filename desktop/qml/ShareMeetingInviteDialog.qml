@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Teams for personal use's "Share meeting invite" (after New meeting's Save
 // and from the event page's Share; measured on teams.live.com 2026-11-29):
@@ -49,7 +50,7 @@ Popup {
             + (timeLine ? "<br>" + root.th.esc(timeLine) : "") + "<br><br><a href=\"" + root.th.esc(joinUrl) + "\">" + root.th.esc(linkText) + "</a>"
     }
     function copy() {
-        backend.copyText(inviteText())
+        Backends.core.copyText(inviteText())
         root.close()
     }
 

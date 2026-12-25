@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-20T23:33:00Z'
+updated_date: '2026-12-23T05:57:00Z'
 labels:
   - desktop
   - parity
@@ -29,3 +30,12 @@ Where the old place comes from isn't known yet. For a changed time, Teams reads 
 - [ ] #2 A changed place on an invitation's page beside Activity shows as Teams' banner: the location icon, the new place and the old one struck through, with the time-change banner's colours, fonts and spacing; an unchanged place, or one whose old value isn't known, keeps the plain place row, with a test for each
 - [ ] #3 Compared side by side with Teams 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Audit (calendar agent, 2026-12-23, against main 2b0b7cbe9): nothing built yet (the place row is plain, TASK-0913).
+Left:
+- Live (Teams and Graph): AC #1. test3 moves a meeting with test2 to another place, with nothing else changed. Then in test2's Teams, read the Activity item and its calendar link's context (as --activity-calendar-test logs it), to find where the old place comes from.
+- Code: the banner, once the data is known (AC #2), then AC #3.
+<!-- SECTION:NOTES:END -->

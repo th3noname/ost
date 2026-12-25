@@ -28,7 +28,7 @@ if command -v dnf >/dev/null; then
   dnf install -y -q "$1" "$2"
 else
   # Built here, so not signed.
-  zypper -n -q install --allow-unsigned-rpm "$1" "$2"
+  sh "$(dirname "$0")/zypper-retry.sh" install --allow-unsigned-rpm "$1" "$2"
 fi
 rpm -q ost-desktop teams-cli
 

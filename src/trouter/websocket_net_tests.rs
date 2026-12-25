@@ -218,6 +218,8 @@ async fn a_dropped_connection_is_a_receive_error() {
 #[tokio::test]
 async fn synchronous_replies_carry_their_bodies() {
     let _endpoints = crate::trouter::net_tests::ENDPOINTS.lock().await;
+    // (The real endpoint, even where a test before on this thread set none.)
+    crate::trouter::test_endpoint::use_real();
     let surl = "https://pub-ent-test-f.trouter.teams.microsoft.com:3443/v4/f/abc/";
     let _published = crate::trouter::PublishedEndpoints::publish(
         Some((surl.to_string(), "epid-1".to_string())),

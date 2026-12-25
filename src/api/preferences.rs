@@ -595,8 +595,9 @@ pub async fn meeting_gates(client: &TeamsClient, cache_dir: &std::path::Path) ->
     meeting_gates_of(&calling_policies(client, cache_dir).await)
 }
 
-/// The effective calling, call park and meeting policies, the meeting
-/// policy kept in `cache_dir` ([`with_cached_meeting_policy`]).
+/// The effective calling, call park, meeting and meeting branding
+/// policies, the meeting policy kept in `cache_dir`
+/// ([`with_cached_meeting_policy`]).
 async fn calling_policies(client: &TeamsClient, cache_dir: &std::path::Path) -> serde_json::Value {
     let fetched = super::custom_emoji::effective_policies(
         client,
@@ -604,6 +605,7 @@ async fn calling_policies(client: &TeamsClient, cache_dir: &std::path::Path) -> 
             "teamsCallingPolicy",
             "teamsCallParkPolicy",
             "teamsMeetingPolicy",
+            "teamsMeetingBrandingPolicy",
         ],
     )
     .await
@@ -709,6 +711,21 @@ pub fn meeting_gates_of(policies: &serde_json::Value) -> serde_json::Value {
         // Teams' meetingPolicy.allowMeetingReactions: React in a call
         // without meeting details (an ad hoc group call).
         "allowMeetingReactions": flag("allowMeetingReactions"),
+        // Teams' customVideoBackgroundsFilterByPolicy is the setting
+        // meetingPolicy.videoFiltersMode (Teams 26334's policy-backed
+        // settings; TASK-0721): NoFilters, BlurOnly,
+        // BlurAndDefaultBackgrounds or AllFilters; null when the policy
+        // has none.
+        "videoFiltersMode": mode("videoFiltersMode"),
+        // Teams' enableMandatoryBackgroundPolicy is the setting
+        // teamsMeetingBrandingPolicy.requireBackgroundEffect (Teams 26334's
+        // policy-backed settings; TASK-0934): with ECS
+        // enableMandatoryBackground, None is Blur. Absent (no branding
+        // policy, or a failed fetch): off.
+        "requireBackgroundEffect": policies
+            .pointer("/teamsMeetingBrandingPolicy/value/requireBackgroundEffect")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false),
     })
 }
 
@@ -1011,11 +1028,38 @@ mod tests {
         assert_eq!(
             meeting_gates_of(&serde_json::json!({})),
             serde_json::json!({ "avOverIpBlocked": false, "ipVideoBlocked": false,
-                "videoAllowedByPolicy": false, "screenSharingMode": "Disabled", "allowMeetingReactions": false })
+                "videoAllowedByPolicy": false, "screenSharingMode": "Disabled", "allowMeetingReactions": false,
+                "videoFiltersMode": null, "requireBackgroundEffect": false })
         );
         assert_eq!(
             meeting_gates_of(&serde_json::json!({ "teamsMeetingPolicy": { "value": {} } }))["screenSharingMode"],
             "EntireScreen"
+        );
+        // The video filters mode, as the policy has it (TASK-0721).
+        assert_eq!(
+            meeting_gates_of(
+                &serde_json::json!({ "teamsMeetingPolicy": { "value": { "videoFiltersMode": "BlurOnly" } } })
+            )["videoFiltersMode"],
+            "BlurOnly"
+        );
+        // The branding policy's required background effect (TASK-0934):
+        // on, off, and absent (no branding policy at all).
+        let blur = |p: serde_json::Value| meeting_gates_of(&p)["requireBackgroundEffect"].as_bool();
+        assert_eq!(
+            blur(
+                serde_json::json!({ "teamsMeetingBrandingPolicy": { "value": { "requireBackgroundEffect": true } } })
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            blur(
+                serde_json::json!({ "teamsMeetingBrandingPolicy": { "value": { "requireBackgroundEffect": false } } })
+            ),
+            Some(false)
+        );
+        assert_eq!(
+            blur(serde_json::json!({ "teamsMeetingPolicy": { "value": {} } })),
+            Some(false)
         );
     }
 

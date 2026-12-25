@@ -232,6 +232,25 @@ impl Resender {
         self.state().pts.iter().find(|p| p.0 == apt).map(|p| p.1)
     }
 
+    /// A padding-only packet on the RTX stream (`pad` bytes), for a
+    /// bandwidth probe on a line that resends media payload type `apt`:
+    /// numbered on the RTX stream, so the media numbering has no packets
+    /// that are never kept. A receiver asks again for media numbers it
+    /// misses, and a media processor counts padding among them: probes
+    /// numbered as media were asked for hundreds of times a second and
+    /// could never be resent (cb860 K4, 2026-12-22). WebRTC pads on RTX
+    /// whenever it is negotiated. None without RTX for `apt`.
+    #[cfg(feature = "video")]
+    pub fn padding(&self, apt: u8, timestamp: u32, pad: usize) -> Option<Vec<u8>> {
+        let mut s = self.state();
+        let pt = s.pts.iter().find(|p| p.0 == apt)?.1;
+        let seq = s.next_seq;
+        s.next_seq = seq.wrapping_add(1);
+        Some(super::webrtc_video::padding_packet(
+            pt, seq, timestamp, self.ssrc, pad,
+        ))
+    }
+
     /// Keep a packet the line sent (as built: before its transport-wide
     /// sequence number goes on).
     pub fn record(&self, packet: &[u8], now: Instant) {

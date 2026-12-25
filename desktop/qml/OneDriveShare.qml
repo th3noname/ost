@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // OneDrive's share dialog as Teams opens it (Share outside Teams, Files'
 // Share), drawn natively over SharePoint's sharing service; measured on
@@ -122,9 +123,9 @@ Popup {
         open()
         load()
     }
-    function load() { filesBackend.shareAction("info", JSON.stringify(item), "{}") }
+    function load() { Backends.files.shareAction("info", JSON.stringify(item), "{}") }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onShareDone(op, result, error) {
             if (!root.opened) return
             const v = result ? JSON.parse(result) : null
@@ -146,7 +147,7 @@ Popup {
                 root.load()
             } else if (op === "link") {
                 if (error) { root.error = error; return }
-                backend.copyText(v.url)
+                Backends.core.copyText(v.url)
                 root.copied = root.linkSentence(root.linkScope, root.linkEdit, false)
                 root.load()
             } else if (op === "role" || op === "unlink" || op === "stop") {
@@ -175,17 +176,17 @@ Popup {
         error = ""
         if (linkScope === 3) {
             if (!info) return
-            backend.copyText(info.direct_url)
+            Backends.core.copyText(info.direct_url)
             copied = linkSentence(3, false, false)
             return
         }
-        filesBackend.shareAction("link", JSON.stringify(item), JSON.stringify({ scope: linkScope, edit: linkEdit, expiration: expiration, password: password }))
+        Backends.files.shareAction("link", JSON.stringify(item), JSON.stringify({ scope: linkScope, edit: linkEdit, expiration: expiration, password: password }))
     }
     function send() {
         if (!picked.length || sending) return
         error = ""; sending = true
         invited = picked.map(p => p.DisplayText); invitedEdit = sendEdit
-        filesBackend.shareAction("send", JSON.stringify(item), JSON.stringify({ people: picked, edit: sendEdit, message: message }))
+        Backends.files.shareAction("send", JSON.stringify(item), JSON.stringify({ people: picked, edit: sendEdit, message: message }))
     }
     function pick(p) {
         picked = picked.concat([p]); query = ""; suggestions = []
@@ -277,7 +278,7 @@ Popup {
                         font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.ink
                         elide: Text.ElideRight
                     }
-                    IconButton { x: 389; y: 24; width: 30; icon: "question-circle-20"; label: qsTr("Help"); onClicked: backend.openExternal("https://go.microsoft.com/fwlink/?linkid=2103402") }
+                    IconButton { x: 389; y: 24; width: 30; icon: "question-circle-20"; label: qsTr("Help"); onClicked: Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2103402") }
                     IconButton { x: 424; y: 24; icon: "dismiss-20"; label: qsTr("Close"); onClicked: root.close() }
 
                     // Recipients.
@@ -320,7 +321,7 @@ Popup {
                             clip: true
                             onTextChanged: {
                                 root.query = text
-                                if (text.trim().length) filesBackend.shareAction("people", JSON.stringify({ site: root.item ? root.item.site : "" }), JSON.stringify({ query: text.trim() }))
+                                if (text.trim().length) Backends.files.shareAction("people", JSON.stringify({ site: root.item ? root.item.site : "" }), JSON.stringify({ query: text.trim() }))
                                 else root.suggestions = []
                             }
                             Keys.onReturnPressed: if (root.suggestions.length) root.pick(root.suggestions[0])
@@ -407,7 +408,7 @@ Popup {
                             HoverHandler { id: sdh; cursorShape: Qt.PointingHandCursor }
                             // The directory search is the same people search, with
                             // what is typed.
-                            TapHandler { onTapped: filesBackend.shareAction("people", JSON.stringify({ site: root.item ? root.item.site : "" }), JSON.stringify({ query: root.query.trim() })) }
+                            TapHandler { onTapped: Backends.files.shareAction("people", JSON.stringify({ site: root.item ? root.item.site : "" }), JSON.stringify({ query: root.query.trim() })) }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Search directory")
                         }
@@ -455,7 +456,7 @@ Popup {
                                     required property var modelData
                                     required property int index
                                     x: 4 + 14 * index; y: 0.67; width: 24; height: 24; radius: 12; color: root.th.surface
-                                    SharePointPicture { anchors.centerIn: parent; size: 20; source: backend; name: parent.modelData.name; photoId: root.personPhoto(parent.modelData) }
+                                    SharePointPicture { anchors.centerIn: parent; size: 20; source: Backends.core; name: parent.modelData.name; photoId: root.personPhoto(parent.modelData) }
                                 }
                             }
                             HoverHandler { id: mah; cursorShape: Qt.PointingHandCursor }
@@ -540,7 +541,7 @@ Popup {
                     IconButton { visible: !root.chatMode; x: 24; y: 30.67; icon: "arrow-left-20"; label: qsTr("Back"); onClicked: root.settingsBack() }
                     Text { x: root.chatMode ? 24 : 65; y: 24; width: 313; height: 26.67; text: qsTr("Link settings"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.ink }
                     Text { x: root.chatMode ? 24 : 65; y: 50.67; width: 313; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: root.fileName; font.family: root.th.font; font.pixelSize: 14; color: root.ink }
-                    IconButton { x: 387; y: 30.67; icon: "info-20"; label: qsTr("Learn more"); onClicked: backend.openExternal("https://go.microsoft.com/fwlink/?linkid=2185222") }
+                    IconButton { x: 387; y: 30.67; icon: "info-20"; label: qsTr("Learn more"); onClicked: Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2185222") }
                     IconButton { x: 424; y: 30.67; icon: "dismiss-20"; label: qsTr("Close"); onClicked: root.close() }
                     Text { x: 24; y: 93.33; text: qsTr("The link works for"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ink }
                     Column {
@@ -560,7 +561,7 @@ Popup {
                                 required property int index
                                 readonly property bool on: root.pendScope === modelData.scope
                                 width: 432; spacing: 12
-                                Rectangle { visible: srow.index > 0; width: 432; height: 0.67; color: "transparent" }
+                                Rectangle { visible: srow.index > 0; width: 432; height: root.th.tableBorder; color: "transparent" }
                                 Item {
                                     width: 432; height: srow.on && srow.modelData.line ? Math.max(24, scopeLine.y + scopeLine.height) : 24
                                     ScopeBadge { scope: srow.modelData.scope }
@@ -611,7 +612,7 @@ Popup {
                         hover: root.th.menuHover; surface: root.th.surface; fontFamily: root.th.font
                         chipFill: root.th.pick("#F3F2F1", "#3B3A39", "#000000")
                         errorColor: root.th.pick("#A4262C", "#F1707B", "#FFFFFF")
-                        photoSource: backend
+                        photoSource: Backends.core
                         onTyped: t => root.findPeople(t)
                         onChosen: p => root.pickInline(p)
                         onRemoved: i => root.unpick(i)
@@ -667,7 +668,7 @@ Popup {
                             FluentIcon { y: 8.33; size: 16; name: "calendar-20"; color: root.ink }
                             Rectangle {
                                 x: 28; width: 404; height: 32.67; color: "transparent"
-                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.rule }
+                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.rule }
                                 Text {
                                     x: 12.67; anchors.verticalCenter: parent.verticalCenter
                                     textFormat: Text.PlainText
@@ -703,7 +704,7 @@ Popup {
                             FluentIcon { y: 9.33; size: 14; name: "lock-closed-20"; color: root.ink }
                             Rectangle {
                                 x: 26; width: 406; height: 32.67; color: "transparent"
-                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.rule }
+                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.rule }
                                 TextInput {
                                     id: passwordInput
                                     x: 0; y: 2; width: parent.width; height: 28; verticalAlignment: TextInput.AlignVCenter
@@ -780,7 +781,7 @@ Popup {
                             Text { text: qsTr("Stop sharing"); font.family: root.th.font; font.pixelSize: 14; color: root.accent; font.underline: ssh.hovered }
                         }
                         HoverHandler { id: ssh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.ask = { title: qsTr("Stop sharing?"), text: qsTr("Only owners of this item will still have access."), ok: qsTr("Stop sharing"), run: () => filesBackend.shareAction("stop", JSON.stringify(root.item), "{}") } }
+                        TapHandler { onTapped: root.ask = { title: qsTr("Stop sharing?"), text: qsTr("Only owners of this item will still have access."), ok: qsTr("Stop sharing"), run: () => Backends.files.shareAction("stop", JSON.stringify(root.item), "{}") } }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Stop sharing")
                     }
@@ -846,7 +847,7 @@ Popup {
                                 id: prow
                                 required property var modelData
                                 width: 432; height: 58.67
-                                SharePointPicture { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 32; source: backend; name: prow.modelData.name; photoId: root.personPhoto(prow.modelData) }
+                                SharePointPicture { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 32; source: Backends.core; name: prow.modelData.name; photoId: root.personPhoto(prow.modelData) }
                                 Text { x: 48; anchors.verticalCenter: parent.verticalCenter; width: 260; elide: Text.ElideRight; textFormat: Text.PlainText; text: prow.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.ink }
                                 Rectangle {
                                     id: hcFill10
@@ -866,7 +867,7 @@ Popup {
                                     Accessible.role: Accessible.Button
                                     Accessible.name: root.roleWord(prow.modelData.role)
                                 }
-                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.rule }
+                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.rule }
                             }
                         }
                     }
@@ -878,7 +879,7 @@ Popup {
                             width: 432; wrapMode: Text.Wrap; textFormat: Text.StyledText
                             text: qsTr("This file has not been shared with a group yet.") + " <a href=\"learn\" style=\"color:" + root.accent + "\">" + qsTr("Learn more") + "</a>"
                             font.family: root.th.font; font.pixelSize: 14; color: root.ink
-                            onLinkActivated: backend.openExternal("https://go.microsoft.com/fwlink/?linkid=2185222")
+                            onLinkActivated: Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2185222")
                             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                         }
                         Row {
@@ -921,13 +922,13 @@ Popup {
                                     x: 314; width: 54; height: 32; radius: 3; color: lch.hovered ? root.th.menuHover : root.th.surface; border.width: 0.67; border.color: root.th.pick("#B6B4B4", "#8A8886", "#FFFFFF")
                                     Text { anchors.centerIn: parent; text: qsTr("Copy"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(hcFill11, root.ink) }
                                     HoverHandler { id: lch; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: backend.copyText(linkItem.modelData.url) }
+                                    TapHandler { onTapped: Backends.core.copyText(linkItem.modelData.url) }
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Copy link")
                                 }
                                 IconButton { x: 368; icon: "settings-20"; label: qsTr("More link options"); onClicked: { root.pendScope = parent.modelData.scope; root.pendEdit = parent.modelData.edit; root.openSettings() } }
                                 IconButton { x: 400; icon: "delete-20"; label: qsTr("Remove link")
-                                    onClicked: { const l = parent.modelData; root.ask = { title: qsTr("Delete link?"), text: qsTr("The link will not work for anyone anymore."), ok: qsTr("Remove"), run: () => filesBackend.shareAction("unlink", JSON.stringify(root.item), JSON.stringify({ kind: l.kind, share_id: l.share_id })) } } }
+                                    onClicked: { const l = parent.modelData; root.ask = { title: qsTr("Delete link?"), text: qsTr("The link will not work for anyone anymore."), ok: qsTr("Remove"), run: () => Backends.files.shareAction("unlink", JSON.stringify(root.item), JSON.stringify({ kind: l.kind, share_id: l.share_id })) } } }
                                 Text {
                                     id: linkSentence
                                     x: 42; y: 40; width: 382; wrapMode: Text.Wrap
@@ -937,7 +938,7 @@ Popup {
                                         : parent.modelData.edit ? qsTr("Only the people you specified can edit") : qsTr("Only the people you specified can view")
                                     font.family: root.th.font; font.pixelSize: 14; color: root.ink
                                 }
-                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.rule }
+                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.rule }
                             }
                         }
                     }
@@ -955,7 +956,7 @@ Popup {
                         Text { text: qsTr("Access summary"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ink }
                         FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; name: "info-16"; color: root.soft }
                     }
-                    SharePointPicture { x: 24; y: 129.56; size: 32; source: backend; name: root.person ? root.person.name : ""; photoId: root.personPhoto(root.person) }
+                    SharePointPicture { x: 24; y: 129.56; size: 32; source: Backends.core; name: root.person ? root.person.name : ""; photoId: root.personPhoto(root.person) }
                     Text {
                         x: 64; y: 129.56; height: 32; verticalAlignment: Text.AlignVCenter; textFormat: Text.StyledText
                         text: root.person ? root.th.esc(root.person.name || "") + " <b>" + (root.person.role === 2 ? qsTr("can edit") : qsTr("can view")) + "</b>" : ""
@@ -1000,7 +1001,7 @@ Popup {
                                         x: 283; width: 54; height: 32; radius: 3; color: wch.hovered ? root.th.menuHover : root.th.surface; border.width: 0.67; border.color: root.th.pick("#B6B4B4", "#8A8886", "#FFFFFF")
                                         Text { anchors.centerIn: parent; text: qsTr("Copy"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(hcFill12, root.ink) }
                                         HoverHandler { id: wch; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: backend.copyText(way.modelData.url) }
+                                        TapHandler { onTapped: Backends.core.copyText(way.modelData.url) }
                                         Accessible.role: Accessible.Button
                                         Accessible.name: qsTr("Copy link")
                                     }
@@ -1066,8 +1067,8 @@ Popup {
                             onClicked: {
                                 const p = root.person
                                 if (root.personRole === 0) root.ask = { title: qsTr("Want to remove %1's direct access?").arg(p.name), text: qsTr("They may still have access to this item through a group or link."), ok: qsTr("Remove"),
-                                                                       run: () => { filesBackend.shareAction("role", JSON.stringify(root.item), JSON.stringify({ login: p.login, role: 0 })); root.view = "manage" } }
-                                else { filesBackend.shareAction("role", JSON.stringify(root.item), JSON.stringify({ login: p.login, role: root.personRole })); root.person = Object.assign({}, p, { role: root.personRole, direct: true }) }
+                                                                       run: () => { Backends.files.shareAction("role", JSON.stringify(root.item), JSON.stringify({ login: p.login, role: 0 })); root.view = "manage" } }
+                                else { Backends.files.shareAction("role", JSON.stringify(root.item), JSON.stringify({ login: p.login, role: root.personRole })); root.person = Object.assign({}, p, { role: root.personRole, direct: true }) }
                             }
                         }
                         DialogButton { label: qsTr("Cancel"); enabled2: root.personRole !== parent.was; onClicked: root.personRole = parent.was }
@@ -1132,7 +1133,7 @@ Popup {
     /// People matching what is typed (SharePoint's people picker).
     function findPeople(text) {
         query = text
-        if (text.trim().length) filesBackend.shareAction("people", JSON.stringify({ site: item ? item.site : "" }), JSON.stringify({ query: text.trim() }))
+        if (text.trim().length) Backends.files.shareAction("people", JSON.stringify({ site: item ? item.site : "" }), JSON.stringify({ query: text.trim() }))
         else suggestions = []
     }
     function openSettings() {

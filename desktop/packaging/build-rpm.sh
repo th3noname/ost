@@ -39,9 +39,11 @@ if [ "$deps" != 0 ]; then
     dnf builddep -y -q "$SPEC"
   else
     # --force-resolution: busybox stand-ins (busybox-gawk…) make way for the real tools.
-    zypper -n -q install --force-resolution rpm-build
+    sh "$SRC/desktop/packaging/zypper-retry.sh" install --force-resolution rpm-build
     # zypper has no builddep: the spec's BuildRequires, as listed by rpmspec.
-    rpmspec -q --buildrequires "$SPEC" | sed "s/ //g" | xargs zypper -n -q install --force-resolution
+    # shellcheck disable=SC2046  # one argument per requirement; none has spaces (sed removes them)
+    sh "$SRC/desktop/packaging/zypper-retry.sh" install --force-resolution \
+      $(rpmspec -q --buildrequires "$SPEC" | sed "s/ //g")
   fi
   [ "$deps" = 2 ] && exit 0
 fi

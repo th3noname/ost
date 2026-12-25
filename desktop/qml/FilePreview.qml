@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Pdf
 
@@ -41,10 +42,10 @@ Item {
         preview = null; error = ""
         if (!item) return
         loading = true
-        filesBackend.driveAction(tag + "preview", JSON.stringify(item), "{}")
+        Backends.files.driveAction(tag + "preview", JSON.stringify(item), "{}")
     }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, err) {
             if (op !== root.tag + "preview") return
             root.loading = false
@@ -178,8 +179,8 @@ Item {
         if (i < lk.length) { doLeft(lk[i]); return }
         if (m.label === qsTr("Embed")) { embed.open(); return }
         if (m.label === qsTr("Help")) {
-            if (j === 0) backend.requestFeedback("problem", "Files", "Preview: " + (item ? item.name : ""))
-            else backend.openExternal("https://support.microsoft.com/office/preview-files-in-onedrive-for-work-or-school-d0b7cc7a-ba2d-4ae4-b0fc-bce2bdd2c3e2")
+            if (j === 0) Backends.core.requestFeedback("problem", "Files", "Preview: " + (item ? item.name : ""))
+            else Backends.core.openExternal("https://support.microsoft.com/office/preview-files-in-onedrive-for-work-or-school-d0b7cc7a-ba2d-4ae4-b0fc-bce2bdd2c3e2")
             return
         }
         if (m.label === qsTr("Open") && j !== undefined) { actions.item = item; actions.act(m.submenu[j].label); return }
@@ -245,7 +246,7 @@ Item {
             }
         }
         // Your picture: 32 with a 2 px presence ring.
-        Avatar { id: avatar; visible: !root.narrow; x: commentsButton.x - 7 - 32; y: 8; size: 32; photoId: "me"; name: backend.userName }
+        Avatar { id: avatar; visible: !root.narrow; x: commentsButton.x - 7 - 32; y: 8; size: 32; photoId: "me"; name: Backends.core.userName }
         // Show comments: 32 x 32, the same border; pressed while its pane is open.
         Rectangle {
             id: commentsButton
@@ -313,13 +314,13 @@ Item {
         function load() {
             if (!root.item) return
             loading = true; error = ""
-            filesBackend.driveAction(root.tag + "comments", JSON.stringify(root.item), "{}")
+            Backends.files.driveAction(root.tag + "comments", JSON.stringify(root.item), "{}")
         }
         function send() {
             const t = box.text.trim()
             if (!t || sending) return
             sending = true; error = ""
-            filesBackend.driveAction(root.tag + "comment", JSON.stringify(root.item), JSON.stringify({ text: t }))
+            Backends.files.driveAction(root.tag + "comment", JSON.stringify(root.item), JSON.stringify({ text: t }))
         }
         readonly property color fg: root.th.hc("#F3F2F1", "#FFFFFF")
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: ev => ev.accepted = false }
@@ -372,7 +373,7 @@ Item {
             Image {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 128; height: 128
-                source: { backend.emoticonsVersion; return backend.picture(visible ? "https://res.public.onecdn.static.microsoft/files/sp-client/odsp-media-2f10e0e9/images/commentspane/nocommentsua.png" : "") }
+                source: { Backends.core.emoticonsVersion; return Backends.core.picture(visible ? "https://res.public.onecdn.static.microsoft/files/sp-client/odsp-media-2f10e0e9/images/commentspane/nocommentsua.png" : "") }
                 fillMode: Image.PreserveAspectFit; asynchronous: true
             }
             Item { width: 1; height: 14 }
@@ -428,7 +429,7 @@ Item {
             }
         }
         Connections {
-            target: filesBackend
+            target: Backends.files
             function onDriveActionDone(op, result, err) {
                 if (op === root.tag + "comments") {
                     comments.loading = false

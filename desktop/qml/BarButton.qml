@@ -8,6 +8,8 @@ import QtQuick.Controls.Basic
 // 26334); #424242 at rest, brand with the filled glyph on hover.
 Item {
     id: bb
+    /// The window's theme, typed: read it as bb.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property string icon
     property string tip
     property bool pressed: false
@@ -17,12 +19,12 @@ Item {
     /// Teams' ··· More options), so by default whenever it has it.
     property bool focusRingShown: activeFocus
     width: 32; height: 32
-    FluentIcon { x: 6; y: 6; size: 20; name: bbHover.hovered ? bb.icon + "-filled" : bb.icon; color: bbHover.hovered ? theme.brand : theme.textStrong }
+    FluentIcon { x: 6; y: 6; size: 20; name: bbHover.hovered ? bb.icon + "-filled" : bb.icon; color: bbHover.hovered ? bb.th.brand : bb.th.textStrong }
     PressedLine { visible: bb.pressed }
     Rectangle {
         visible: bb.focusRingShown
         anchors.fill: parent; radius: 4; color: "transparent"
-        border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+        border.width: 2; border.color: bb.th.pick("#000000", "#FFFFFF", "#FFFFFF")
     }
     HoverHandler { id: bbHover; cursorShape: Qt.PointingHandCursor }
     TapHandler { onTapped: bb.clicked() }
@@ -37,7 +39,7 @@ Item {
         visible: bbHover.hovered || bb.focusRingShown; delay: 500
         y: -height - 4; padding: 8
         background: FluentSurface { depth: 16; radius: 4 }
-        contentItem: Text { textFormat: Text.PlainText; text: bb.tip; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+        contentItem: Text { textFormat: Text.PlainText; text: bb.tip; font.family: bb.th.font; font.pixelSize: bb.th.small; color: bb.th.text }
     }
     Accessible.role: Accessible.Button
     Accessible.name: tip

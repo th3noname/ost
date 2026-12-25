@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Teams' Create team page (Create a team ▸ More create team options;
 // measured on winpc 2026-11-09). It takes the chat list's and the
@@ -35,19 +36,19 @@ Rectangle {
     signal back()
     signal teamCreated(string groupId, string threadId)
     color: page.th.surface
-    readonly property var ownedTeams: (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).filter(t => t.role === "admin" && !t.archived)
+    readonly property var ownedTeams: (Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []).filter(t => t.role === "admin" && !t.archived)
     property var templates: []
     property var groups: []
     property bool groupsLoaded: false
     function load() {
         view = "template"
-        chatBackend.channelAction("team-templates", "", "", "")
-        chatBackend.channelAction("my-groups", "", "", "")
+        Backends.chat.channelAction("team-templates", "", "", "")
+        Backends.chat.channelAction("my-groups", "", "", "")
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op === "team-templates" && r.ok) page.templates = r.data || []
             else if (r.op === "my-groups") { page.groupsLoaded = true; page.groups = r.ok ? r.data || [] : [] }
             else if (r.op === "team-template" && r.ok && templateDialog.loading) { templateDialog.loading = false; templateDialog.details = r.data }
@@ -93,7 +94,7 @@ Rectangle {
             font.family: page.th.font; font.pixelSize: 13; font.underline: true
             color: page.th.brandForeground1
             HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: backend.openExternal("https://go.microsoft.com/fwlink/?linkid=2275168") }
+            TapHandler { onTapped: Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2275168") }
             Accessible.role: Accessible.Link
             Accessible.name: text
         }
@@ -132,7 +133,7 @@ Rectangle {
                 onClicked: modelData.id ? templateDialog.start(modelData) : createDialog.startScratch(true)
                 Image {
                     x: 12.7; y: 12.7; width: 48; height: 48
-                    source: { backend.emoticonsVersion; return backend.appPicture(tcard.modelData.icon || "../assets/illustrations/team-from-scratch.svg") }
+                    source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(tcard.modelData.icon || "../assets/illustrations/team-from-scratch.svg") }
                     asynchronous: true; sourceSize: Qt.size(96, 96)
                     fillMode: Image.PreserveAspectFit
                 }
@@ -196,7 +197,7 @@ Rectangle {
                 text: qsTr("Learn more"); font.family: page.th.font; font.pixelSize: 14; font.underline: true; lineHeight: 20; lineHeightMode: Text.FixedHeight
                 color: page.th.brandForeground1
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: backend.openExternal("https://go.microsoft.com/fwlink/?linkid=2275168") }
+                TapHandler { onTapped: Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2275168") }
                 Accessible.role: Accessible.Link; Accessible.name: qsTr("Learn more")
             }
         }
@@ -240,15 +241,15 @@ Rectangle {
         title: qsTr("Create a team from %1").arg(group ? group.name : "")
         body: qsTr("This will permanently add Teams to your existing Microsoft 365 Group.")
         confirmText: qsTr("Create")
-        onConfirmed: chatBackend.channelAction("create-team", "", "", JSON.stringify({ mode: "group", group: groupConfirm.group }))
+        onConfirmed: Backends.chat.channelAction("create-team", "", "", JSON.stringify({ mode: "group", group: groupConfirm.group }))
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op === "create-team" && !createDialog.opened) {
                 if (r.ok) page.teamCreated(r.data.group_id || "", r.data.thread_id || "")
-                else backend.showToast(qsTr("We couldn't create your team. Please try again."), "error")
+                else Backends.core.showToast(qsTr("We couldn't create your team. Please try again."), "error")
             }
         }
     }
@@ -270,7 +271,7 @@ Rectangle {
         property var folded: ({})
         function start(t) {
             template = t; details = null; loading = true; folded = ({})
-            chatBackend.channelAction("team-template", "", "", JSON.stringify({ path: t.path }))
+            Backends.chat.channelAction("team-template", "", "", JSON.stringify({ path: t.path }))
             open()
         }
         parent: Overlay.overlay
@@ -345,7 +346,7 @@ Rectangle {
                     Accessible.role: Accessible.Button
                     Accessible.name: (templateDialog.folded[arow.modelData.app.id] ? qsTr("Show %1 items") : qsTr("Hide %1 items")).arg(arow.modelData.app.name)
                 }
-                Image { x: 305.3; width: 20; height: 20; source: { backend.emoticonsVersion; return backend.appPicture(arow.modelData.app.icon || "") }
+                Image { x: 305.3; width: 20; height: 20; source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(arow.modelData.app.icon || "") }
                     asynchronous: true; sourceSize: Qt.size(40, 40); fillMode: Image.PreserveAspectFit }
                 Text { x: 339.3; y: arow.modelData.expandable ? 7.4 : 4; textFormat: Text.PlainText; text: arow.modelData.app.name; font.family: page.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.text }
                 Repeater {

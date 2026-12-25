@@ -122,11 +122,11 @@ Window {
     property bool hasAudio: true
     property real connectedAt: 0
     // (kept with a call put on hold for another and given back with it)
-    onConnectedAtChanged: if (callBackend.callConnectedAtMs !== connectedAt) callBackend.callConnectedAtMs = connectedAt
+    onConnectedAtChanged: if (Backends.call.callConnectedAtMs !== connectedAt) Backends.call.callConnectedAtMs = connectedAt
     Connections {
-        target: callBackend
+        target: Backends.call
         function onCallConnectedAtMsChanged() {
-            var at = callBackend.callConnectedAtMs
+            var at = Backends.call.callConnectedAtMs
             if (at <= 0 || at === win.connectedAt) return
             // Back to a held call after ours was left (the window went
             // "ended" first): its "connected" picks it up. Still connected
@@ -215,9 +215,9 @@ Window {
     /// window, as ECS says).
     onSharingChanged: {
         // The shared screen's size (Teams' screen sharer attributes, Annotate's board).
-        if (sharing) callBackend.setShareScreen(Screen.width, Screen.height, Screen.desktopAvailableHeight, Screen.devicePixelRatio)
+        if (sharing) Backends.call.setShareScreen(Screen.width, Screen.height, Screen.desktopAvailableHeight, Screen.devicePixelRatio)
         // Stopping the screen share stops Annotate (Teams' stopAnnotationFromSharer).
-        if (!sharing && annotating) callBackend.contentShareStop()
+        if (!sharing && annotating) Backends.call.contentShareStop()
         // Teams' sharer border around the shared screen (ShareBorder.qml).
         // (What the portal says it is: a share may start from Cast, a
         // chat or an app, not only the share tray.)
@@ -243,7 +243,7 @@ Window {
     property var sharedScreen: null
     // (The app's backend for sharing, read once here: qmllint counts every
     // read of a global, #364.)
-    readonly property var shareHost: backend
+    readonly property var shareHost: Backends.core
     function findSharedScreen() {
         var g = null
         try { var j = shareHost.sharedScreenJson(); g = j ? JSON.parse(j) : null } catch (e) { g = null }
@@ -303,7 +303,7 @@ Window {
     /// The call's chat members (People added to the chat).
     property var chatMembers: []
     /// The call backend, for this window's new code (Rust registers it).
-    readonly property var calls: callBackend
+    readonly property var calls: Backends.call
     /// The People pane's invitees and suggestions ({invited, suggestions};
     /// callBackend.loadRosterExtras fills them as the pane opens).
     property var rosterExtras: ({})
@@ -364,7 +364,7 @@ Window {
             color: theme.onFill(pb, pb.canGo ? theme.hc("#242424", "#FFFFFF") : theme.hc("#BDBDBD", "#3FF23F"))
         }
         HoverHandler { id: pbHover }
-        TapHandler { enabled: pb.canGo; onTapped: pg.go(pb.dir) }
+        TapHandler { enabled: pb.canGo; onTapped: pb.pg.go(pb.dir) }
         ToolTip {
             visible: pbHover.hovered; delay: 500
             y: parent.height + 4; padding: 8
@@ -441,7 +441,7 @@ Window {
     /// Content-sharing sessions (Backend call_content_json): Whiteboard,
     /// PowerPoint Live, Excel Live, Annotate — {mine, others, starting,
     /// error, board}.
-    readonly property var contentState: { try { return JSON.parse(callBackend.callContentJson || "{}") || ({}) } catch (e) { return ({}) } }
+    readonly property var contentState: { try { return JSON.parse(Backends.call.callContentJson || "{}") || ({}) } catch (e) { return ({}) } }
     /// The session the stage shows: ours, else the newest someone else
     /// presents (Annotate draws over a shared screen instead).
     readonly property var contentSession: {
@@ -460,15 +460,15 @@ Window {
         return o.length ? o[o.length - 1] : null
     }
     function toggleAnnotation() {
-        if (annotating) callBackend.contentShareStop()
-        else if (!annotationBusy) callBackend.contentShareStart("annotation", "{}")
+        if (annotating) Backends.call.contentShareStop()
+        else if (!annotationBusy) Backends.call.contentShareStart("annotation", "{}")
     }
     // The presenter's annotation board on top of the shared screen
     // (annotation-app: screenSharer=1 and the shared screen's size).
     readonly property string annotationFrameUrl: {
         if (!annotating || !contentState.board) return ""
         const s = theme.screens[0]
-        return callBackend.contentBoardFrameUrl(contentState.board, true, JSON.stringify({
+        return Backends.call.contentBoardFrameUrl(contentState.board, true, JSON.stringify({
             sharedScreenWidth: String(s ? s.width : 1920), sharedScreenFullHeight: String(s ? s.height : 1080),
             isScreenSharerOnT2: "true", osType: "Linux", meetingType: String(contentMeetingType),
             meetingTenantId: shareHost.tenantId(), screenSharer: "1" }))
@@ -478,12 +478,12 @@ Window {
         sourceComponent: AnnotationOverlay {
             visible: true
             frameUrl: win.annotationFrameUrl
-            thread: callBackend.callThreadId
+            thread: Backends.call.callThreadId
             meetingTitle: win.peer
             onBoardReported: (url, passThrough) => {
                 const u = url.indexOf("annotation=true") >= 0 ? url : url + (url.indexOf("?") >= 0 ? "&" : "?") + "annotation=true"
-                callBackend.contentShareState(JSON.stringify(passThrough !== undefined && passThrough !== null ? { url: u, passThrough: passThrough } : { url: u }))
-                callBackend.contentSaveBoard("annotation", url)
+                Backends.call.contentShareState(JSON.stringify(passThrough !== undefined && passThrough !== null ? { url: u, passThrough: passThrough } : { url: u }))
+                Backends.call.contentSaveBoard("annotation", url)
             }
         }
     }
@@ -519,15 +519,15 @@ Window {
     /// For the tiles: your skin tone, the wash a reaction lays over its
     /// tile (Teams' NeutralBackground2 at 50%), and a reaction's sprite
     /// sheet as a local file (empty until downloaded).
-    readonly property int mySkinTone: backend.skinTone
+    readonly property int mySkinTone: Backends.core.skinTone
     readonly property color reactionWash: theme.quoteFill
     function reactionSpriteUrl(name, tone, size) {
-        backend.emoticonsVersion
-        return name ? backend.cardImage(Stage.reactionSprite(name, tone, size)) : ""
+        Backends.core.emoticonsVersion
+        return name ? Backends.core.cardImage(Stage.reactionSprite(name, tone, size)) : ""
     }
     /// Teams' stage visual refresh (ECS Calling enableStageVisualRefresh):
     /// tile reactions sized by the tile's shorter side.
-    readonly property bool stageVisualRefresh: backend.ecsSetting("calling", "enableStageVisualRefresh") === "true"
+    readonly property bool stageVisualRefresh: Backends.core.ecsSetting("calling", "enableStageVisualRefresh") === "true"
     /// High contrast tiles as Teams draws them (TASK-0712, Teams 26304):
     /// plain black, a 1 px outline in the text colour, the name as plain
     /// text. (Read by MeetingTile through `call`.)
@@ -565,9 +565,9 @@ Window {
     function reactionUrl(name, big) {
         const a = Stage.REACTION_ASSETS[name]
         if (!a) return ""
-        backend.emoticonsVersion
-        const tone = backend.skinTone > 0 && Stage.SKIN_TONE_REACTIONS.indexOf(name) >= 0 ? "_s" + (Math.min(backend.skinTone, 5) + 1) : ""
-        return backend.cardImage("https://statics.teams.cdn.office.net/evergreen-assets/skype/v2/" + a + (big ? "V4-3D" + tone + "/168.png" : "V2-3D" + tone + "/64.png"))
+        Backends.core.emoticonsVersion
+        const tone = Backends.core.skinTone > 0 && Stage.SKIN_TONE_REACTIONS.indexOf(name) >= 0 ? "_s" + (Math.min(Backends.core.skinTone, 5) + 1) : ""
+        return Backends.core.cardImage("https://statics.teams.cdn.office.net/evergreen-assets/skype/v2/" + a + (big ? "V4-3D" + tone + "/168.png" : "V2-3D" + tone + "/64.png"))
     }
     // Teams offers Mute all in meetings to organizers and presenters
     // while someone else is connected and not muted by the meeting.
@@ -600,10 +600,10 @@ Window {
     readonly property bool canReportPeople: scheduled || adhocMeeting
     /// Lower someone's hand from their tile (Teams' stage and roster
     /// lower-hands entry points, ECS enableStageAndRosterLowerHandsEntrypoints).
-    readonly property bool lowerHandsOffered: backend.ecsSetting("calling", "enableStageAndRosterLowerHandsEntrypoints") !== "false"
+    readonly property bool lowerHandsOffered: Backends.core.ecsSetting("calling", "enableStageAndRosterLowerHandsEntrypoints") !== "false"
     /// Teams Rooms here can be controlled (Teams' Control Room System: ECS
     /// enableRoomRemoteDesktop, desktop, not a 1:1 call).
-    readonly property bool roomRemoteOn: meeting && !backend.roomMode && backend.ecsSetting("calling", "enableRoomRemoteDesktop") === "true"
+    readonly property bool roomRemoteOn: meeting && !Backends.core.roomMode && Backends.core.ecsSetting("calling", "enableRoomRemoteDesktop") === "true"
     /// Fit to frame / Fill frame, per tile (Teams' scaling mode per
     /// participant stream, kept for the call): {id: "fit" | "fill"} as
     /// chosen ("me" for yours). Unchosen, a video fills its tile, except
@@ -618,7 +618,7 @@ Window {
         return meOverlayShown && id !== "me" && (others[0] || {}).id === id
     }
     function setFitted(id, on) { const c = Object.assign({}, scaleChoices); c[id] = on ? "fit" : "fill"; scaleChoices = c }
-    function cameraCount() { try { return (JSON.parse(callBackend.videoDevices()).devices || []).length } catch (e) { return 0 } }
+    function cameraCount() { try { return (JSON.parse(Backends.call.videoDevices()).devices || []).length } catch (e) { return 0 } }
     /// Open a tile's ··· menu (from its name tag's button), or the same
     /// menu where the tile was right-clicked.
     function openTileMenu(button, person) { tileMenu.openFor(button, person) }
@@ -644,9 +644,9 @@ Window {
         else if (action === "meInGallery") meInGallery = !meInGallery
         else if (action === "lowerMyHand") toggleMyHand()
         else if (action === "switchCamera") {
-            const d = JSON.parse(callBackend.videoDevices() || "{}"), list = d.devices || []
+            const d = JSON.parse(Backends.call.videoDevices() || "{}"), list = d.devices || []
             const i = list.findIndex(c => c.path === d.current)
-            if (list.length > 1) callBackend.setCameraDevice(list[(i + 1) % list.length].path)
+            if (list.length > 1) Backends.call.setCameraDevice(list[(i + 1) % list.length].path)
         }
         else if (action === "controlRoom") openRoomRemote(p.id, p.name || "")
         else if (action === "report") openPersonReport(p.id, p.name || "")
@@ -701,8 +701,8 @@ Window {
     /// room's menu; checked on winpc): the way back is pinning (Pin for
     /// me) or spotlighting them, whose pin area takes anyone (pinArea
     /// below; unpinned they hide again), a raised hand, or the next call.
-    readonly property bool unhideOff: backend.ecsSetting("calling", "enableUnhideOtherRoomParticipants") === "false"
-        && backend.ecsSetting("host", "enableHideSameRoomParticipants") !== "false"
+    readonly property bool unhideOff: Backends.core.ecsSetting("calling", "enableUnhideOtherRoomParticipants") === "false"
+        && Backends.core.ecsSetting("host", "enableHideSameRoomParticipants") !== "false"
     function hiddenInRoom(p) { return (hideSameRoom || unhideOff) && inSameRoom(p) && !p.hand }
     /// The others the stage shows (Hide Attendees leaves the room's out).
     readonly property var shownOthers: others.filter(p => !hiddenInRoom(p))
@@ -719,8 +719,8 @@ Window {
     property bool roomUfdShown: false
     onMyRoomChanged: {
         if (!myRoom) { hideSameRoom = false; roomUfdShown = false; joinedInRoom.visible = false; return }
-        if (roomUfdShown || backend.roomMode) return
-        if (backend.ecsSetting("host", "enableHideSameRoomParticipants") === "false" || backend.ecsSetting("calling", "enableHybridCompanionJoinUfd") === "false") return
+        if (roomUfdShown || Backends.core.roomMode) return
+        if (Backends.core.ecsSetting("host", "enableHideSameRoomParticipants") === "false" || Backends.core.ecsSetting("calling", "enableHybridCompanionJoinUfd") === "false") return
         roomUfdShown = true
         joinedInRoom.visible = true
         console.warn("ROOMUFD shown", myRoom, myRoomName)
@@ -771,9 +771,9 @@ Window {
             const key = win.spatialLayout + JSON.stringify(t)
             if (key === last) return
             last = key
-            callBackend.setSpatialState(win.spatialLayout, JSON.stringify(t))
+            Backends.call.setSpatialState(win.spatialLayout, JSON.stringify(t))
         }
-        onRunningChanged: if (!running) { last = ""; callBackend.setSpatialState(false, "[]") }
+        onRunningChanged: if (!running) { last = ""; Backends.call.setSpatialState(false, "[]") }
     }
     // Teams shows Controls and Rooms to the meeting's organizer only.
     readonly property bool organizer: ((roster.find(p => p.id === selfId) || {}).role || "").toLowerCase() === "organizer"
@@ -797,7 +797,7 @@ Window {
     // Whether this appearance of the bars asks "Was this accurate?" (Teams
     // draws once each time they show: callBackend.nsiFeedbackPrompt).
     property bool nsiFeedback: false
-    onNsiVisibleChanged: if (nsiVisible) nsiFeedback = callBackend.nsiFeedbackPrompt()
+    onNsiVisibleChanged: if (nsiVisible) nsiFeedback = Backends.call.nsiFeedbackPrompt()
     /// Turned off by "Turn off all video" (Teams then offers to turn it on).
     property bool nsiVideoOff: false
     /// Whose strength the network popover shows: "" yours, else someone
@@ -1150,7 +1150,7 @@ Window {
           .concat(roster.filter(p => p.id !== selfId).concat(invitees).map(p => ({ name: p.name, id: p.id, identity_hidden: !!p.identity_hidden, you: false, mutedNow: p.muted, role: p.role, hand: !!p.hand, handState: p.hand || "", restrictions: p.restrictions || {}, guest: !!p.guest, suspected: !!p.suspected, spotlight: p.spotlight || "", signLine: signLine(p), signFirst: signMode && (iSign ? p.sign_role === "signLanguageInterpreter" : p.sign_role === "dhhSigner"),
                                      room: !!p.room, meetingRoom: p.meeting_room || "", calling: !!p.calling, failed: p.failed || "", interpreter: !!p.interpreter })))
         : [{ name: selfName || qsTr("You"), id: "me", you: true, mutedNow: muted || !hasAudio },
-           { name: peer, id: callBackend.callPeerId, you: false, mutedNow: false }]
+           { name: peer, id: Backends.call.callPeerId, you: false, mutedNow: false }]
           .concat(invites.map(i => ({ name: i.name, id: i.id, you: false, mutedNow: false, calling: !i.failed, failed: i.failed || "" })))
     /// Hold: you put the call on hold, or the other person did.
     property bool held: false
@@ -1164,16 +1164,16 @@ Window {
     // {stageSettings{preferredLayout, preferredGallerySize,
     // isPrioritizeVideoLayoutPreference, isMyselfInGrid}}), kept per user
     // here (OST's settings) and applied when a call opens.
-    readonly property var savedStage: { try { return JSON.parse(settingsBackend.setting("meetingStageSettings") || "{}") || {} } catch (e) { return {} } }
+    readonly property var savedStage: { try { return JSON.parse(Backends.settings.setting("meetingStageSettings") || "{}") || {} } catch (e) { return {} } }
     function saveStage() {
         // (What's saved now, not what was when the window opened.)
         let keep = {}
-        try { keep = JSON.parse(settingsBackend.setting("meetingStageSettings") || "{}") || {} } catch (e) { keep = {} }
+        try { keep = JSON.parse(Backends.settings.setting("meetingStageSettings") || "{}") || {} } catch (e) { keep = {} }
         if (layout === "gallery" || layout === "speaker") keep.preferredLayout = layout === "speaker" ? "SPEAKER_VIEW" : "MIXED_GRID_VIEW"
         if (storedGallerySize) keep.preferredGallerySize = storedGallerySize
         keep.isPrioritizeVideoLayoutPreference = videosFirst
         keep.isMyselfInGrid = meInGallery
-        settingsBackend.setSetting("meetingStageSettings", JSON.stringify(keep))
+        Backends.settings.setSetting("meetingStageSettings", JSON.stringify(keep))
     }
     onLayoutChanged: if (layout === "gallery" || layout === "speaker") saveStage()
     onVideosFirstChanged: saveStage()
@@ -1186,7 +1186,7 @@ Window {
     // show (Stage.gallerySize; 0: none stored).
     property int storedGallerySize: savedStage.preferredGallerySize || 0
     /// Teams' device video limit for the gallery: our receive slots.
-    readonly property int videoSlots: callBackend.videoSlotCount()
+    readonly property int videoSlots: Backends.call.videoSlotCount()
     readonly property var gallerySizes: Stage.gallerySize({ deviceLimit: videoSlots, stored: storedGallerySize, poppedOut: false })
     readonly property int gallerySize: gallerySizes.selected
     /// Gallery size ▸ n people, as Teams sets it: stored, announced.
@@ -1317,7 +1317,7 @@ Window {
         if (signWanted === signPublished) return
         if (!signKind && !signPublished) return
         console.warn("SIGN publish", signKind, signContent)
-        callBackend.setSignLanguageState(signKind, signContent)
+        Backends.call.setSignLanguageState(signKind, signContent)
         signPublished = signWanted
     }
     // Teams: a Signer joining with no interpreters chosen is reminded.
@@ -1399,10 +1399,10 @@ Window {
     property var meetingAppTabs: []
     // The app's objects the meeting apps read, each read once here (qmllint
     // counts every read of a global, #364).
-    readonly property var appHost: appHostBackend
-    readonly property var appChats: chatBackend
-    readonly property var appCalls: callBackend
-    readonly property var appBackend: backend
+    readonly property var appHost: Backends.appHost
+    readonly property var appChats: Backends.chat
+    readonly property var appCalls: Backends.call
+    readonly property var appBackend: Backends.core
     /// A meeting app's icon (its picture once downloaded).
     function appPicture(icon) { appBackend.emoticonsVersion; return icon ? appBackend.appPicture(icon) : "" }
     /// The conversation whose apps the call's Apps pane and app tabs are:
@@ -1443,6 +1443,9 @@ Window {
         meetingAppTabs = []; pendingAppTabId = ""; pendingAppAdd = ""; pendingStaticPanel = null
         if (side === "app") side = ""
         meetingAppTab = null
+        // (Its list emptied, the next answer is a first load's: the thread's
+        // tabs at once, TASK-1092.)
+        appHost.meetingTabsForget()
         if (live && appsThread) appHost.meetingTabsLoad(appsThread)
     }
     onAppsThreadChanged: loadAppTabs()
@@ -1547,7 +1550,7 @@ Window {
     }
     function leaveAsked() {
         leaveConfirm.whileSharing = win.sharing
-        if (win.sharing || (win.meeting && settingsBackend.setting("leaveConfirmation") === "true")) leaveConfirm.open()
+        if (win.sharing || (win.meeting && Backends.settings.setting("leaveConfirmation") === "true")) leaveConfirm.open()
         else win.leave()
     }
     /// The effects pane's "Green screen settings" (Main shows Settings ▸
@@ -1561,13 +1564,13 @@ Window {
     // participant (Main.qml moves you): whether your room is open to join,
     // and whether you may go back.
     readonly property var breakoutRooms: {
-        const all = callBackend.callBreakoutAllJson ? JSON.parse(callBackend.callBreakoutAllJson) : null
+        const all = Backends.call.callBreakoutAllJson ? JSON.parse(Backends.call.callBreakoutAllJson) : null
         if (all) return all
-        const api = callBackend.callBreakoutRoomsJson ? JSON.parse(callBackend.callBreakoutRoomsJson) : {}
+        const api = Backends.call.callBreakoutRoomsJson ? JSON.parse(Backends.call.callBreakoutRoomsJson) : {}
         return (api.rooms || []).map(r => ({ name: r.name, thread: r.thread, join_url: r.join_url, open: r.open,
                                             invitees: (r.participants || []).map(p => p.mri) }))
     }
-    readonly property var breakoutSettings: (callBackend.callBreakoutRoomsJson ? JSON.parse(callBackend.callBreakoutRoomsJson) : {}).settings || ({})
+    readonly property var breakoutSettings: (Backends.call.callBreakoutRoomsJson ? JSON.parse(Backends.call.callBreakoutRoomsJson) : {}).settings || ({})
     property var breakoutNames: ({})
     onPeopleChanged: {
         let added = false
@@ -1579,13 +1582,13 @@ Window {
     property bool roomToJoin: false
     /// The main meeting on hold while you (its organizer) are in a room:
     /// {title, url, since}, or null.
-    readonly property var heldMeeting: callBackend.callHeldMeetingJson ? JSON.parse(callBackend.callHeldMeetingJson) : null
+    readonly property var heldMeeting: Backends.call.callHeldMeetingJson ? JSON.parse(Backends.call.callHeldMeetingJson) : null
     /// Another call of yours on hold for this one (call waiting): {name,
     /// peerId}; Merge Calls brings its person in (TASK-0631).
-    readonly property var heldCall: callBackend.callHeldCallJson ? JSON.parse(callBackend.callHeldCallJson) : null
+    readonly property var heldCall: Backends.call.callHeldCallJson ? JSON.parse(Backends.call.callHeldCallJson) : null
     // Every call held for a waiting one, the newest first (up to three:
     // the held-call bar and Merge Calls' "Choose a call to merge").
-    readonly property var heldCalls: callBackend.callHeldCallsJson ? JSON.parse(callBackend.callHeldCallsJson) : []
+    readonly property var heldCalls: Backends.call.callHeldCallsJson ? JSON.parse(Backends.call.callHeldCallsJson) : []
     // The call Merge Calls merges ("Choose a call to merge" picks it; the
     // newest held call to begin with).
     property string mergeChoice: ""
@@ -1599,7 +1602,7 @@ Window {
     function breakoutRun(action, args) {
         breakoutBusy = true
         const a = Object.assign({ total: people.length }, args || {})
-        callBackend.breakoutAction(action, JSON.stringify(a))
+        Backends.call.breakoutAction(action, JSON.stringify(a))
     }
     function nextRoomName() {
         const used = breakoutRooms.map(r => { var m = /^Room (\d+)$/.exec(r.name); return m ? parseInt(m[1]) : 0 })
@@ -1616,8 +1619,8 @@ Window {
         const rooms = []
         for (let i = 0; i < count; i++) rooms.push({ name: "Room " + (i + 1), participants: [] })
         if (mode === "automatic")
-            others.forEach((p, i) => rooms[i % count].participants.push({ mri: p.id, role: p.guest ? "guest" : "admin", tenantId: backend.tenantId() }))
-        for (const mri of late || []) rooms[0].participants.push({ mri: mri, role: "admin", tenantId: backend.tenantId() })
+            others.forEach((p, i) => rooms[i % count].participants.push({ mri: p.id, role: p.guest ? "guest" : "admin", tenantId: Backends.core.tenantId() }))
+        for (const mri of late || []) rooms[0].participants.push({ mri: mri, role: "admin", tenantId: Backends.core.tenantId() })
         breakoutRun("create", { rooms: rooms, settings: { allow_select: mode === "selfselect", allow_return: false } })
     }
     function importBreakoutCsv() { csvDialog.open() }
@@ -1651,7 +1654,7 @@ Window {
         // A CSV import that skipped entries says why (Teams' import
         // warnings).
         const warnings = action === "import_csv" && !error
-            ? ((callBackend.callBreakoutRoomsJson ? JSON.parse(callBackend.callBreakoutRoomsJson) : {}).warnings || []) : []
+            ? ((Backends.call.callBreakoutRoomsJson ? JSON.parse(Backends.call.callBreakoutRoomsJson) : {}).warnings || []) : []
         if (error && failed[action]) showBreakoutAlert(action === "import_csv" && error.indexOf("couldn't import") >= 0 ? error : failed[action], "alert-warning-16-filled")
         else if (warnings.length > 1) showBreakoutAlert(qsTr("Your CSV was imported, but some entries were skipped because of multiple issues."), "alert-warning-16-filled")
         else if (warnings.length === 1) showBreakoutAlert({
@@ -1666,8 +1669,8 @@ Window {
     // chat button opens the chat pane on its Lobby tab.
     // Only scheduled meetings have one (a channel meeting's lobby chat
     // request answers 404).
-    readonly property bool lobbyChatAvailable: meeting && myRole === "organizer" && callBackend.callThreadId.indexOf("19:meeting_") === 0
-    readonly property bool lobbyTabShown: lobbyChatAvailable && callBackend.callLobbyThread !== ""
+    readonly property bool lobbyChatAvailable: meeting && myRole === "organizer" && Backends.call.callThreadId.indexOf("19:meeting_") === 0
+    readonly property bool lobbyTabShown: lobbyChatAvailable && Backends.call.callLobbyThread !== ""
     property string chatTab: "everyone"
     readonly property var chatTabs: [
         { key: "everyone", label: qsTr("Everyone"), tip: qsTr("Chat for everyone in the meeting") }]
@@ -1696,7 +1699,7 @@ Window {
             const t = privateTab
             side = ""
             if (t) popoutChat(t.threadId, t.title)
-            else if (chatTab === "lobby" && lobbyTabShown) popoutChat(callBackend.callLobbyThread, qsTr("Lobby"))
+            else if (chatTab === "lobby" && lobbyTabShown) popoutChat(Backends.call.callLobbyThread, qsTr("Lobby"))
             else popoutChat(threadId, peer)
         }
         else if (key === "options") { if (chatOptions.visible) chatOptions.close(); else chatOptions.openFor(button) }
@@ -1712,7 +1715,7 @@ Window {
         if (threadId === win.threadId) { chatTab = "everyone"; return }
         if (!privateTabs.some(t => t.threadId === threadId)) {
             privateTabs = privateTabs.concat([{ threadId: threadId, title: members.map(m => m.name).join(", "), members: members }])
-            chatBackend.openChatWindow(threadId)
+            Backends.chat.openChatWindow(threadId)
         }
         chatTab = "pc:" + threadId
         // Teams turns chat tabs on with the first one.
@@ -1721,7 +1724,7 @@ Window {
     }
     function closePrivateTab(threadId) {
         if (chatTab === "pc:" + threadId) chatTab = "everyone"
-        chatBackend.closeChatWindow(threadId)
+        Backends.chat.closeChatWindow(threadId)
         privateTabs = privateTabs.filter(t => t.threadId !== threadId)
     }
     function closeAllPrivateTabs() { for (const t of privateTabs.slice()) closePrivateTab(t.threadId) }
@@ -1729,15 +1732,15 @@ Window {
     function startPrivateChat(people) {
         const oids = people.map(p => win.workOid(p.id)).filter(o => !!o)
         if (oids.length === 0) return
-        if (oids.length === 1) { openPrivateTab(chatBackend.oneOnOneChatId(oids[0]), people); return }
+        if (oids.length === 1) { openPrivateTab(Backends.chat.oneOnOneChatId(oids[0]), people); return }
         pendingPrivateChat = { oids: oids.join(","), people: people, thread: threadId }
-        chatBackend.createMeetingPrivateChat(oids.join(","))
+        Backends.chat.createMeetingPrivateChat(oids.join(","))
     }
     property var pendingPrivateChat: null
     /// A work user's object id from their MRI ("" for anyone else).
     function workOid(mri) { return (mri || "").indexOf(Mri.workPrefix) === 0 ? mri.slice(Mri.workPrefix.length) : "" }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onMeetingPrivateChatCreated(oids, chatId) {
             const p = win.pendingPrivateChat
             // (Asked in this meeting, still going.)
@@ -1747,7 +1750,7 @@ Window {
         }
     }
     Connections {
-        target: callBackend
+        target: Backends.call
         // Call waiting went back to the held call: the pane and private
         // chats were the other call's.
         // (The popped-out Notes are the other call's: they close too.)
@@ -1761,18 +1764,18 @@ Window {
         }
     }
     function privateTabMessages(threadId) {
-        const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
+        const all = Backends.chat.threadWindowsJson ? JSON.parse(Backends.chat.threadWindowsJson) : {}
         return all["win:" + threadId] || []
     }
     // Teams' "Allow chat tabs" (More meeting chat options): your synced
     // simpleCollabUserSettings.hasUserEnabledNewPrivateChatInMeetingChat,
     // Settings' "Show private chats in meetings" (on unless turned off).
-    readonly property var syncedProps: { try { return (JSON.parse(settingsBackend.settingsJson || "{}").props) || {} } catch (e) { return {} } }
+    readonly property var syncedProps: { try { return (JSON.parse(Backends.settings.settingsJson || "{}").props) || {} } catch (e) { return {} } }
     readonly property bool chatTabsAllowed: ((syncedProps.simpleCollabUserSettings || {}).hasUserEnabledNewPrivateChatInMeetingChat) !== false
     function setChatTabsAllowed(on) {
         // Off: the private tabs go (Everyone shows); they come back on.
         if (!on && chatTab.indexOf("pc:") === 0) chatTab = "everyone"
-        settingsBackend.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ hasUserEnabledNewPrivateChatInMeetingChat: on }))
+        Backends.settings.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ hasUserEnabledNewPrivateChatInMeetingChat: on }))
         contentItem.Accessible.announce(on ? qsTr("Private meeting chats turned on") : qsTr("Private meeting chats turned off"))
     }
     MeetingChatPicker {
@@ -1793,25 +1796,25 @@ Window {
     }
     function openLobbyChat() {
         side = "chat"; openChat(); chatTab = "lobby"
-        callBackend.openLobbyChat()
+        Backends.call.openLobbyChat()
     }
     property string lobbyChatOpen: ""
     Connections {
-        target: callBackend
+        target: Backends.call
         function onCallLobbyThreadChanged() {
-            if (win.lobbyChatOpen) chatBackend.closeChatWindow(win.lobbyChatOpen)
-            win.lobbyChatOpen = callBackend.callLobbyThread
-            if (win.lobbyChatOpen) chatBackend.openChatWindow(win.lobbyChatOpen)
+            if (win.lobbyChatOpen) Backends.chat.closeChatWindow(win.lobbyChatOpen)
+            win.lobbyChatOpen = Backends.call.callLobbyThread
+            if (win.lobbyChatOpen) Backends.chat.openChatWindow(win.lobbyChatOpen)
             else win.chatTab = "everyone"
         }
     }
     // The lobby thread's people join masked ("Attendee"); with one person
     // waiting Teams names them: "Attendee (OST Test 2) is in the lobby."
     readonly property var lobbyMessages: {
-        const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
+        const all = Backends.chat.threadWindowsJson ? JSON.parse(Backends.chat.threadWindowsJson) : {}
         // Teams' Lobby tab shows the messages and who is in the lobby, not
         // the thread's other control messages.
-        const msgs = (all["win:" + callBackend.callLobbyThread] || []).filter(m => m.kind === "message" || (m.kind === "event" && m.event && m.event.kind === "LobbyJoined"))
+        const msgs = (all["win:" + Backends.call.callLobbyThread] || []).filter(m => m.kind === "message" || (m.kind === "event" && m.event && m.event.kind === "LobbyJoined"))
         if (lobby.length !== 1) return msgs
         const real = lobby[0].name
         return msgs.map(m => {
@@ -1847,7 +1850,7 @@ Window {
         onTriggered: win.seconds = Math.floor((Date.now() - win.connectedAt) / 1000)
     }
     onStateChanged: {
-        if (state === "connected") nsiAlways = callBackend.nsiAlwaysShown()
+        if (state === "connected") nsiAlways = Backends.call.nsiAlwaysShown()
         // Resuming a held meeting carries on its time (nextConnectedAt); a
         // call that replaced the one we were in (a transfer, a merge, a
         // retrieved park) keeps the running clock too, since the window
@@ -1903,7 +1906,7 @@ Window {
     onMeetingStartedAtChanged: if (meetingStartedAt > 0 && live && !callContinues) { connectedAt = meetingStartedAt; seconds = Math.floor((Date.now() - connectedAt) / 1000) }
 
     // The bar, from Teams' layout config (see the middle slot below).
-    readonly property bool pstnCall: !meeting && (callBackend.callPeerId || "").indexOf("4:") === 0
+    readonly property bool pstnCall: !meeting && (Backends.call.callPeerId || "").indexOf("4:") === 0
     /// A scheduled meeting (joined from its link), not a chat's group call.
     property bool scheduled: false
     /// A channel's Meet now: a meeting, ad hoc.
@@ -1949,33 +1952,33 @@ Window {
     /// your dial plan read first (TASK-0347).
     readonly property bool dialNumbers: {
         let s = {}
-        try { s = JSON.parse(settingsBackend.settingsJson || "{}") } catch (e) {}
+        try { s = JSON.parse(Backends.settings.settingsJson || "{}") } catch (e) {}
         return ((s.mt || {}).callingPolicy || {}).pstn === true
     }
-    onCanInviteChanged: if (canInvite && dialNumbers) callBackend.prepareDialPad()
-    onDialNumbersChanged: if (canInvite && dialNumbers) callBackend.prepareDialPad()
+    onCanInviteChanged: if (canInvite && dialNumbers) Backends.call.prepareDialPad()
+    onDialNumbersChanged: if (canInvite && dialNumbers) Backends.call.prepareDialPad()
     // Teams' New meeting controls (Settings ▸ General ▸ Meeting, a Teams
     // Labs feature kept on this device): its InlineCentered layout. Read
     // again whenever the window is activated, so turning it on or off in
     // Settings reaches a meeting in progress, as in Teams.
-    property bool newControls: settingsBackend.setting("newMeetingControls") === "true"
+    property bool newControls: Backends.settings.setting("newMeetingControls") === "true"
     /// The bar's fill: the new controls' NeutralBackground1, else the
     /// surface.
     readonly property color barFill: newControls ? theme.menu : theme.surface
     // The user's arrangement of the new controls (Pin, Unpin, Move), per
     // client as Teams keeps it: {unpinned, pinned, order} per layout.
-    property var controlsLayouts: { try { return JSON.parse(settingsBackend.setting("meetingControlsLayouts") || "{}") } catch (e) { return {} } }
+    property var controlsLayouts: { try { return JSON.parse(Backends.settings.setting("meetingControlsLayouts") || "{}") } catch (e) { return {} } }
     readonly property string controlsLayoutId: meeting ? "default" : pstnCall ? "oneToOnePstn" : "oneToOneOrGroupCall"
     readonly property var controlsCustomization: controlsLayouts[controlsLayoutId] || ({})
     onActiveChanged: if (active) {
-        newControls = settingsBackend.setting("newMeetingControls") === "true"
+        newControls = Backends.settings.setting("newMeetingControls") === "true"
     }
     function saveCustomization(c) {
         const all = Object.assign({}, controlsLayouts)
         if (c) all[controlsLayoutId] = c
         else delete all[controlsLayoutId]
         controlsLayouts = all
-        settingsBackend.setSetting("meetingControlsLayouts", JSON.stringify(all))
+        Backends.settings.setSetting("meetingControlsLayouts", JSON.stringify(all))
     }
     // Under 480 px wide Teams' bar turns compact: 40 tall, 32 px buttons
     // without labels (measured with New meeting controls on).
@@ -1989,7 +1992,7 @@ Window {
         // allowMeetingReactions (Teams' allowMeetingReactions, TASK-0642).
         reactions: (!isEvent || !!liveEvent.reactions)
             && (groupCall ? callingPolicy.allowMeetingReactions !== false : !calls.callReactionsOff),
-        roomToJoin: roomToJoin, canReturnToMain: canReturnToMain, breakoutRoom: callBackend.callBreakoutRoomJson !== "" || !!heldMeeting,
+        roomToJoin: roomToJoin, canReturnToMain: canReturnToMain, breakoutRoom: Backends.call.callBreakoutRoomJson !== "" || !!heldMeeting,
         centered: newControls, customization: Object.assign({}, dragPreview || controlsCustomization, { hoisted: hoistedControls }), echo: testCall, copilot: copilotAllowed,
         canTakeControl: (presenting || (!meeting && shareShown)) && !!controlState.capable,
         callMe: !!phone.available && !!phone.dialIn && !!phone.dial, facilitator: copilotAllowed,
@@ -2005,7 +2008,7 @@ Window {
         pptSharing: pptPresenting,
         pptViewing: pptViewed && myRole !== "attendee",
         appTabs: meetingAppTabs.length,
-        personal: backend.personalAccount,
+        personal: Backends.core.personalAccount,
         // Teams' forceDisabledReason states: the call over (OST keeps the
         // lobby on the pre-join). Not the other side's hold: held by OST
         // Test 1, Teams desktop kept every control usable (testpc2,
@@ -2068,11 +2071,11 @@ Window {
     }
     // The call bar's own code reaches the settings and core backends
     // through these (as it does the call backend through calls).
-    readonly property var settingsApi: settingsBackend
+    readonly property var settingsApi: Backends.settings
     readonly property var effects: videoEffects
     /// Avatars can stand in for a camera (VideoFlyout's avatarsOffered).
     readonly property bool avatarsOffered: !!avatarHost.app.url
-    readonly property var mainApi: backend
+    readonly property var mainApi: Backends.core
     /// The speaker's volume, put back when it's unmuted (Ctrl+Shift+U).
     property int speakerVolumeBefore: 50
     /// Teams' Toggle speaker (Ctrl+Shift+U): the speaker's mute, as the
@@ -2101,7 +2104,7 @@ Window {
     /// Your calling and meeting policy (Settings' mt.callingPolicy).
     readonly property var callingPolicy: {
         let s = {}
-        try { s = JSON.parse(settingsBackend.settingsJson || "{}") } catch (e) {}
+        try { s = JSON.parse(Backends.settings.settingsJson || "{}") } catch (e) {}
         return (s.mt || {}).callingPolicy || {}
     }
     /// We present PowerPoint Live.
@@ -2111,11 +2114,11 @@ Window {
     /// A town hall or webinar (Backend call_event_json): its green room,
     /// live state, Manage what attendees see and Q&A
     /// (docs/spec/town-halls-and-webinars.md).
-    readonly property var liveEvent: callBackend.callEventJson ? JSON.parse(callBackend.callEventJson) : ({})
+    readonly property var liveEvent: Backends.call.callEventJson ? JSON.parse(Backends.call.callEventJson) : ({})
     /// Watching a town hall as its attendee (Backend call_stream_json):
     /// {lobby, url, player}.
-    readonly property var streamState: callBackend.callStreamJson ? JSON.parse(callBackend.callStreamJson) : ({})
-    readonly property bool streaming: callBackend.callStreamJson !== ""
+    readonly property var streamState: Backends.call.callStreamJson ? JSON.parse(Backends.call.callStreamJson) : ({})
+    readonly property bool streaming: Backends.call.callStreamJson !== ""
     /// Teams' isEvent: a town hall or webinar says "event" (End event).
     readonly property bool isEvent: !!liveEvent.townHall || !!liveEvent.webinar
     /// Manage what attendees see is on (HostMode) and you manage the
@@ -2167,7 +2170,7 @@ Window {
         previewSources = rest.concat([{ id: id, participantId: r.participant_id || "", endpointId: r.endpoint_id || "", modality: "VIDEO" }])
     }
     /// Send live: the preview becomes what attendees see.
-    function sendLive() { callBackend.sendLive(JSON.stringify(previewSources)) }
+    function sendLive() { Backends.call.sendLive(JSON.stringify(previewSources)) }
     /// Teams' production view, for the harness.
     function previewForTest() {
         return { preview: previewSources.map(s => s.id), live: liveSources.map(s => s.id), busy: liveEvent.busy || "", failed: liveEvent.failed || "" }
@@ -2188,17 +2191,17 @@ Window {
     /// on the web 2026-11-26: `…&meetingTenantId=…&callId=…&entryPoint=
     /// sidePanel&appSessionId=…`).
     function qnaUrl() {
-        const mid = Qt.btoa("0#" + callBackend.callThreadId + "#0")
+        const mid = Qt.btoa("0#" + Backends.call.callThreadId + "#0")
         const ref = Qt.btoa(JSON.stringify({ _type: "TeamsMeeting", id: mid })).replace(/=+$/, "")
         const g = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => { var r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16) })
-        const call = callBackend.currentCallId()
-        return "https://web.yammer.com/teamsmeeting/teams-meeting/" + ref + "?client=teams&qnaAppType=native&meetingTenantId=" + encodeURIComponent(backend.tenantId() || "")
+        const call = Backends.call.currentCallId()
+        return "https://web.yammer.com/teamsmeeting/teams-meeting/" + ref + "?client=teams&qnaAppType=native&meetingTenantId=" + encodeURIComponent(Backends.core.tenantId() || "")
             + (call ? "&callId=" + encodeURIComponent(call) : "")
             + (liveEvent.townHall ? "&meetingTemplate=Townhall" : liveEvent.webinar ? "&meetingTemplate=Webinar" : "")
             + "&entryPoint=sidePanel&appSessionId=" + g
     }
     /// Teams' phone audio for the meeting (Backend call_phone_json).
-    readonly property var phone: callBackend.callPhoneJson ? JSON.parse(callBackend.callPhoneJson) : ({})
+    readonly property var phone: Backends.call.callPhoneJson ? JSON.parse(Backends.call.callPhoneJson) : ({})
     /// Teams' "Use phone for audio" (after joining with Phone audio, More ▸
     /// Call me).
     function openPhoneAudio() { phoneDialog.open() }
@@ -2219,7 +2222,7 @@ Window {
     /// grid item, the More row and the pinned button are plain).
     readonly property bool facilitatorVoiceOffered: mainApi.ecsSetting("calling", "enableMultiModalAi") === "true"
     readonly property var facilitatorItems: facilitatorVoiceOffered ? [
-        { name: "FacilitatorVoice", label: callBackend.callAiFacilitatorVoice ? qsTr("Disable voice") : qsTr("Enable voice"), icon: "sound-wave-circle-20", enabled: aiFacilitator && organizer }
+        { name: "FacilitatorVoice", label: Backends.call.callAiFacilitatorVoice ? qsTr("Disable voice") : qsTr("Enable voice"), icon: "sound-wave-circle-20", enabled: aiFacilitator && organizer }
     ] : []
     /// Facilitator pinned to the bar: its chevron's menu.
     function openFacilitatorMenu(button) {
@@ -2231,18 +2234,18 @@ Window {
         // (Organizers only, as Teams disables the item for anyone else.)
         if (!organizer) return
         if (name === "FacilitatorToggle") {
-            if (aiFacilitator) { callBackend.meetingAction("facilitatorOff"); return }
-            callBackend.meetingAction("facilitatorOn")
+            if (aiFacilitator) { Backends.call.meetingAction("facilitatorOff"); return }
+            Backends.call.meetingAction("facilitatorOn")
             // Facilitator works from the transcript: Teams asks to start it.
             if (!transcribing) { facilitatorAsk = true; copilotAsk.visible = true }
-        } else if (name === "FacilitatorVoice") callBackend.meetingAction(callBackend.callAiFacilitatorVoice ? "facilitatorVoiceOff" : "facilitatorVoiceOn")
+        } else if (name === "FacilitatorVoice") Backends.call.meetingAction(Backends.call.callAiFacilitatorVoice ? "facilitatorVoiceOff" : "facilitatorVoiceOn")
     }
     // Interpreter (Teams' AiInterpretationButtonForAll in More ▸ Language
     // and speech): shown when we may turn it on, or while it is on; with
     // Teams' enableAiInterpretationTurnOnOpensSettingsDialog, Turn on opens
     // the settings first. In a group: Turn off for me, Turn off for all
     // (organizer), Interpreter settings.
-    readonly property var interpreter: callBackend.callInterpreterJson ? JSON.parse(callBackend.callInterpreterJson) : ({})
+    readonly property var interpreter: Backends.call.callInterpreterJson ? JSON.parse(Backends.call.callInterpreterJson) : ({})
     readonly property bool interpreterInGroup: !!interpreter.myGroup
     readonly property bool interpreterShown: meeting && !e2ee && (!!interpreter.available || !!interpreter.on)
     readonly property var interpreterItems: interpreterInGroup
@@ -2256,20 +2259,20 @@ Window {
             else interpreterMode.show()
         }
         else if (name === "InterpreterSettings") interpreterDialog.show(false)
-        else if (name === "InterpreterOffForMe") callBackend.interpreterAction("offForMe", "{}")
+        else if (name === "InterpreterOffForMe") Backends.call.interpreterAction("offForMe", "{}")
         else if (name === "InterpreterOffForAll") interpreterOffAsk.open()
     }
     AiInterpreterDialog {
         id: interpreterDialog
         state_: win.interpreter
-        onConfirmed: (language, voice, balance) => callBackend.interpreterAction(setup ? "turnOn" : "save", JSON.stringify({ language: language, voice: voice, balance: balance }))
+        onConfirmed: (language, voice, balance) => Backends.call.interpreterAction(setup ? "turnOn" : "save", JSON.stringify({ language: language, voice: voice, balance: balance }))
     }
     ConfirmDialog {
         id: interpreterOffAsk
         title: qsTr("Turn off Interpreter for all?")
         body: qsTr("This will turn off Interpreter for everyone.")
         confirmText: qsTr("Turn off")
-        onConfirmed: callBackend.interpreterAction("offForAll", "{}")
+        onConfirmed: Backends.call.interpreterAction("offForAll", "{}")
     }
     // Consecutive interpretation is on for everyone (organizer); the mode
     // step comes first, as Teams' new Interpreter controls.
@@ -2277,7 +2280,7 @@ Window {
         id: interpreterMode
         languages: (win.interpreter.languages || []).slice().sort((a, b) => a.name.localeCompare(b.name))
         canConsecutive: win.organizer
-        onConsecutive: (first, second) => callBackend.interpreterAction("turnOnConsecutive", JSON.stringify({ first: first, second: second }))
+        onConsecutive: (first, second) => Backends.call.interpreterAction("turnOnConsecutive", JSON.stringify({ first: first, second: second }))
         onSimultaneous: interpreterDialog.show(true)
     }
     readonly property bool interpreterConsecutive: !!interpreter.consecutive
@@ -2344,7 +2347,7 @@ Window {
     readonly property real ubarStart: streaming ? liveIndicator.x + (liveIndicator.visible ? liveIndicator.width : 0) + 12
                                       : timerText.x + timerText.implicitWidth + (compactBar ? 2.7 : 6.67) + 4
     readonly property real ubarRoom: newControls ? leaveGroup.x - 4 - ubarStart : leaveGroup.x - 17 - ubarStart
-    readonly property var ubar: JSON.parse(backend.ubarArrange(JSON.stringify(ubarFacts), JSON.stringify(ubarWidths), ubarDivider,
+    readonly property var ubar: JSON.parse(Backends.core.ubarArrange(JSON.stringify(ubarFacts), JSON.stringify(ubarWidths), ubarDivider,
                                                                ubarRoom - 10) || '{"bar":[],"end":[],"overflowed":[],"more":[],"disabled":{},"movable":[]}')
     /// Teams' forceDisabledReason for a control ("" when it's usable):
     /// OnHold, Disconnected, InLobby, StagingRoom or GreenRoom.
@@ -2380,10 +2383,10 @@ Window {
     readonly property var shareGate: JSON.parse(shareHost.shareGate(JSON.stringify({
         connected: live, sharing: sharing, oneToOne: !meeting && !groupCall,
         attendee: myRole === "attendee" || streaming, forceDisabled: !holdOk("ShareButton"),
-        sharingServerMuted: callBackend.callSharingServerMuted, e2ee: e2ee,
+        sharingServerMuted: Backends.call.callSharingServerMuted, e2ee: e2ee,
         // Your meeting policy's ScreenSharingMode Disabled (TASK-0642).
         policyScreenSharingDisabled: callingPolicy.screenSharingMode === "Disabled",
-        meeting: callBackend.callShareMeeting ? JSON.parse(callBackend.callShareMeeting) : ({})
+        meeting: Backends.call.callShareMeeting ? JSON.parse(Backends.call.callShareMeeting) : ({})
     })))
     /// Teams' Share tooltip for shareGate.tip.
     function shareTip(tip) {
@@ -2470,10 +2473,10 @@ Window {
         else if (name === "PopoutContentButton") contentPoppedOut = true
         // Stop sharing a Whiteboard (Teams' whiteboard-sharing-controls);
         // PowerPoint Live asks first ("Stop presenting?").
-        else if (name === "WhiteboardControlsSection") callBackend.contentShareStop()
+        else if (name === "WhiteboardControlsSection") Backends.call.contentShareStop()
         // A viewer's Take control takes the presentation over at once.
         else if (name === "PptControlsSection") {
-            if (pptViewed) callBackend.contentTakeControl(contentSession.correlationId)
+            if (pptViewed) Backends.call.contentTakeControl(contentSession.correlationId)
             else stopPresentingDialog.open()
         }
         else if (name === "ScreensharingControlButton") {
@@ -2483,7 +2486,7 @@ Window {
         }
         else if (name === "CallTransferButtonV2" || name === "CallConsultativeTransferButtonV2") {
             // (its suggestions are the people of your latest calls)
-            if (!callBackend.callsJson) callBackend.loadCalls()
+            if (!Backends.call.callsJson) Backends.call.loadCalls()
             picker.openAs(name === "CallTransferButtonV2" ? "transfer" : "consult")
             // Teams opens its dialog, then holds the call (toggleHoldCall
             // context "Transfer"; unified-bar `_onTransferClicked`); closing
@@ -2513,7 +2516,7 @@ Window {
         // Facilitator (the bar's, the grid's or the list's item): turns it
         // on or off; Enable voice is in its chevron's menu.
         else if (name === "FacilitatorButton") facilitatorAction("FacilitatorToggle")
-        else if (name === "StartBreakoutRoomButton") { side = side === "rooms" ? "" : "rooms"; if (side === "rooms") callBackend.breakoutAction("refresh", "{}") }
+        else if (name === "StartBreakoutRoomButton") { side = side === "rooms" ? "" : "rooms"; if (side === "rooms") Backends.call.breakoutAction("refresh", "{}") }
         else if (name === "ReturnToBreakoutRoomButton") joinBreakoutRoom()
         else if (name === "BreakoutRoomReturnToMainButton") returnToMainMeeting()
         else if (name === "StagingRoomStartMeetingButton") { if (!liveEvent.busy) startEventDialog.open() }
@@ -2574,13 +2577,20 @@ Window {
     // follows the recorder's state.
     readonly property bool transcribing: recordingState === "Transcribing" || recordingState === "RecordingAndTranscribing"
     readonly property bool recording: recordingState === "Recording" || recordingState === "RecordingAndTranscribing"
+    /// The video effects button's name, as Teams 26334's call bar names it
+    /// (TASK-0721): "Video settings" (with avatars "Video settings and
+    /// avatar") when the policy leaves no video effects.
+    function effectsLabel() {
+        return win.effects.effectsOn ? qsTr("Video effects and settings")
+            : win.avatarsOffered ? qsTr("Video settings and avatar") : qsTr("Video settings")
+    }
     function moreLabel(n) {
         if (n === "MeetingInfoButton") return { label: qsTr("Meeting info"), icon: "info-20" }
         // Teams' PstnButton ("Call me", the Call glyph).
         if (n === "PstnButton") return { label: qsTr("Call me"), icon: "call-20", enabled: live }
         // Teams' FacilitatorButton: its glyph in brand while Facilitator is on.
         if (n === "FacilitatorButton") return { label: qsTr("Facilitator"), icon: "ai-facilitator", iconColor: aiFacilitator ? theme.brand : undefined }
-        if (n === "CameraEffectsButton") return { label: qsTr("Video effects and settings"), icon: "video-background-effect-20" }
+        if (n === "CameraEffectsButton") return { label: effectsLabel(), icon: "video-background-effect-20" }
         if (n === "AudioSettingsButton") return { label: qsTr("Audio settings"), icon: "speaker-settings-20" }
         // A town hall attendee's More (Teams' DeviceSettingsButton).
         if (n === "DeviceSettingsButton") return { label: qsTr("Device settings"), icon: "speaker-settings-20" }
@@ -2823,21 +2833,22 @@ Window {
         }
         copilotAsk.visible = false
         side = "copilot"
-        if (!copilotLaunch) callBackend.meetingCopilotLaunch(copilotHostTheme)
+        if (!copilotLaunch) Backends.call.meetingCopilotLaunch(copilotHostTheme)
     }
     readonly property string copilotHostTheme: theme.highContrast ? "contrast" : theme.dark ? "dark" : "default"
     function sendCopilotContext() {
-        if (!copilotLaunch || !copilotLoader.item) return
+        const app = copilotLoader.item as WebApp
+        if (!copilotLaunch || !app) return
         const chat = JSON.parse(JSON.stringify(copilotLaunch.contextualChat))
         // Teams: running while either transcript runs; kept only for the
         // meeting while Copilot runs alone.
         chat.contentItems[0].meetingContext.isTranscriptRunningDuringMeeting = copilotOrTranscript
         chat.contentItems[0].meetingContext.isTemporaryStorageForMeetingTranscript = copilotRunning && !transcribing
-        copilotLoader.item.sendFrameMessage("contextualChatChanged", [chat])
-        copilotLoader.item.sendFrameMessage("updateCapabilities", [copilotLaunch.capabilities])
+        app.sendFrameMessage("contextualChatChanged", [chat])
+        app.sendFrameMessage("updateCapabilities", [copilotLaunch.capabilities])
     }
     Connections {
-        target: callBackend
+        target: Backends.call
         function onMeetingCopilotReady(json) {
             try { win.copilotLaunch = JSON.parse(json) } catch (e) { win.copilotLaunch = null }
             console.info("COPILOT launch", win.copilotLaunch ? "ready" : "failed")
@@ -2849,7 +2860,7 @@ Window {
     function copilotStartForTest() { const turnOn = copilotTurnOnAsk; copilotAsk.visible = false; copilotAfterTranscript = true; recordStart.ask(turnOn ? "copilot" : "transcription") }
     function copilotTurnOnAskForTest() { return copilotTurnOnAsk }
     function recordStartForTest(mode) { recordStart.ask(mode) }
-    function copilotEventsForTest() { return copilotLoader.item ? copilotLoader.item.hostEvents : [] }
+    function copilotEventsForTest() { return copilotLoader.item ? (copilotLoader.item as WebApp).hostEvents : [] }
     // Teams' calling alert (ufd_copilotShowTranscriptUfd): 320 x 136.7,
     // #FAFAFA, radius 8, centred 10.7 under the bar; the Copilot mark (20)
     // and the title (12 px) 12.7 in, Close (16) at the end, the text 14/20
@@ -2979,9 +2990,9 @@ Window {
         }
     }
     onCopilotRunningChanged: {
-        if (copilotLaunch && copilotLoader.item && copilotLoader.item.hostEvents.indexOf("ChatReady") >= 0) sendCopilotContext()
+        if (copilotLaunch && copilotLoader.item && (copilotLoader.item as WebApp).hostEvents.indexOf("ChatReady") >= 0) sendCopilotContext()
         if (!copilotRunning) { copilotOnNotice.visible = false; return }
-        if (copilotAfterTranscript) { copilotAfterTranscript = false; side = "copilot"; if (!copilotLaunch) callBackend.meetingCopilotLaunch(copilotHostTheme) }
+        if (copilotAfterTranscript) { copilotAfterTranscript = false; side = "copilot"; if (!copilotLaunch) Backends.call.meetingCopilotLaunch(copilotHostTheme) }
         if (!transcribing) copilotOnNotice.visible = true
         // Its text depends on the meeting's Intelligent recap option.
         if (Object.keys(controlsOptions).length === 0) loadControls()
@@ -3028,7 +3039,7 @@ Window {
                    : qsTr("Copilot uses your data to generate responses during the meeting. Interactions with Copilot might be retained due to the host organization's policy."))
                   + (win.privacyUrl ? " <a href=\"" + theme.esc(win.privacyUrl) + "\">" + qsTr("Privacy policy") + "</a>" : "")
             linkColor: theme.link
-            onLinkActivated: link => backend.openExternal(link)
+            onLinkActivated: link => Backends.core.openExternal(link)
             wrapMode: Text.Wrap
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: theme.textSecondary
@@ -3042,8 +3053,8 @@ Window {
     onTranscribingChanged: {
         // Copilot is told when the transcript starts or stops; Start in
         // its alert opens the pane once the transcript runs.
-        if (copilotLaunch && copilotLoader.item && copilotLoader.item.hostEvents.indexOf("ChatReady") >= 0) sendCopilotContext()
-        if (transcribing && copilotAfterTranscript) { copilotAfterTranscript = false; side = "copilot"; if (!copilotLaunch) callBackend.meetingCopilotLaunch(copilotHostTheme) }
+        if (copilotLaunch && copilotLoader.item && (copilotLoader.item as WebApp).hostEvents.indexOf("ChatReady") >= 0) sendCopilotContext()
+        if (transcribing && copilotAfterTranscript) { copilotAfterTranscript = false; side = "copilot"; if (!copilotLaunch) Backends.call.meetingCopilotLaunch(copilotHostTheme) }
         if (!transcribing) return
         transcriptRan = true
         if (openTranscriptWhenStarted) {
@@ -3108,7 +3119,7 @@ Window {
             contentItem.Accessible.announce(notificationsMuted ? qsTr("Notifications allowed") : qsTr("Notifications muted"))
         }
         else if (name === "TranscriptPanelButton") toggleTranscript()
-        else if (name === "RecordingButton" && backend.personalAccount && !recording) {
+        else if (name === "RecordingButton" && Backends.core.personalAccount && !recording) {
             // Teams for personal use: recording needs Microsoft 365; its
             // Record opens Settings ▸ Plans and upgrades with the purchase
             // offer ("Record meetings, extend your calls, and more").
@@ -3334,7 +3345,7 @@ Window {
                                 border.color: win.interpreterInGroup ? theme.stroke : "transparent"; border.width: 0.67
                                 Text { id: offText; anchors.centerIn: parent; text: win.interpreterInGroup ? qsTr("Turn off for me") : qsTr("Turn on for me"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.interpreterInGroup ? theme.text : theme.textOnBrand }
                                 HoverHandler { id: offHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: { interpCard.close(); if (win.interpreterInGroup) callBackend.interpreterAction("offForMe", "{}"); else interpreterDialog.show(true) } }
+                                TapHandler { onTapped: { interpCard.close(); if (win.interpreterInGroup) Backends.call.interpreterAction("offForMe", "{}"); else interpreterDialog.show(true) } }
                                 Accessible.role: Accessible.Button; Accessible.name: offText.text
                             }
                         }
@@ -3382,7 +3393,7 @@ Window {
                            color: liveIndicator.ink }
                     // Fluent's vertical divider: a 0.67 line, 9 tall, in a 10.67 slot.
                     Item { visible: !liveIndicator.attendeeView; width: 10.67; height: 22
-                        Rectangle { anchors.centerIn: parent; width: 0.67; height: 9; color: liveIndicator.ink } }
+                        Rectangle { anchors.centerIn: parent; width: theme.tableBorder; height: 9; color: liveIndicator.ink } }
                     FluentIcon { visible: !liveIndicator.attendeeView; anchors.verticalCenter: parent.verticalCenter; name: "eye-20"; size: 22
                                  color: liveIndicator.ink }
                     Text { visible: !liveIndicator.attendeeView; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: win.attendeeCount; font.family: theme.font; font.pointSize: 8.75 // 11.67 px
@@ -3565,7 +3576,7 @@ Window {
                 }
             }
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: theme.tableBorder; color: theme.divider }
     }
 
     // Where the stage's notices start: under the bar, or the meeting
@@ -3583,7 +3594,7 @@ Window {
     onCameraOnChanged: {
         if (side === "callHealth") refreshCallHealth()
         // PowerPoint Live's Cameo goes back to Content only when the camera goes off.
-        if (!cameraOn && pptPresenting && pptLayout === "Cameo") { pptLayout = "ContentOnly"; callBackend.contentPptCameo(false) }
+        if (!cameraOn && pptPresenting && pptLayout === "Cameo") { pptLayout = "ContentOnly"; Backends.call.contentPptCameo(false) }
     }
     function callHealthPaneForTest() { callHealthPaneHolder.made = true; return win.callHealthPaneRef }
     property var timerData: null
@@ -3674,7 +3685,7 @@ Window {
         confirmText: qsTr("Cancel tracker")
         closeButton: true
         onConfirmed: {
-            callBackend.agendaEdit("cancel", "{}")
+            Backends.call.agendaEdit("cancel", "{}")
             contentItem.Accessible.announce(qsTr("Timer has been ended."))
         }
     }
@@ -3744,10 +3755,10 @@ Window {
                         Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Resume"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(heldResume, theme.text) }
                     }
                     HoverHandler { id: heldResumeHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: callBackend.resumeHeldCall(heldRow.modelData.callId) }
+                    TapHandler { onTapped: Backends.call.resumeHeldCall(heldRow.modelData.callId) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Resume call - %1").arg(heldRow.modelData.name || "")
-                    Accessible.onPressAction: callBackend.resumeHeldCall(heldRow.modelData.callId)
+                    Accessible.onPressAction: Backends.call.resumeHeldCall(heldRow.modelData.callId)
                     ToolTip.visible: heldResumeHover.hovered; ToolTip.delay: 600
                     ToolTip.text: qsTr("Resume call - %1").arg(heldRow.modelData.name || "")
                 }
@@ -3765,8 +3776,8 @@ Window {
         y: win.captionsAtTop ? win.belowBar + 4 : win.contentItem.height - 4 - height
         captions: win.captions
         roster: win.people
-        meId: backend.userMri
-        meName: backend.userName
+        meId: Backends.core.userMri
+        meName: Backends.core.userName
         filterProfanity: win.accessibility.profanityFilterEnabled === true
         languageName: win.languageName(win.captionsLanguage)
         styles: win.captionStyles
@@ -3793,8 +3804,8 @@ Window {
         meetingTitle: win.meetingInfo ? win.meetingInfo.title : win.peer
         captions: win.captions
         roster: win.people
-        meId: backend.userMri
-        meName: backend.userName
+        meId: Backends.core.userMri
+        meName: Backends.core.userName
         filterProfanity: win.accessibility.profanityFilterEnabled === true
         languageName: win.languageName(win.captionsLanguage)
         styles: win.captionStyles
@@ -3840,7 +3851,7 @@ Window {
     // but you.
     function openMeetingReport() {
         if (!meetingInfo) loadMeetingInfo()
-        const me = (backend.userMri || "").toLowerCase()
+        const me = (Backends.core.userMri || "").toLowerCase()
         const seen = {}
         const people = []
         // Teams lists the chat's members first, then who else is here. In
@@ -3864,13 +3875,13 @@ Window {
     /// Remote pane takes the side, and OST reaches and pairs with the room.
     // Leaving the call ends a room remote's session (Teams' roomRemoteEndCall).
     Connections {
-        target: callBackend
-        function onCallStateChanged() { if (callBackend.callState === "ended" && win.roomRemoteId) { callBackend.roomRemoteClose(); win.roomRemoteId = "" } }
+        target: Backends.call
+        function onCallStateChanged() { if (Backends.call.callState === "ended" && win.roomRemoteId) { Backends.call.roomRemoteClose(); win.roomRemoteId = "" } }
     }
     function openRoomRemote(id, name) {
         side = "roomRemote"
         win.roomRemoteId = id
-        callBackend.roomRemoteOpen(id, name)
+        Backends.call.roomRemoteOpen(id, name)
     }
     VideoTileMenu {
         id: tileMenu
@@ -3983,7 +3994,7 @@ Window {
         property bool pinned: false
         flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
         readonly property Item titleBarForTest: helpTitle
-        readonly property Item appForTest: helpApp.item
+        readonly property Item appForTest: helpApp.item as Item
         ChildWindowTitleBar {
             id: helpTitle
             title: qsTr("Help")
@@ -4799,7 +4810,7 @@ Window {
                     if (!wp || !camKey) return null
                     const ca = meetingShare.frameHeight > 0 ? meetingShare.frameWidth / meetingShare.frameHeight : 0
                     const pa = presenterCam.frameHeight > 0 ? presenterCam.frameWidth / presenterCam.frameHeight : 0
-                    const r = callBackend.presenterLayout(JSON.stringify(wp), width, height, ca, pa)
+                    const r = Backends.call.presenterLayout(JSON.stringify(wp), width, height, ca, pa)
                     return r ? JSON.parse(r) : null
                 }
                 // Side-by-side and Reporter: Add background's picture behind.
@@ -4809,7 +4820,7 @@ Window {
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     // The presenter writes this address: Teams' static CDN only.
-                    source: { backend.emoticonsVersion; return backend.picture(visible ? callBackend.presenterBackgroundUrl(String(contentTile.wp.background.url)) : "") }
+                    source: { Backends.core.emoticonsVersion; return Backends.core.picture(visible ? Backends.call.presenterBackgroundUrl(String(contentTile.wp.background.url)) : "") }
                 }
                 // Someone annotates the screen they share: their board, see-
                 // through, over the picture (Teams' AnnotationOverlay).
@@ -4826,10 +4837,10 @@ Window {
                     active: !!win.annotationViewed && boardUrl !== "" && !win.contentShown
                     onActiveChanged: if (active) {
                         loadedFor = boardUrl
-                        frameUrl = callBackend.contentBoardFrameUrl(boardUrl, false, JSON.stringify({ meetingType: String(win.contentMeetingType),
-                            meetingTenantId: backend.tenantId(), participantTimestamp: String(Date.now()) }))
+                        frameUrl = Backends.call.contentBoardFrameUrl(boardUrl, false, JSON.stringify({ meetingType: String(win.contentMeetingType),
+                            meetingTenantId: Backends.core.tenantId(), participantTimestamp: String(Date.now()) }))
                     }
-                    onBoardUrlChanged: if (item && loadedFor !== "" && boardUrl !== "" && boardUrl !== loadedFor) { loadedFor = boardUrl; item.sendFrameMessage("whiteboardUrlChanged", [boardUrl]) }
+                    onBoardUrlChanged: if (item && loadedFor !== "" && boardUrl !== "" && boardUrl !== loadedFor) { loadedFor = boardUrl; (item as WebApp).sendFrameMessage("whiteboardUrlChanged", [boardUrl]) }
                     sourceComponent: WebApp {
                         transparentPage: true
                         showHeader: false
@@ -4840,7 +4851,7 @@ Window {
                         teamsHost: true
                         deepNaa: false
                         frameContext: "meetingStage"
-                        hostThread: callBackend.callThreadId
+                        hostThread: Backends.call.callThreadId
                         hostContext: ({ entityId: "", subEntityId: "" })
                     }
                 }
@@ -4855,17 +4866,17 @@ Window {
                     session: win.contentPoppedOut ? null : win.contentSession
                     board: win.contentState.board || ""
                     meetingType: win.contentMeetingType
-                    thread: callBackend.callThreadId
+                    thread: Backends.call.callThreadId
                     title: win.peer
                     presenterName: win.contentSession ? (win.contentSession.mine ? win.selfName : win.contentSession.presenterName) : ""
                     attendees: win.others.length + 1
                     pptLayout: win.pptStageLayout
                     pptCameoKey: win.pptCameoKey
-                    onPptNavigated: state => callBackend.contentShareState(state)
+                    onPptNavigated: state => Backends.call.contentShareState(state)
                     onBoardReported: (url, passThrough) => {
-                        callBackend.contentShareState(JSON.stringify(passThrough !== undefined && passThrough !== null
+                        Backends.call.contentShareState(JSON.stringify(passThrough !== undefined && passThrough !== null
                             ? { url: url, passThrough: passThrough } : { url: url }))
-                        callBackend.contentSaveBoard(win.contentKind, url)
+                        Backends.call.contentSaveBoard(win.contentKind, url)
                     }
                 }
                 VideoFrame {
@@ -5059,7 +5070,7 @@ Window {
         VideoFrame {
             id: remoteVideo
             // (A receive slot's once a 1:1 call runs on Teams' mixer.)
-            source: callBackend.callRemoteFrame || "remote"
+            source: Backends.call.callRemoteFrame || "remote"
             readonly property bool small: shareVideo.visible
             anchors.fill: small ? undefined : parent
             x: small ? parent.width - width - 12 : 0; y: small ? 12 : 0
@@ -5133,7 +5144,7 @@ Window {
             visible: !win.meeting && !remoteVideo.visible && !shareVideo.visible
             anchors.centerIn: parent
             spacing: 24
-            Avatar { ring: false; size: 144; name: win.peer; photoId: callBackend.callPeerId; anchors.horizontalCenter: parent.horizontalCenter }
+            Avatar { ring: false; size: 144; name: win.peer; photoId: Backends.call.callPeerId; anchors.horizontalCenter: parent.horizontalCenter }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 textFormat: Text.PlainText
@@ -5291,20 +5302,20 @@ Window {
                     id: chatPane
                     anchors.fill: parent
                     // The main window's open chat (its messages and kind from Main).
-                    chatName: chatBackend.currentChatName
-                    chatId: chatBackend.currentChatId
-                    myName: backend.userName
+                    chatName: Backends.chat.currentChatName
+                    chatId: Backends.chat.currentChatId
+                    myName: Backends.core.userName
                     messages: win.chatPaneMessages
-                    busy: backend.busy
+                    busy: Backends.core.busy
                     // (An attendee in a meeting that hides attendees' names
                     // isn't told who is typing.)
-                    typingText: chatBackend.typingText
-                    typingAvatar: chatBackend.typingAvatar
-                    typingAvatarId: chatBackend.typingAvatarId
+                    typingText: Backends.chat.typingText
+                    typingAvatar: Backends.chat.typingAvatar
+                    typingAvatarId: Backends.chat.typingAvatarId
                     isGroup: win.chatPaneIsGroup
-                    onSend: text => chatBackend.sendMessage(text)
-                    onTyping: chatBackend.userTyping()
-                    onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
+                    onSend: text => Backends.chat.sendMessage(text)
+                    onTyping: Backends.chat.userTyping()
+                    onReact: (id, key, on) => Backends.chat.toggleReaction(id, key, on)
                     pane: true
                     // (Teams' meeting chat pane has Loop components.)
                     paneLoop: true
@@ -5339,9 +5350,9 @@ Window {
                     pane: true; popout: true
                     chatId: win.privateTab ? win.privateTab.threadId : ""
                     chatName: win.privateTab ? win.privateTab.title : ""
-                    myName: backend.userName
+                    myName: Backends.core.userName
                     isGroup: !!win.privateTab && win.privateTab.members.length > 1
-                    messages: { chatBackend.threadWindowsJson; return win.privateTab ? win.privateTabMessages(win.privateTab.threadId) : [] }
+                    messages: { Backends.chat.threadWindowsJson; return win.privateTab ? win.privateTabMessages(win.privateTab.threadId) : [] }
                     paneTitle: qsTr("Meeting chat"); paneTitleSize: 18; paneTitleX: 20; paneCloseRight: 48.5
                     paneActions: win.chatPaneActions
                     paneActionsOn: win.chatPaneActionsOn
@@ -5350,9 +5361,9 @@ Window {
                     paneTab: win.chatTab
                     onPaneTabPicked: key => win.chatTab = key
                     onClosePane: win.side = ""
-                    onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
-                    onEditMessage: (id, text) => chatBackend.editMessage(id, text)
-                    onDeleteMessage: id => chatBackend.deleteMessage(id)
+                    onReact: (id, key, on) => Backends.chat.toggleReaction(id, key, on)
+                    onEditMessage: (id, text) => Backends.chat.editMessage(id, text)
+                    onDeleteMessage: id => Backends.chat.deleteMessage(id)
                 }
             }
         }
@@ -5371,9 +5382,9 @@ Window {
                     id: lobbyPane
                     anchors.fill: parent
                     pane: true; popout: true
-                    chatId: callBackend.callLobbyThread
+                    chatId: Backends.call.callLobbyThread
                     chatName: qsTr("Lobby")
-                    myName: backend.userName
+                    myName: Backends.core.userName
                     isGroup: true
                     messages: win.lobbyMessages
                     paneTitle: win.meetingChat ? qsTr("Meeting chat") : qsTr("Chat")
@@ -5395,9 +5406,9 @@ Window {
                     composeNoteMuted: win.lobby.length === 0
                     composeNote: win.lobby.length === 0 ? qsTr("Chat will be available when someone is waiting in the lobby.")
                         : qsTr("Messages you send are only visible to people currently in the lobby. They can view messages but not reply.")
-                    onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
-                    onEditMessage: (id, text) => chatBackend.editMessage(id, text)
-                    onDeleteMessage: id => chatBackend.deleteMessage(id)
+                    onReact: (id, key, on) => Backends.chat.toggleReaction(id, key, on)
+                    onEditMessage: (id, text) => Backends.chat.editMessage(id, text)
+                    onDeleteMessage: id => Backends.chat.deleteMessage(id)
                 }
             }
         }
@@ -5439,7 +5450,7 @@ Window {
                     onClicked: win.side = ""
                     Accessible.name: qsTr("Close Copilot")
                 }
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: theme.tableBorder; color: theme.divider }
             }
             Loader {
                 id: copilotLoader
@@ -5459,7 +5470,7 @@ Window {
                     // Teams' meeting window's shortcuts, as it lists them to
                     // the pane (measured 2026-11-18).
                     hostShortcuts: ["ctrl+.", "alt+/", "ctrl+e", "ctrl+/", "ctrl+shift+/", "ctrl+shift+7", "ctrl+g", "ctrl+n", "ctrl+shift+n", "ctrl+shift+f", "ctrl+,", "f1", "ctrl++", "ctrl+=", "ctrl+-", "ctrl+_", "ctrl+0", "ctrl+alt+shift+r", "alt+q", "ctrl+shift+t", "ctrl+\\", "ctrl+1", "ctrl+2", "ctrl+3", "ctrl+4", "ctrl+5", "ctrl+6", "ctrl+7", "ctrl+8", "ctrl+9", "ctrl+l", "ctrl+m", "ctrl+alt+t", "f6", "shift+f6", "ctrl+f6", "ctrl+shift+f6", "alt+left", "alt+right", "ctrl+h", "shift+esc", "f", "p", "del", "s", "r", "t", "e", "u", "q", "ctrl+j", "ctrl+o", "ctrl+alt+r", "alt+p", "alt+c", "alt+shift+r", "alt+1", "alt+2", "alt+3", "alt+4", "alt+5", "alt+6", "alt+7", "alt+8", "alt+9", "ctrl+alt+z", "ctrl+alt+u", "ctrl+alt+q", "ctrl+alt+b", "ctrl+alt+c", "ctrl+alt+a", "alt+pagedown", "alt+pageup", "ctrl+alt+down", "ctrl+alt+up", "ctrl+shift+s", "ctrl+shift+j", "ctrl+shift+r", "alt+shift+v", "f11", "ctrl+shift+p", "alt+shift++", "alt+shift+=", "alt+shift+-", "alt+shift+_", "alt+shift+0", "ctrl+f", "ctrl+alt+f", "ctrl+alt+w", "ctrl+alt+q", "ctrl+alt+enter", "ctrl+shift+enter", "ctrl+shift+a", "ctrl+shift+a", "ctrl+shift+a", "ctrl+shift+d", "ctrl+shift+d", "meta+shift+y", "alt+shift+a", "ctrl+shift+e", "ctrl+shift+space", "ctrl+shift+m", "ctrl+shift+u", "ctrl+shift+o", "ctrl+shift+y", "ctrl+shift+h", "ctrl+shift+k", "alt+shift+c", "ctrl+shift+l", "ctrl+alt+shift+s", "ctrl+space", "ctrl+alt+shift+1", "shift+esc", "ctrl+alt+k", "ctrl+alt+u", "ctrl+alt+m", "ctrl+alt+c", "alt+t", "alt+l", "ctrl+alt+shift+2", "ctrl+alt+shift+8"]
-                    hostThread: callBackend.callThreadId
+                    hostThread: Backends.call.callThreadId
                     hostContext: win.copilotLaunch.context
                     home: win.copilotLaunch.url
                     // Teams tells the app the meeting once it is up.
@@ -5494,8 +5505,8 @@ Window {
                     Component.onCompleted: win.transcriptPaneRef = transcriptPane
                     entries: win.transcript
                     roster: win.people
-                    meId: backend.userMri
-                    meName: backend.userName
+                    meId: Backends.core.userMri
+                    meName: Backends.core.userName
                     filterProfanity: win.accessibility.profanityFilterEnabled === true
                     captionsAvailable: !win.captionsOn
                     onClosed: win.side = ""
@@ -5569,10 +5580,10 @@ Window {
             sourceComponent: Component {
                 RoomRemotePane {
                     id: roomRemotePane
-                    remote: { try { return JSON.parse(callBackend.roomRemoteJson || "{}") } catch (e) { return ({}) } }
-                    onClosed: { callBackend.roomRemoteClose(); win.side = "" }
-                    onCommand: name => callBackend.roomRemoteCommand(name)
-                    onRetry: callBackend.roomRemoteOpen(win.roomRemoteId, remote.roomName || "")
+                    remote: { try { return JSON.parse(Backends.call.roomRemoteJson || "{}") } catch (e) { return ({}) } }
+                    onClosed: { Backends.call.roomRemoteClose(); win.side = "" }
+                    onCommand: name => Backends.call.roomRemoteCommand(name)
+                    onRetry: Backends.call.roomRemoteOpen(win.roomRemoteId, remote.roomName || "")
                 }
             }
         }
@@ -5597,7 +5608,7 @@ Window {
             anchors.fill: parent
             sourceComponent: WebApp {
                 showHeader: false; appName: "Q&A"; appId: "5db56dd0-534d-467b-aeda-d622bee2574a"; location: win.peer
-                home: win.qnaUrl(); teamsHost: true; deepNaa: false; hostThread: callBackend.callThreadId
+                home: win.qnaUrl(); teamsHost: true; deepNaa: false; hostThread: Backends.call.callThreadId
                 hostContext: ({ entityId: "", subEntityId: "" })
             }
         }
@@ -5736,7 +5747,7 @@ Window {
             onMoreAction: k => win.runMoreAction(k)
             handOrder: win.hands
             selfKey: win.selfId
-            peerKey: win.meeting ? "" : callBackend.callPeerId
+            peerKey: win.meeting ? "" : Backends.call.callPeerId
         }
     }
 
@@ -5761,18 +5772,18 @@ Window {
         roomNoticeDismissed = false
         if (roomNoticeCounted) return
         roomNoticeCounted = true
-        const n = parseInt(settingsBackend.setting("byodSdmUfdTriggerCount") || "0") || 0
+        const n = parseInt(Backends.settings.setting("byodSdmUfdTriggerCount") || "0") || 0
         roomNoticeBody = n < 3
-        if (n < 3) settingsBackend.setSetting("byodSdmUfdTriggerCount", String(n + 1))
+        if (n < 3) Backends.settings.setSetting("byodSdmUfdTriggerCount", String(n + 1))
     }
     onRoomModeChanged: if (roomMode) showRoomNotice()
     // A Teams Room's stage as its room remotes see it (Teams Rooms'
     // RemoteControllerCallState), and the layouts they ask for.
-    Binding { target: backend; property: "roomRemoteLayout"; value: win.layout; when: backend.roomMode }
-    Binding { target: backend; property: "roomRemoteContent"; value: win.shareShown; when: backend.roomMode }
+    Binding { target: Backends.core; property: "roomRemoteLayout"; value: win.layout; when: Backends.core.roomMode }
+    Binding { target: Backends.core; property: "roomRemoteContent"; value: win.shareShown; when: Backends.core.roomMode }
     Connections {
-        target: callBackend
-        enabled: backend.roomMode
+        target: Backends.call
+        enabled: Backends.core.roomMode
         function onRoomRemoteLayoutRequested(view) { win.layout = view }
     }
     Loader {
@@ -5802,17 +5813,17 @@ Window {
                     session: win.contentSession
                     board: win.contentState.board || ""
                     meetingType: win.contentMeetingType
-                    thread: callBackend.callThreadId
+                    thread: Backends.call.callThreadId
                     title: win.peer
                     presenterName: win.contentSession ? (win.contentSession.mine ? win.selfName : win.contentSession.presenterName) : ""
                     attendees: win.others.length + 1
                     pptLayout: win.pptStageLayout
                     pptCameoKey: win.pptCameoKey
-                    onPptNavigated: state => callBackend.contentShareState(state)
+                    onPptNavigated: state => Backends.call.contentShareState(state)
                     onBoardReported: (url, passThrough) => {
-                        callBackend.contentShareState(JSON.stringify(passThrough !== undefined && passThrough !== null
+                        Backends.call.contentShareState(JSON.stringify(passThrough !== undefined && passThrough !== null
                             ? { url: url, passThrough: passThrough } : { url: url }))
-                        callBackend.contentSaveBoard(win.contentKind, url)
+                        Backends.call.contentSaveBoard(win.contentKind, url)
                     }
                 }
                 VideoFrame {
@@ -5839,7 +5850,7 @@ Window {
     function viewMenuForTest(sub) {
         viewMenu.parent = barItem("ViewModeButton")
         viewMenu.open()
-        if (sub >= 0) viewMenuSubTimer.sub = sub, viewMenuSubTimer.start()
+        if (sub >= 0) { viewMenuSubTimer.sub = sub; viewMenuSubTimer.start() }
     }
     Timer {
         id: viewMenuSubTimer
@@ -5908,6 +5919,21 @@ Window {
         action: ""
         onDismissed: win.lockNoticeShown = false
     }
+    // The meeting's updates aren't reaching OST (TASK-0876): it can't show
+    // whether the meeting is being recorded, so it says so until a push
+    // comes.
+    RosterPushNotice {
+        id: rosterPushNotice
+        th: theme
+        missing: win.calls.callRosterPushesMissing
+        meeting: win.meeting
+        connected: win.calls.callState === "connected"
+        x: stage.x + (stage.width - width) / 2
+        topY: win.belowBar + 10.7
+        underHeight: recordingConsent.noticeHeight
+        z: 5
+        onAnnounce: text => win.contentItem.Accessible.announce(text, Accessible.Assertive)
+    }
     MutedNotice {
         id: recorderNotice
         visible: win.recorderFailure.length > 0
@@ -5923,6 +5949,15 @@ Window {
     // Teams' breakout rooms alerts ("Breakout rooms have been created.",
     // "We'll move you to your assigned room in 10 seconds." …).
     property var breakoutAlert: null
+    // The camera turned off near Teams' limit on video changes (TASK-1007):
+    // the notice stays until dismissed, the camera is on again, or the call
+    // ends, and a screen reader reads it out.
+    property bool cameraNetNotice: false
+    readonly property string cameraNetText: qsTr("Your camera was turned off to keep this call going. Teams ends a call after too many video changes. If you turn your camera on again, the call may end.")
+    function showCameraNetNotice() {
+        cameraNetNotice = true
+        contentItem.Accessible.announce(cameraNetText)
+    }
     function showBreakoutAlert(text, icon) { breakoutAlert = { text: text, icon: icon || "" }; breakoutAlertTimer.restart() }
     // Teams' MaskIdentitiesForRole alert (raiseAnonymizedAttendeesAlert),
     // once a call: an attendee hears their name is hidden; organizers and
@@ -5955,17 +5990,17 @@ Window {
     // room's calendar entry for the meeting's chat.
     RoomAutoExit {
         readonly property var entry: {
-            if (!backend.roomMode || !callBackend.callThreadId) return null
+            if (!Backends.core.roomMode || !Backends.call.callThreadId) return null
             let evs = []
-            try { evs = JSON.parse(calendarBackend.calendarJson || "[]") } catch (e) {}
-            return evs.find(ev => ev.join_url && decodeURIComponent(ev.join_url).indexOf(callBackend.callThreadId) >= 0) || null
+            try { evs = JSON.parse(Backends.calendar.calendarJson || "[]") } catch (e) {}
+            return evs.find(ev => ev.join_url && decodeURIComponent(ev.join_url).indexOf(Backends.call.callThreadId) >= 0) || null
         }
-        active: backend.roomMode && win.meeting && callBackend.callState === "connected"
+        active: Backends.core.roomMode && win.meeting && Backends.call.callState === "connected"
         alone: win.others.filter(p => p.active !== false).length === 0
         // The meeting's scheduled end: its details, else the room's calendar.
-        endMs: backend.roomMeetingEnd ? Date.parse(backend.roomMeetingEnd) : entry ? Date.parse(entry.end_utc) : 0
-        adhoc: !backend.roomMeetingEnd && !entry
-        onLeave: callBackend.hangUp()
+        endMs: Backends.core.roomMeetingEnd ? Date.parse(Backends.core.roomMeetingEnd) : entry ? Date.parse(entry.end_utc) : 0
+        adhoc: !Backends.core.roomMeetingEnd && !entry
+        onLeave: Backends.call.hangUp()
     }
     BreakoutInviteAlert {
         id: breakoutInviteCard
@@ -6052,6 +6087,7 @@ Window {
         || mismatchCard.visible || pptTakenAlert.visible || signAlert.visible || handAlert.visible
         || lowerHandAlert.visible || ledAlert.visible || breakoutCallAlert.visible || lobbyToast.visible
         || greenRoomAlert.visible || recordingConsent.noticeHeight > 0 || controlAlertCard.visible
+        || rosterPushNotice.visible
     NoMicAlert {
         id: noMicCard
         th: theme
@@ -6072,7 +6108,7 @@ Window {
         title: qsTr("Another user took control")
         text: qsTr("%1 is now in control of the presentation.").arg(takenBy)
         actionText: qsTr("Take back")
-        onAction: { win.pptTakenDismissed = takenBy; callBackend.contentTakeControl(win.contentSession.correlationId) }
+        onAction: { win.pptTakenDismissed = takenBy; Backends.call.contentTakeControl(win.contentSession.correlationId) }
         onDismissed: win.pptTakenDismissed = takenBy
     }
     // Teams' "Add interpreters for your meetings" (SignerMixin's
@@ -6142,7 +6178,7 @@ Window {
     Timer {
         running: win.meeting && win.live && win.handRaised && !win.muted && win.hasAudio && !win.lowerHandAsked && !lowerHandWait.running
         interval: 100; repeat: true
-        onTriggered: if (callBackend.micLevel() > 10) lowerHandWait.start()
+        onTriggered: if (Backends.call.micLevel() > 10) lowerHandWait.start()
     }
     Timer {
         id: lowerHandWait
@@ -6208,8 +6244,18 @@ Window {
         onDismissed: win.complianceAlert = null
     }
     CallAlert {
+        id: cameraNetAlert
+        visible: win.cameraNetNotice
+        x: stage.x + (stage.width - width) / 2
+        y: win.belowBar + 10.7
+        z: 7
+        text: win.cameraNetText
+        icon: "video-off-20"
+        onDismissed: win.cameraNetNotice = false
+    }
+    CallAlert {
         id: breakoutCallAlert
-        visible: !!win.breakoutAlert
+        visible: !!win.breakoutAlert && !win.cameraNetNotice
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
         z: 6
@@ -6390,7 +6436,7 @@ Window {
                                 Accessible.name: qsTr("Resume")
                             }
                         }
-                        CallBarButton { icon: "call-chat"; label: qsTr("Chat"); tip: qsTr("Chat"); onClicked: if (win.heldMeeting) chatBackend.openChatWindow(win.heldMeeting.thread) }
+                        CallBarButton { icon: "call-chat"; label: qsTr("Chat"); tip: qsTr("Chat"); onClicked: if (win.heldMeeting) Backends.chat.openChatWindow(win.heldMeeting.thread) }
                         CallBarButton { icon: "call-people"; label: qsTr("People"); enabled: false }
                         CallBarButton { icon: "call-raise"; label: qsTr("Raise"); enabled: false }
                         CallBarButton { icon: "call-react"; label: qsTr("React"); enabled: false }
@@ -6399,14 +6445,14 @@ Window {
                         CallBarButton { icon: "call-notes"; label: qsTr("Notes"); enabled: false }
                         CallBarButton { icon: "call-rooms"; label: qsTr("Rooms"); tip: qsTr("Breakout rooms"); checked: heldWindow.roomsShown; onClicked: heldWindow.roomsShown = !heldWindow.roomsShown }
                         CallBarButton { icon: "call-apps"; label: qsTr("Apps"); enabled: false }
-                        Rectangle { width: 17; height: 60; color: "transparent"; Rectangle { anchors.centerIn: parent; width: 0.67; height: 32; color: theme.divider } }
+                        Rectangle { width: 17; height: 60; color: "transparent"; Rectangle { anchors.centerIn: parent; width: theme.tableBorder; height: 32; color: theme.divider } }
                         CallBarButton { icon: "call-camera-off-filled"; label: qsTr("Camera"); strong: true; split: true; enabled: false }
                         CallBarButton { icon: "call-mic-off-filled"; label: qsTr("Mic"); strong: true; split: true; enabled: false }
                         CallBarButton { icon: "call-share-filled"; label: qsTr("Share"); strong: true; enabled: false }
-                        Rectangle { width: 17; height: 60; color: "transparent"; Rectangle { anchors.centerIn: parent; width: 0.67; height: 32; color: theme.divider } }
-                        CallBarButton { icon: "call-leave-filled"; label: qsTr("Leave"); strong: true; iconColor: theme.hc("#B10E1C", "#FFFFFF"); tip: qsTr("Leave"); onClicked: callBackend.leaveHeldMeeting() }
+                        Rectangle { width: 17; height: 60; color: "transparent"; Rectangle { anchors.centerIn: parent; width: theme.tableBorder; height: 32; color: theme.divider } }
+                        CallBarButton { icon: "call-leave-filled"; label: qsTr("Leave"); strong: true; iconColor: theme.hc("#B10E1C", "#FFFFFF"); tip: qsTr("Leave"); onClicked: Backends.call.leaveHeldMeeting() }
                     }
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: theme.tableBorder; color: theme.divider }
                 }
                 Item {
                     y: heldBar.height; width: parent.width - (heldWindow.roomsShown ? 360 : 0); height: parent.height - y
@@ -6642,7 +6688,7 @@ Window {
     }
     BreakoutCsvDialog {
         id: csvDialog
-        onDownloadTemplate: callBackend.breakoutAction("csv_template", "{}")
+        onDownloadTemplate: Backends.call.breakoutAction("csv_template", "{}")
         onPicked: path => {
             // Rooms with people in them: Teams asks before replacing them.
             if (win.breakoutRooms.some(r => (r.invitees || []).length > 0)) { csvOverwriteAsk.path = path; csvOverwriteAsk.open() }
@@ -6773,7 +6819,7 @@ Window {
                     color: theme.text
                 }
                 HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: backend.copyText(win.parkCode) }
+                TapHandler { onTapped: Backends.core.copyText(win.parkCode) }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Copy code %1").arg(win.parkCode)
             }
@@ -6825,7 +6871,7 @@ Window {
                 font.family: theme.font; font.pixelSize: 12
                 lineHeight: win.e2ee ? 20 : 16; lineHeightMode: Text.FixedHeight
                 color: theme.textSecondary
-                onLinkActivated: l => backend.openExternal(l)
+                onLinkActivated: l => Backends.core.openExternal(l)
                 HoverHandler { cursorShape: encryptionText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 Accessible.name: win.e2ee ? qsTr("Learn more about OST End-to-end encryption") : qsTr("Learn more about OST data encryption")
             }
@@ -6881,6 +6927,7 @@ Window {
                     // Teams opens its Video effects and settings pane.
                     onMoreVideoSettings: { videoEffectsPaneHolder.made = true; win.videoEffectsPaneRef.tab = "effects"; win.side = "video" }
                     onMoreAvatarSettings: { videoEffectsPaneHolder.made = true; win.videoEffectsPaneRef.tab = "avatars"; win.side = "video" }
+                    onStyleMyRoom: { videoEffectsPaneHolder.made = true; win.videoEffectsPaneRef.tab = "effects"; win.videoEffectsPaneRef.styleMyRoomOpen = true; win.side = "video" }
                     onTurnOnVideo: if (!win.cameraOn) win.pressCamera()
                     onTurnOffVideo: if (win.cameraOn) win.pressCamera()
                 }
@@ -6961,17 +7008,18 @@ Window {
     // A reaction on someone's tile: Teams' 84 px picture, centred, its top
     // at the tile's middle, while it lasts.
     component ReactionShown: Loader {
+        id: reactionShown
         property string mri
         readonly property var reaction: { win.reactions; return win.reactionFor(mri) }
         active: !!reaction
         width: 84; height: 84
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
-        sourceComponent: ReactionSprite { call: win; name: parent && parent.reaction ? parent.reaction.name : ""; tone: parent && parent.reaction ? parent.reaction.tone : 0; size: 84 }
+        sourceComponent: ReactionSprite { call: win; name: reactionShown.reaction ? reactionShown.reaction.name : ""; tone: reactionShown.reaction ? reactionShown.reaction.tone : 0; size: 84 }
     }
 
     component Divider: Item {
         width: 17; height: 60
-        Rectangle { x: 8; y: 13.5; width: 0.67; height: 33; color: theme.stroke }
+        Rectangle { x: 8; y: 13.5; width: theme.tableBorder; height: 33; color: theme.stroke }
     }
 
     // View: Teams' layout menu (measured on winpc): 230 px list in a
@@ -7116,13 +7164,7 @@ Window {
     onShareShownChanged: callZoom.forget()
     // Teams' ZoomInScreenSharing … ZoomPanContentRight (Alt+Shift with +
     // or =, - or _, 0, the arrows, and the keypad's + - 0).
-    Shortcut { sequences: ["Alt+Shift+=", "Alt+Shift++", "Alt++"]; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.zoomIn() }
-    Shortcut { sequences: ["Alt+Shift+-", "Alt+Shift+_", "Alt+_"]; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.zoomOut() }
-    Shortcut { sequences: ["Alt+Shift+0", "Alt+Shift+)", "Alt+)"]; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.reset() }
-    Shortcut { sequence: "Alt+Shift+Up"; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.panBy(0, -1) }
-    Shortcut { sequence: "Alt+Shift+Down"; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.panBy(0, 1) }
-    Shortcut { sequence: "Alt+Shift+Left"; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.panBy(-1, 0) }
-    Shortcut { sequence: "Alt+Shift+Right"; enabled: !!win.viewedZoom; onActivated: win.viewedZoom.panBy(1, 0) }
+    ShareZoomKeys { zoom: win.viewedZoom }
     function announceActiveSpeaker() {
         const id = win.speakerId
         const p = !id ? null : (id === win.selfId ? { name: win.selfName } : win.others.find(o => o.id === id))
@@ -7155,7 +7197,7 @@ Window {
     property bool talkHeld: false
     readonly property bool pushToTalkOn: {
         let s = {}
-        try { s = JSON.parse(settingsBackend.settingsJson || "{}") } catch (e) {}
+        try { s = JSON.parse(Backends.settings.settingsJson || "{}") } catch (e) {}
         return String((s.props || {}).enablePushToTalk) !== "false"
     }
     property Item talkFocusBefore: null
@@ -7292,7 +7334,7 @@ Window {
         if (n === "ChatBubblesButton") return chatBubblesSuppressed ? { label: qsTr("Show chat bubbles"), icon: "nmc-bubbles" }
                                                                    : { label: qsTr("Don't show chat bubbles"), icon: "nmc-bubbles-off" }
         if (n === "ToggleHideMyselfButton") return hideMe ? { label: qsTr("Unhide me"), icon: "nmc-show-me" } : { label: qsTr("Hide me"), icon: "nmc-hide-me" }
-        if (n === "CameraEffectsButton") return { label: qsTr("Video effects and settings"), icon: "nmc-effects", checked: side === "video" }
+        if (n === "CameraEffectsButton") return { label: effectsLabel(), icon: "nmc-effects", checked: side === "video" }
         if (n === "AudioSettingsButton") return { label: qsTr("Audio settings"), icon: "nmc-audio", checked: side === "audio" }
         if (n === "ByodMeetingRoomModeButton") return { label: qsTr("Optimize for room"), icon: "nmc-room", checked: roomMode }
         if (n === "ReportMeetingButton") return { label: qsTr("Report a concern"), icon: "nmc-report" }
@@ -7866,11 +7908,11 @@ Window {
                         color: kh.pressed ? theme.selected : kh2.hovered ? theme.rowHover : "transparent"
                         Column {
                             anchors.centerIn: parent
-                            Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: modelData[0]; font.family: theme.font; font.pixelSize: 20; color: theme.onFill(hcFill9, theme.text) }
-                            Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: modelData[1]; font.family: theme.font; font.pixelSize: 10; color: theme.onFill(hcFill9, theme.textSecondary); visible: text.length > 0 }
+                            Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: hcFill9.modelData[0]; font.family: theme.font; font.pixelSize: 20; color: theme.onFill(hcFill9, theme.text) }
+                            Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: hcFill9.modelData[1]; font.family: theme.font; font.pixelSize: 10; color: theme.onFill(hcFill9, theme.textSecondary); visible: text.length > 0 }
                         }
                         HoverHandler { id: kh2; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { id: kh; onTapped: dialPad.press(modelData[0]) }
+                        TapHandler { id: kh; onTapped: dialPad.press(hcFill9.modelData[0]) }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Dial %1").arg(modelData[0])
                     }
@@ -7899,6 +7941,7 @@ Window {
     // Consulting by call: the held call's banner with the consult call's
     // state and Teams' Transfer, Merge Calls and End consult.
     Rectangle {
+        id: consultBanner
         visible: !!win.consultCall && win.live
         z: 5
         anchors { top: bar.bottom; topMargin: 12; horizontalCenter: stage.horizontalCenter }
@@ -7912,10 +7955,10 @@ Window {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
-                text: parent.parent.consultState === "calling" ? qsTr("Calling %1…").arg(parent.parent.who)
-                    : parent.parent.consultState === "transferring" ? qsTr("Transferring to %1").arg(parent.parent.who)
-                    : parent.parent.consultState === "merging" ? qsTr("Merging calls...")
-                    : qsTr("Consulting with %1", "calling:kbasbnmza").arg(parent.parent.who)
+                text: consultBanner.consultState === "calling" ? qsTr("Calling %1…").arg(consultBanner.who)
+                    : consultBanner.consultState === "transferring" ? qsTr("Transferring to %1").arg(consultBanner.who)
+                    : consultBanner.consultState === "merging" ? qsTr("Merging calls...")
+                    : qsTr("Consulting with %1", "calling:kbasbnmza").arg(consultBanner.who)
                 font.family: theme.font; font.pixelSize: theme.base; color: theme.text
             }
             Repeater {
@@ -7934,7 +7977,7 @@ Window {
                     border.color: modelData.primary ? "transparent" : theme.stroke
                     Text {
                         id: cLabel
-                        anchors.centerIn: parent; textFormat: Text.PlainText; text: modelData.label
+                        anchors.centerIn: parent; textFormat: Text.PlainText; text: hcFillC.modelData.label
                         color: !parent.usable ? theme.disabled : parent.modelData.primary ? theme.onFill(hcFillC, "white") : theme.text
                         font.family: theme.font; font.pixelSize: theme.base; font.weight: parent.modelData.primary ? Font.DemiBold : Font.Normal
                     }
@@ -8010,7 +8053,7 @@ Window {
     // The bar's controls (see barComponent), with Teams' labels and
     // tooltips (titles and shortcuts as Teams shows them).
     // Compact: 9 wide, the line 4 in and 21.6 tall.
-    Component { id: barDivider; Item { width: win.ubarDivider; height: bar.height; Rectangle { x: win.compactBar ? 4 : 8; y: win.compactBar ? 8.9 : 13.5; width: 0.67; height: win.compactBar ? 21.6 : 33; color: theme.stroke } } }
+    Component { id: barDivider; Item { width: win.ubarDivider; height: bar.height; Rectangle { x: win.compactBar ? 4 : 8; y: win.compactBar ? 8.9 : 13.5; width: theme.tableBorder; height: win.compactBar ? 21.6 : 33; color: theme.stroke } } }
     Component { id: cPopout; CallBarButton { icon: "call-popout"; label: qsTr("Pop out"); tip: qsTr("Pop out"); onClicked: win.runControl("PopoutContentButton") } }
     // Presenting a Whiteboard: Teams' whiteboard-sharing-controls, "Stop
     // sharing" (62 wide, measured 2026-11-18).
@@ -8083,7 +8126,7 @@ Window {
             { label: qsTr("Cameo"), checked: win.pptLayout === "Cameo", enabled: win.cameraOn && win.pptCameoDetected,
               tip: !win.cameraOn ? qsTr("Turn on your camera to select this layout") : !win.pptCameoDetected ? qsTr("Add your video feed to this slide to use Cameo.") : "" }
         ]
-        onPicked: i => { win.pptLayout = i === 1 ? "Cameo" : "ContentOnly"; callBackend.contentPptCameo(win.pptLayout === "Cameo") }
+        onPicked: i => { win.pptLayout = i === 1 ? "Cameo" : "ContentOnly"; Backends.call.contentPptCameo(win.pptLayout === "Cameo") }
     }
     // Teams' "Stop presenting?" (400 x 205, measured 2026-11-18).
     ConfirmDialog {
@@ -8092,7 +8135,7 @@ Window {
         title: qsTr("Stop presenting?")
         body: qsTr("This will end the presentation for everyone. To switch presenters select Cancel so the next person can take control")
         confirmText: qsTr("Stop presenting")
-        onConfirmed: callBackend.contentShareStop()
+        onConfirmed: Backends.call.contentShareStop()
     }
     Component { id: cTransfer; CallBarButton { icon: "call-transfer"; label: qsTr("Transfer"); tip: qsTr("Transfer"); enabled: win.controlEnabled("CallTransferButtonV2"); checked: picker.visible && picker.mode === "transfer"; onClicked: win.runControl("CallTransferButtonV2") } }
     Component { id: cConsult; CallBarButton { icon: "consult"; label: qsTr("Consult"); tip: qsTr("Consult then transfer"); enabled: win.controlEnabled("CallConsultativeTransferButtonV2"); checked: picker.visible && picker.mode === "consult"; onClicked: win.runControl("CallConsultativeTransferButtonV2") } }
@@ -8113,7 +8156,7 @@ Window {
         cancelText: qsTr("Cancel")
         confirmText: qsTr("Merge", "calling:kaqwwrroz")
         buttonsY: 167 + 52 * Math.max(0, win.heldCalls.length - 1)
-        onConfirmed: callBackend.mergeHeldCall(win.mergeChoice)
+        onConfirmed: Backends.call.mergeHeldCall(win.mergeChoice)
         Repeater {
             model: win.heldCalls
             delegate: Rectangle {
@@ -8211,7 +8254,7 @@ Window {
             icon: entry.icon; label: entry.label; tip: entry.label
             checked: !!entry.checked
             enabled: entry.enabled !== false
-            premium: backend.personalAccount && ctl === "RecordingButton" && !win.recording
+            premium: Backends.core.personalAccount && ctl === "RecordingButton" && !win.recording
             // Facilitator: a split button, its chevron's menu (Enable voice).
             split: ctl === "FacilitatorButton" && win.facilitatorItems.length > 0
             chevronLabel: qsTr("More options for %1").arg(entry.label)
@@ -8772,7 +8815,7 @@ Window {
         running: win.state === "connected" && !win.testCall && win.hasAudio && !win.streaming
         onRunningChanged: if (!running) win.reconnecting = false
         onTriggered: {
-            var age = callBackend.callMediaPathAgeMs()
+            var age = Backends.call.callMediaPathAgeMs()
             // No path watched (none yet, or the call back from a waiting
             // or consult call): nothing to hold on for.
             if (age < 0) { win.reconnecting = false; return }
@@ -8788,10 +8831,10 @@ Window {
                 console.info("RECONNECT: gave up; the call dropped")
                 win.reconnecting = false
                 win.dropPeer = win.peer
-                win.dropPeerId = callBackend.callPeerId
-                win.dropThread = callBackend.callThreadId
+                win.dropPeerId = Backends.call.callPeerId
+                win.dropThread = Backends.call.callThreadId
                 win.retryReason = win.meeting ? "networkReconnectMeeting" : "networkReconnect"
-                callBackend.hangUp()
+                Backends.call.hangUp()
             }
         }
     }
@@ -8873,7 +8916,7 @@ Window {
         // Excel Live asks first (Teams' "Share with all participants?").
         if (kind === "excel" && !confirmed) { meetingFileShareDialog.file = file; meetingFileShareDialog.open(); return }
         const people = others.map(p => String(p.id || "")).filter(i => i.indexOf("8:orgid:") === 0).map(i => i.slice(8))
-        callBackend.contentShareStart(kind, JSON.stringify({ url: file.url || "", driveId: file.driveId || file.drive_id || "", itemId: file.itemId || file.id || "", people: people }))
+        Backends.call.contentShareStart(kind, JSON.stringify({ url: file.url || "", driveId: file.driveId || file.drive_id || "", itemId: file.itemId || file.id || "", people: people }))
     }
     MeetingFileShareDialog {
         id: meetingFileShareDialog
@@ -8893,7 +8936,7 @@ Window {
         t.y = bar.y + bar.height - 0.7
         t.open()
         // PowerPoint Live's and Excel Live's recent files (Office's MRU).
-        callBackend.contentRecentLoad()
+        Backends.call.contentRecentLoad()
     }
     function shareTrayForTest() { return needShareTray() }
     function contentStageForTest() { return contentStage }
@@ -8916,7 +8959,7 @@ Window {
                     onPickMode: m => win.setPresenterMode(m)
                     onPickBackground: b => win.setPresenterBackground(JSON.stringify(b))
                     onContentCamera: type => contentCameraDialog.openFor(type)
-                    onWhiteboard: { close(); callBackend.contentShareStart("whiteboard", "{}") }
+                    onWhiteboard: { close(); Backends.call.contentShareStart("whiteboard", "{}") }
                     pptFiles: (win.contentState.recent || {}).ppt || []
                     excelFiles: (win.contentState.recent || {}).excel || []
                     onOfficeFile: (kind, file) => { close(); win.startOfficeLive(kind, file) }
@@ -8949,7 +8992,7 @@ Window {
     // content, as the screen does.
     ContentCameraDialog {
         id: contentCameraDialog
-        onShare: device => callBackend.startContentCamera(device)
+        onShare: device => Backends.call.startContentCamera(device)
     }
     function contentCameraDialogForTest() { return contentCameraDialog }
     function sharingBarForTest() { return sharingBarLoader.item }
@@ -8963,7 +9006,7 @@ Window {
     // 1:1 calls too (Teams desktop's, measured 2026-12-03: the same bar,
     // Give control among it).
     /// Teams' "Go to the sharing toolbar" (Ctrl+Shift+Space, global).
-    function goToSharingToolbar() { if (sharingBarLoader.item) sharingBarLoader.item.goToToolbar() }
+    function goToSharingToolbar() { if (sharingBarLoader.item) (sharingBarLoader.item as SharingControlBar).goToToolbar() }
     Loader {
         id: sharingBarLoader
         active: win.sharing
@@ -8982,7 +9025,7 @@ Window {
         body: th ? qsTr("%n attendees will enter and watch the event at a slight delay.", "", win.attendeeCount)
                  : qsTr("%n attendees will enter the meeting", "", win.attendeeCount)
         confirmText: th ? qsTr("Start event") : qsTr("Start meeting")
-        onConfirmed: callBackend.setEventLive(true)
+        onConfirmed: Backends.call.setEventLive(true)
     }
     ConfirmDialog {
         id: endEventDialog
@@ -8990,15 +9033,15 @@ Window {
         body: win.isEvent ? qsTr("This will end the event for all attendees and return organizers and presenters to the Green Room.")
                           : qsTr("This will end the meeting for all attendees and return organizers and presenters to the Green Room.")
         confirmText: win.isEvent ? qsTr("End event for all attendees") : qsTr("End meeting")
-        onConfirmed: callBackend.setEventLive(false)
+        onConfirmed: Backends.call.setEventLive(false)
     }
     property int eventFailures: 0
-    function startEventForTest() { startEventDialog.close(); callBackend.setEventLive(true) }
+    function startEventForTest() { startEventDialog.close(); Backends.call.setEventLive(true) }
     function closeInviteForTest() { inviteDialog.close() }
     function restartEventForTest() { restartEventAsk.open(); return { title: restartEventAsk.title, body: restartEventAsk.body, confirm: restartEventAsk.confirmText } }
     function confirmRestartForTest() { restartEventAsk.close(); restartEventAsk.confirmed() }
     function streamForTest() { return { playing: streamPlayer.playing, waiting: streamPlayer.waiting, error: streamPlayer.error, staging: stagingScreen.visible } }
-    function endEventForTest() { endEventDialog.close(); callBackend.setEventLive(false) }
+    function endEventForTest() { endEventDialog.close(); Backends.call.setEventLive(false) }
     function leaveSplitForTest() { return leaveButton.split }
     function greenRoomAlertForTest() { return greenRoomAlert.visible }
     function greenRoomAlertTextForTest() { return { visible: greenRoomAlert.visible, text: greenRoomAlert.text, icon: greenRoomAlert.icon, waiting: win.recordingWaiting, w: greenRoomAlert.width, h: greenRoomAlert.height } }
@@ -9009,10 +9052,10 @@ Window {
         body: starting ? (win.eventFailures > 1 ? qsTr("Wait and try again later or ask another presenter or organizer to start the meeting for you.") : qsTr("Let's try starting the meeting again."))
                        : win.eventFailures > 1 ? qsTr("Wait and try again or ask another organizer to end it.") : (win.isEvent ? qsTr("Let's try ending the event again.") : qsTr("Let's try ending the meeting again."))
         confirmText: qsTr("Try again")
-        onConfirmed: callBackend.setEventLive(starting)
+        onConfirmed: Backends.call.setEventLive(starting)
     }
     Connections {
-        target: callBackend
+        target: Backends.call
         function onCallEventJsonChanged() {
             const f = win.liveEvent.failed || ""
             if (f) { win.eventFailures++; eventFailedDialog.starting = f === "start"; eventFailedDialog.open() }
@@ -9031,7 +9074,7 @@ Window {
     // covers the start alert, for a webinar's waiting attendees too
     // (measured on winpc 2026-11-19).
     property bool recordingWaitingClosed: false
-    readonly property string recordingWaiting: callBackend.callRecordingWaiting
+    readonly property string recordingWaiting: Backends.call.callRecordingWaiting
     onRecordingWaitingChanged: recordingWaitingClosed = false
     CallAlert {
         id: greenRoomAlert
@@ -9078,7 +9121,7 @@ Window {
     // viewer's notices).
     property var controlAlert: null
     Connections {
-        target: callBackend
+        target: Backends.call
         function onScreenControlNotice(kind, mri, name) {
             const n = name || qsTr("Someone")
             if (kind === "request") win.controlAlert = { kind: "request", text: qsTr("%1 is requesting control.").arg(n), mri: mri }
@@ -9120,7 +9163,7 @@ Window {
     signal qualityFeedback(string text, string details)
     signal qualitySurveyDone()
     function qualityCallKind() {
-        if ((callBackend.callPeerId || "").indexOf("4:") === 0) return "pstn"
+        if ((Backends.call.callPeerId || "").indexOf("4:") === 0) return "pstn"
         if (!meeting) return "oneToOne"
         // A chat's group call isn't a meeting (Teams' CQF call types).
         return scheduled || adhocMeeting ? "meeting" : "group"
@@ -9159,14 +9202,14 @@ Window {
                 // Only for a call that connected and that you ended.
                 if (!win.leftByMe || win.connectedMark <= 0) return
                 var sinceStart = Math.floor((Date.now() - (win.startedAt || win.connectedMark)) / 1000)
-                var shortJson = callBackend.callShortSurvey(kind, connectedMs, sinceStart)
+                var shortJson = Backends.call.callShortSurvey(kind, connectedMs, sinceStart)
                 if (!shortJson) return
                 win.qualityKind = kind
                 win.qualitySeconds = Math.floor(connectedMs / 1000)
                 win.qualitySurvey = JSON.parse(shortJson)
                 return
             }
-            var json = callBackend.callQualitySurvey(kind, win.canVideo)
+            var json = Backends.call.callQualitySurvey(kind, win.canVideo)
             if (!json) return
             win.qualityKind = kind
             win.qualitySeconds = win.seconds
@@ -9184,7 +9227,7 @@ Window {
             var all = (win.qualitySurvey.categories || []).reduce((a, c) => a.concat(c.items), [])
             var labels = reasons.map(r => r.indexOf("other: ") === 0 ? r.slice(7) : (all.find(i => i.id === r) || {}).label).filter(l => !!l)
             var text = (win.qualitySurvey["short"] ? "The call was short" : "The call quality had issues") + (labels.length ? ": " + labels.join("; ") : ".")
-            win.qualityFeedback(text, callBackend.callQualityDetails(win.qualityKind, win.qualitySeconds, JSON.stringify(reasons)))
+            win.qualityFeedback(text, Backends.call.callQualityDetails(win.qualityKind, win.qualitySeconds, JSON.stringify(reasons)))
         }
         onFinished: { win.qualitySurvey = null; win.qualitySurveyDone() }
     }

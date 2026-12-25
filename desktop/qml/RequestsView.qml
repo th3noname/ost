@@ -67,7 +67,7 @@ Rectangle {
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
-        Rectangle { y: 60; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { y: 60; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
         ListView {
             id: list
             y: 72; width: parent.width; height: parent.height - y
@@ -126,7 +126,7 @@ Rectangle {
             }
         }
     }
-    Rectangle { x: root.paneWidth; width: 0.67; height: parent.height; color: root.th.divider }
+    Rectangle { x: root.paneWidth; width: root.th.tableBorder; height: parent.height; color: root.th.divider }
     // Nothing picked yet: Teams free's picture (192, light or dark) and the
     // line 6 under it, centred under a header's height (61) in the rest.
     Item {

@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // OneDrive's Copilot pane (Home ▸ For you ▸ Summarize / Recap this
 // meeting), as Teams' OneDrive app opens it (measured on winpc 2026-11-26,
@@ -49,7 +50,7 @@ FluentSurface {
     /// The prefix of the console lines the host's isolated world sends:
     /// from the OS's random source, so the page's own code can't guess it
     /// and forge them (overall #17.2).
-    readonly property string nonce: "ostodsp" + backend.randomToken()
+    readonly property string nonce: "ostodsp" + Backends.core.randomToken()
     property string channelId: ""
     /// OneDrive's knowledge agent (TASK-0379), when your OneDrive enables
     /// it: {state, tools} from the backend, else null.
@@ -75,7 +76,7 @@ FluentSurface {
     /// Ask the backend for the data source of a file (none: your files).
     function askSource(driveId, itemId) {
         askTag = tag + "-" + (++asks)
-        backend.eventsRequest("odspChatSource", askTag, JSON.stringify({ drive_id: driveId, item_id: itemId }))
+        Backends.core.eventsRequest("odspChatSource", askTag, JSON.stringify({ drive_id: driveId, item_id: itemId }))
     }
     /// Copilot ▾ ▸ Ask a question (a folder's header): the chat about your
     /// files with none picked, as OneDrive opens it (captured on testpc1
@@ -224,7 +225,7 @@ FluentSurface {
     function restartReadyWait() { readyWait.restart() }
 
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             // Copilot's execute_plan: progress, then the result.
             if (id.indexOf(pane.tag + "-run-") === 0) { pane.kaReply(id, json); return }
@@ -248,7 +249,7 @@ FluentSurface {
         }
     }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onAppHostReply(id, json) {
             if (id.indexOf(pane.tag + ":") !== 0) return
             const cid = id.slice(pane.tag.length + 1)
@@ -275,7 +276,7 @@ FluentSurface {
         // (OdspCopilotWeb.qml, by its address: Qt WebEngine is loaded once
         // a web page is first shown; TASK-0492.)
         // (Unset when it goes: a Loader's initial properties serve one load.)
-        onActiveChanged: if (active && !item) setSource("OdspCopilotWeb.qml", { pane: pane, webProfile: webAppsProfile, appHost: appHostBackend, backend: backend }); else if (!active) source = ""
+        onActiveChanged: if (active && !item) setSource("OdspCopilotWeb.qml", { pane: pane, webProfile: webAppsProfile, appHost: Backends.appHost, backend: Backends.core }); else if (!active) source = ""
     }
     BusyIndicator { anchors.centerIn: parent; running: pane.open && (pane.state_ === "" || pane.state_ === "loading"); visible: running }
     Text {
@@ -315,7 +316,7 @@ FluentSurface {
         const t = tag + "-run-" + (++kaRunCount)
         const runs = Object.assign({}, kaRuns); runs[t] = toolId; kaRuns = runs
         console.info("ODSPCHAT execute_plan " + kaRunCount)
-        backend.eventsRequest("odspKaRun", t, JSON.stringify({ args: String(n.argsJSONString || "{}"), conversationId: String(n.conversationId || "") }))
+        Backends.core.eventsRequest("odspKaRun", t, JSON.stringify({ args: String(n.argsJSONString || "{}"), conversationId: String(n.conversationId || "") }))
     }
     function kaReply(id, json) {
         const progress = id.endsWith("#progress")

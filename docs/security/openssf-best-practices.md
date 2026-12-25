@@ -7,17 +7,36 @@ self-certification: the maintainer answers each criterion on
 bestpractices.dev, and this page is the evidence to answer it with. It was
 checked against the criteria in
 [criteria.yml](https://github.com/coreinfrastructure/best-practices-badge/blob/main/criteria/criteria.yml)
-(as of 2026-12-03; the Baseline controls as of 2026-12-08).
+(as of 2026-12-03; the Baseline controls as of 2026-12-08); the form's levels are as it read on 2026-12-22.
 
 **Status:** OST is project
 [17461](https://www.bestpractices.dev/projects/17461) on bestpractices.dev
 and has the **passing** badge (2026-12-03). **Silver** stops at 98%: its
 one unmet MUST is `crypto_weaknesses`, because Teams' media relays require
-MD5 for TURN authentication ([below](#security-and-analysis)). **Gold**
-can't be reached by a single-maintainer project (a second maintainer, a
-second person's review and a human security review are required); every
-other gold criterion is answered with its evidence. The
-[OpenSSF Baseline](#openssf-baseline) controls are answered as well.
+MD5 for TURN authentication ([below](#security-and-analysis)). The badge
+team answered [ossf/best-practices-badge#3181](https://github.com/ossf/best-practices-badge/issues/3181):
+under today's text Unmet is right, but not what they meant; [PR 3192](https://github.com/ossf/best-practices-badge/pull/3192) gives
+`crypto_weaknesses` the interoperable-protocol exception `crypto_working`
+has, and they don't count HMAC-SHA1 as a known serious weakness. Agreed in
+principle, waiting for [PR 3192](https://github.com/ossf/best-practices-badge/pull/3192): the answer stays Unmet until it is merged and
+live. The risks and mitigations its new text asks for are in
+[cryptography.md, "MD5 in TURN and HMAC-SHA1 in STUN"](cryptography.md#md5-in-turn-and-hmac-sha1-in-stun-risks-and-what-limits-them).
+**Gold** stands at 74% on the form (2026-12-22). Of its 6 unmet MUSTs:
+- **2 can't be met by a one-person project**, and stay **No**: a second
+  maintainer (`bus_factor`) and review by a person other than the author on
+  half of the changes (`two_person_review`). Automated reviews aren't
+  people, so they aren't stretched to count.
+- **1 hasn't been done yet**: `security_review`. No human security review
+  has been done; the December 2026 review was by an AI tool, which doesn't
+  count. The criterion allows the project's own members to do it.
+- **1 waits on the badge team**: `achieve_silver`, through
+  `crypto_weaknesses`: agreed in principle, waiting for PR 3192 (above).
+- **2 are work in progress**: 90% of lines (`test_statement_coverage90`, at
+  89.04%) and 80% of branches (`test_branch_coverage80`, at 78.06%), TASK-0657.
+
+Every other gold criterion is answered with its evidence. The
+[OpenSSF Baseline](#openssf-baseline) controls are answered as well: level
+1 and level 2 are at 100% on the form (2026-12-22).
 [What's missing](#whats-missing-for-silver-and-gold) lists each gap and who
 can close it. A few criteria are statements about the
 maintainers themselves (secure-design knowledge, response times, 2FA),
@@ -43,7 +62,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `sites_https` | MUST | Yes | Everything is on github.com (repository, releases, wiki, discussions), HTTPS only |
 | `discussion`: searchable, URL-addressable discussion | MUST | Yes | [Issues](https://github.com/RandyNorthrup/ost/issues), [Discussions](https://github.com/RandyNorthrup/ost/discussions) |
 | `english` | SHOULD | Yes | Documentation and issues in English |
-| `maintained` | MUST | Yes | Commits and releases every week (0.4.0–0.6.0 in November–December 2026) |
+| `maintained` | MUST | Yes | Commits and releases every week (0.4.0–0.6.6 in November–December 2026) |
 
 ### Change control
 
@@ -81,7 +100,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `build_floss_tools` | SHOULD | Yes | Rust, Qt, GCC/Clang, CMake: all FLOSS |
 | `test`: an automated test suite, documented | MUST | Yes | `cargo test` (engine, desktop backend, video effects), `node --test desktop/tests/*.test.mjs`; [CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test) |
 | `test_invocation`: the standard way | SHOULD | Yes | `cargo test`, `node --test` |
-| `test_most`: most of the code | SUGGESTED | Partly | The Rust code mostly is: the unit tests cover 87.27% of the lines of app code that can run in CI and 69.88% of all of its app code; the tests themselves aren't counted (cargo-llvm-cov, the Coverage workflow, 2026-12-11, Coverage run 48889669143; [coverage.md](../testing/coverage.md)). The QML interface (about 172k lines) is not yet measured: FLOSS QML coverage tools exist ([qoverage](https://github.com/SanderVocke/qoverage)) but are immature, and a qoverage trial found them unable to measure OST's QML ([coverage.md](../testing/coverage.md#qml)). Until then QML is checked with the test harness, much of it by hand rather than in CI, and its JavaScript modules by Node tests. So the code as a whole isn't mostly covered by automated tests yet |
+| `test_most`: most of the code | SUGGESTED | Partly | The Rust code mostly is: the unit tests cover 89.04% of the lines of app code that can run in CI and 73.93% of all of its app code; the tests themselves aren't counted (cargo-llvm-cov, the Coverage workflow, 2026-12-22, main 38f7350fc, Coverage run 50943343108; [coverage.md](../testing/coverage.md)). The QML interface (about 172k lines) is not yet measured: FLOSS QML coverage tools exist ([qoverage](https://github.com/SanderVocke/qoverage)) but are immature, and a qoverage trial found them unable to measure OST's QML ([coverage.md](../testing/coverage.md#qml)). Until then QML is checked with the test harness, much of it by hand rather than in CI, and its JavaScript modules by Node tests. So the code as a whole isn't mostly covered by automated tests yet |
 | `test_continuous_integration` | SUGGESTED | Yes | [.github/workflows/ci.yml](../../.github/workflows/ci.yml): every push and pull request |
 | `test_policy`: tests added with new functionality | MUST | Yes | [CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test): "Tests come with the change" |
 | `tests_are_added`: evidence the policy is followed | MUST | Yes | Changes land with their tests, e.g. TASK-0462 (12b79502: app host hardening, `desktop/tests/media_gate.test.mjs`), TASK-0483 (e451434a), TASK-0470 (420a5663); `git log --diff-filter=A -- desktop/tests` lists more, and the Rust tests sit in each module's `#[cfg(test)]` |
@@ -101,7 +120,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `crypto_floss` | MUST | Yes | OpenSSL (Apache-2.0), RustCrypto (MIT/Apache-2.0) |
 | `crypto_keylength`: NIST minimum key lengths by default | MUST | Yes | TLS keys and suites from the system OpenSSL's defaults (which meet NIST 2030 minimums; Microsoft's endpoints pick P-384/P-521 and AES-256-GCM); call media uses AEAD_AES_256_GCM SRTP with ECDSA P-384 DTLS certificates and P-384 ECDHE, as Teams accepts, with AES-128-CM only for a peer without it; release signatures are ML-DSA-87 ([cryptography.md](cryptography.md)) |
 | `crypto_working`: no broken algorithms by default | MUST | Yes | MD5 and HMAC-SHA1 appear only where the protocol requires them: TURN's long-term credential key (RFC 5766: MD5 of user, realm and password, a key derivation, not a signature) and STUN/SRTP message authentication (HMAC-SHA1, still unbroken as a MAC). Neither is used for anything else. |
-| `crypto_weaknesses`: no algorithms with known serious weaknesses | SHOULD | Partly | As in [silver](#security-and-analysis): MD5 (TURN's credential key) and HMAC-SHA1 (STUN) are required by the protocols Microsoft's media servers use; OST can't choose others |
+| `crypto_weaknesses`: no algorithms with known serious weaknesses | SHOULD | Partly | As in [silver](#security-and-analysis): MD5 (TURN's credential key) and HMAC-SHA1 (STUN) are required by the protocols Microsoft's media servers use; OST can't choose others. Agreed in principle, waiting for [PR 3192](https://github.com/ossf/best-practices-badge/pull/3192) (the interoperable-protocol exception, from [ossf/best-practices-badge#3181](https://github.com/ossf/best-practices-badge/issues/3181)); risks and mitigations in [cryptography.md, "MD5 in TURN and HMAC-SHA1 in STUN"](cryptography.md#md5-in-turn-and-hmac-sha1-in-stun-risks-and-what-limits-them) |
 | `crypto_pfs`: perfect forward secrecy for key agreement | SHOULD | Partly | TLS 1.2/1.3 with ECDHE for every service connection, offering the post-quantum hybrid X25519MLKEM768 first ([cryptography.md](cryptography.md#measured-tls-key-exchange)); WebRTC call media with DTLS-SRTP (ECDHE). Media keyed by SDES (Teams' desktop dialect) carries its keys in the TLS-protected signalling, which has no forward secrecy of its own. |
 | `crypto_password_storage` | MUST | N/A | OST never stores user passwords: sign-in is OAuth 2.0 in Microsoft's page; only tokens are kept, in the system keyring (SECURITY.md "Token storage") |
 | `crypto_random`: a cryptographically secure RNG for keys and nonces | MUST | Yes | `getrandom` (the OS CSPRNG) for SRTP keys, SDP crypto keys and other secrets (`src/calling/srtp.rs`, `src/calling/sdp.rs`) |
@@ -184,7 +203,7 @@ rows marked **No** below are MUST criteria that don't hold today.
 | `interfaces_current`: no deprecated APIs | SHOULD | Yes | Rust deprecation warnings fail CI (`-D warnings`) |
 | `automated_integration_testing` | MUST | Yes | CI's "Build and test" on every push and pull request, with a pass/fail report per job |
 | `regression_tests_added50`: regression tests for ≥ 50% of bug fixes in 6 months | MUST | Yes | The policy ([CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test)) asks for a test with every bug fix. Merged pull requests titled as fixes (2026-11-25 to 2026-12-03): #164, #181, #185, #191 and #194 added automated tests; #198 (a C++ shutdown crash) and #180 (remote control) were checked live; #2 was a formatting fix |
-| `test_statement_coverage80` | MUST | Yes | Rust statement (line) coverage of app code by the unit tests, measured with cargo-llvm-cov by the [Coverage workflow](../../.github/workflows/coverage.yml) on every push to `main`: **87.27%** of the app code that can run in CI, **69.88%** of all app code (2026-12-11, Coverage run 48889669143). Left out: the tests themselves (every `#[cfg(test)]` item, marked `coverage(off)` and checked by CI's Lint job, the `*_tests.rs` files and the test server); by the glue rule, the desktop's QObject and Qt-thread files whose decisions moved into measured `*_logic.rs` files; and by the hardware rule, the camera, audio-device, headset, Bluetooth, portal, live-call, scene-graph and logind files. [docs/testing/coverage.md](../testing/coverage.md) lists each file with its size and reason. The workflow fails below its floor (87.2%, on the first figure). QML (about 172k lines) is not measured ([coverage.md](../testing/coverage.md#qml)) |
+| `test_statement_coverage80` | MUST | Yes | Rust statement (line) coverage of app code by the unit tests, measured with cargo-llvm-cov by the [Coverage workflow](../../.github/workflows/coverage.yml) on every push to `main`: **89.04%** of the app code that can run in CI, **73.93%** of all app code (2026-12-22, main 38f7350fc, Coverage run 50943343108). Left out: the tests themselves (every `#[cfg(test)]` item, marked `coverage(off)` and checked by CI's Lint job, the `*_tests.rs` files and the test server); by the glue rule, the desktop's QObject and Qt-thread files whose decisions moved into measured `*_logic.rs` files; and by the hardware rule, the camera, audio-device, headset, Bluetooth, portal, live-call, scene-graph and logind files. [docs/testing/coverage.md](../testing/coverage.md) lists each file with its size and reason. The workflow fails below its floor (88.9%, on the first figure). QML (about 172k lines) is not measured ([coverage.md](../testing/coverage.md#qml)) |
 | `test_policy_mandated` | MUST | Yes | [CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test): "Tests come with the change" |
 | `tests_documented_added` | MUST | Yes | CONTRIBUTING.md "Test" and "Pull requests" |
 | `warnings_strict` | MUST | Yes | `-D warnings` in CI |
@@ -194,7 +213,7 @@ rows marked **No** below are MUST criteria that don't hold today.
 | Criterion | Level | Met | Evidence |
 |---|---|---|---|
 | `implement_secure_design` | MUST | Yes | [assurance-case.md "Secure design principles"](assurance-case.md#secure-design-principles) |
-| `crypto_weaknesses`: no algorithms with known serious weaknesses | MUST | **No** | Call media through Microsoft's relays depends on MD5: TURN's long-term credential key is MD5(username:realm:password) (RFC 5389/5766), and Teams' relays offer nothing else. On 2026-12-08 an unauthenticated Allocate to `worldaz.relay.teams.microsoft.com:3478` was answered with REALM `rtcmedia` and a NONCE, but no PASSWORD-ALGORITHMS attribute and no RFC 8489 nonce cookie, so the SHA-256 alternative isn't available. STUN's MESSAGE-INTEGRITY is HMAC-SHA1 by protocol (ICE, RFC 8445/8489). SRTP now uses AEAD_AES_256_GCM with Teams; HMAC-SHA1-80 remains only as the fallback for a peer without it ([cryptography.md](cryptography.md)). None of these uses depends on collision resistance, the property that is broken, but MD5 and SHA-1 are the algorithms the criterion names, so this stays **No** while Teams' relays require MD5. Everything OST chooses itself (TLS, its own hashes, token sealing, release signing) uses SHA-2 or stronger |
+| `crypto_weaknesses`: no algorithms with known serious weaknesses | MUST | **No** | Call media through Microsoft's relays depends on MD5: TURN's long-term credential key is MD5(username:realm:password) (RFC 5389/5766), and Teams' relays offer nothing else. On 2026-12-08 an unauthenticated Allocate to `worldaz.relay.teams.microsoft.com:3478` was answered with REALM `rtcmedia` and a NONCE, but no PASSWORD-ALGORITHMS attribute and no RFC 8489 nonce cookie, so the SHA-256 alternative isn't available. STUN's MESSAGE-INTEGRITY is HMAC-SHA1 by protocol (ICE, RFC 8445/8489). SRTP now uses AEAD_AES_256_GCM with Teams; HMAC-SHA1-80 remains only as the fallback for a peer without it ([cryptography.md](cryptography.md)). None of these uses depends on collision resistance, the property that is broken, but MD5 and SHA-1 are the algorithms the criterion names, so the answer stays **No** under today's text. The badge team agreed in [ossf/best-practices-badge#3181](https://github.com/ossf/best-practices-badge/issues/3181) that this isn't what the criterion means, and [PR 3192](https://github.com/ossf/best-practices-badge/pull/3192) gives it `crypto_working`'s interoperable-protocol exception; they don't count HMAC-SHA1 as a known serious weakness. Agreed in principle, waiting for [PR 3192](https://github.com/ossf/best-practices-badge/pull/3192): Met only once it is merged and live, citing [cryptography.md, "MD5 in TURN and HMAC-SHA1 in STUN"](cryptography.md#md5-in-turn-and-hmac-sha1-in-stun-risks-and-what-limits-them), which describes the risks and mitigations the new text requires. Everything OST chooses itself (TLS, its own hashes, token sealing, release signing) uses SHA-2 or stronger |
 | `crypto_algorithm_agility` | SHOULD | Partly | TLS negotiates among OpenSSL's suites; SRTP and TURN algorithms are fixed by Teams' protocols |
 | `crypto_credential_agility` | MUST | Yes | Tokens live in the system keyring (or a separate 0600 file, or the Flatpak's sealed file), apart from configuration and logs; signing out and in replaces them, no rebuild needed |
 | `crypto_used_network`: secure protocols only by default | SHOULD | Yes | Only encrypted protocols on the network: HTTPS for every service and Graph request (the shared client in [token_hosts.rs](../../src/auth/token_hosts.rs) is `https_only`), WSS for the Trouter socket, and SRTP (keys exchanged in the TLS signalling) for call media, which STUN/TURN only carry. The last plain-text path, Trouter turning an `http://` socket address from Microsoft's negotiate reply into `ws://`, is gone: `secure_ws_url` ([websocket.rs](../../src/trouter/websocket.rs)) opens the socket only as `wss://` at a Microsoft host and refuses `http://` and `ws://` (TASK-0467, [threat model TB1](threat-model.md#tb1-microsoft-services-over-tls)). OST's only HTTP listeners are bound to 127.0.0.1, for its own in-app pages |
@@ -202,7 +221,7 @@ rows marked **No** below are MUST criteria that don't hold today.
 | `crypto_certificate_verification` | MUST | Yes | reqwest with `native-tls`; nothing turns verification off ([threat model TB1](threat-model.md#tb1-microsoft-services-over-tls)); QtWebEngine verifies as Chromium does |
 | `crypto_verification_private` | MUST | Yes | Certificates are verified during the TLS handshake, before any request header (tokens) is sent |
 | `signed_releases` | MUST | Yes | Every release file and `SHA256SUMS` carry a Sigstore-signed build-provenance attestation; [SECURITY.md "Verifying a download"](../../SECURITY.md#verifying-a-download) says how to verify them (`gh attestation verify`). Signing is keyless (GitHub's workflow identity), so no private key sits on the download site |
-| `version_tags_signed` | SUGGESTED | From the next release | Release tags are signed with an SSH key, and release.yml refuses a `v*` tag that isn't signed by a key in `.github/release-tag-signers` on `main` ([release-signing.md](release-signing.md#signed-tags)). v0.5.0 and older were annotated but not signed and can't be re-tagged |
+| `version_tags_signed` | SUGGESTED | Yes, since v0.6.0 | Release tags are signed with an SSH key, and release.yml refuses a `v*` tag that isn't signed by a key in `.github/release-tag-signers` on `main` ([release-signing.md](release-signing.md#signed-tags)). v0.6.0 is the first signed tag; v0.5.0 and older were annotated but not signed and can't be re-tagged |
 | `input_validation`: allowlists for untrusted input | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/docs/security/input-validation.md lists every external input (service and Graph JSON, message and card HTML, card JSON and pictures, Trouter frames, call signalling, SDP and media, web-app `postMessage`, links and `msteams:` deep links, launch arguments, files, clipboard, drag and drop) with the allowlist or size, depth or time limit that checks it, the function that does, and its tests and fuzz targets. Every confirmed input-validation finding in the threat model's [risk register](threat-model.md#residual-risk-register) is fixed with tests (re-checked on 65c74e6f, TASK-0528); the parsers of network input are fuzzed weekly, and a CI lint keeps untrusted text out of QML rich text |
 | `hardening` | SHOULD | Yes | [hardening.md](hardening.md); the Flatpak sandbox; the Chromium sandbox stays on; release builds drop test hooks and debugging switches; distribution compiler hardening flags |
 | `assurance_case` | MUST | Yes | https://github.com/RandyNorthrup/ost/blob/main/docs/security/assurance-case.md (threat model, trust boundaries, design principles, CWE Top 25) |
@@ -211,11 +230,18 @@ rows marked **No** below are MUST criteria that don't hold today.
 
 ## Gold
 
-Gold needs silver plus these. **Not reachable today**: it needs silver
-(blocked by `crypto_weaknesses`), a second maintainer, review by a second
-person and a human security review. None of those can be met by a
-single-maintainer project with automated tools, and they're marked **No**
-rather than stretched.
+Gold needs silver plus these. **Not reachable today**: the form reads 74%
+(2026-12-22), with 6 MUSTs unmet.
+- **Not possible for a one-person project**: a second maintainer
+  (`bus_factor`) and review by a second person (`two_person_review`).
+  Automated tools can't stand in for a person, so they're marked **No**
+  rather than stretched.
+- **Not done yet**: a human security review (`security_review`). It may be
+  done by the project's own members; the December 2026 review was by an AI
+  tool, which doesn't count.
+- **Waiting on the badge team**: `achieve_silver`, blocked by `crypto_weaknesses` (agreed in principle, waiting for PR 3192)
+  ([ossf/best-practices-badge#3181](https://github.com/ossf/best-practices-badge/issues/3181)).
+- **In progress**: 90% of lines and 80% of branches (TASK-0657).
 
 | Criterion | Level | Met | Evidence |
 |---|---|---|---|
@@ -233,12 +259,12 @@ rather than stretched.
 | `build_reproducible` | MUST | Yes | As `build_repeatable`: [reproducible-builds.md](reproducible-builds.md), checked weekly by [reproducible.yml](../../.github/workflows/reproducible.yml) |
 | `test_invocation` | MUST | Yes | `cargo test` and `node --test`, the standard runners: https://github.com/RandyNorthrup/ost/blob/main/CONTRIBUTING.md#test |
 | `test_continuous_integration` | MUST | Yes | [ci.yml](../../.github/workflows/ci.yml) |
-| `test_statement_coverage90` | MUST | **No** | 87.27% of the lines of app code with the files in [coverage.md](../testing/coverage.md) left out, 69.88% of all app code; the tests themselves aren't counted (2026-12-11, Coverage run 48889669143). With test code counted, as before 2026-12-11, the same code read 90.15%; that figure isn't claimed. TASK-0657 adds tests toward 90% of app code |
-| `test_branch_coverage80` | MUST | **No** | Measured every night with nightly Rust: 76.56% of the branches of app code with the same files left out, 61.41% of all app code; the tests' own branches (their `assert!`s' failure arms) aren't counted (2026-12-11, Coverage run 48889669143) |
+| `test_statement_coverage90` | MUST | **No** | 89.04% of the lines of app code with the files in [coverage.md](../testing/coverage.md) left out (16,179 of 147,647 lines missed), 73.93% of all app code; the tests themselves aren't counted (2026-12-22, main 38f7350fc, Coverage run 50943343108). With test code counted, as before 2026-12-11, the code then read 90.15%; that figure isn't claimed. TASK-0657 adds tests toward 90% of app code, and TASK-0943 moves backend.rs's call-event decisions, its largest uncovered part, into tested functions |
+| `test_branch_coverage80` | MUST | **No** | Measured every night with nightly Rust: 78.06% of the branches of app code with the same files left out (6,031 of 27,485 missed), 63.03% of all app code; the tests' own branches (their `assert!`s' failure arms) aren't counted (2026-12-22, main 38f7350fc, Coverage run 50944804516). About 535 more branches are needed; TASK-0657 plans them with the lines |
 | `crypto_used_network` | MUST | Yes | As silver: no plain-text protocol remains (TASK-0467 removed the `ws://` fallback) |
 | `crypto_tls12` | MUST | Yes | As silver |
 | `hardened_site` | MUST | Yes | The site is github.com (repository, releases, wiki): it sends CSP, HSTS, `X-Content-Type-Options: nosniff` and `X-Frame-Options: deny` (re-checked 2026-12-08 on https://github.com/RandyNorthrup/ost) |
-| `security_review` within 5 years | MUST | **No** | The criterion needs human review that finds problems tools can't. In December 2026 an independent AI review (Google Antigravity CLI, Gemini) covered security, performance and the code overall; every finding was verified against the code, the confirmed ones were fixed (#159 to #213) and the [threat model](threat-model.md) was updated. That review was done by a tool, not a person, so it doesn't count |
+| `security_review` within 5 years | MUST | **No** | The criterion needs human review that finds problems tools can't. In December 2026 an independent AI review (Google Antigravity CLI, Gemini) covered security, performance and the code overall; every finding was verified against the code, the confirmed ones were fixed (#159 to #213) and the [threat model](threat-model.md) was updated. No human security review has been done; that review was by an AI tool, which doesn't count. The criterion allows the project's members to do it, so a human review by the maintainer would meet it |
 | `hardening` | MUST | Yes | As silver |
 | `dynamic_analysis` before every major release | MUST | Yes | release.yml fuzzes every target on the tagged commit (two minutes each, no cache) and publishes nothing unless that passes ([fuzzing.md](../fuzzing.md#in-ci)); fuzzing and sanitizers also run weekly. The gate exists since 2026-12-09; v0.5.0 was covered by the weekly fuzzing run on `main` the day before its tag |
 | `dynamic_analysis_enable_assertions` | SHOULD | Yes | Tests and fuzzing run with debug assertions |
@@ -298,7 +324,7 @@ blocked. Only the repository owner can bypass them.
 | OSPS-GV-01.01 people with access to sensitive resources | Yes | [GOVERNANCE.md, "Access to sensitive resources"](../../GOVERNANCE.md#access-to-sensitive-resources) |
 | OSPS-GV-01.02 roles and responsibilities | Yes | [GOVERNANCE.md, "Roles"](../../GOVERNANCE.md#roles) |
 | OSPS-GV-03.02 requirements for acceptable contributions | Yes | [CONTRIBUTING.md](../../CONTRIBUTING.md#pull-requests) ("Pull requests", "Code review") |
-| OSPS-LE-01.01 contributors assert their right on every commit | Once the DCO check is required | [CONTRIBUTING.md](../../CONTRIBUTING.md#developer-certificate-of-origin): every commit is signed off under the DCO, and CI's DCO check fails a pull request with a commit that isn't |
+| OSPS-LE-01.01 contributors assert their right on every commit | Yes | [CONTRIBUTING.md](../../CONTRIBUTING.md#developer-certificate-of-origin): every commit is signed off under the DCO, and the DCO check, a required check on `main`, fails a pull request with a commit that isn't |
 | OSPS-QA-03.01 status checks pass before merging | Yes | Branch rules: every CI check is required |
 | OSPS-QA-06.01 CI runs tests before a change is accepted | Yes | Build and test (the unit tests) and JavaScript tests are required checks |
 | OSPS-SA-01.01 design documentation | Yes | [architecture.md](../architecture.md) and the threat model's [system overview](threat-model.md#system-overview) |
@@ -338,16 +364,16 @@ blocked. Only the repository owner can bypass them.
 
 | Gap | Level | Who can close it |
 |---|---|---|
-| Statement coverage to 80% (`test_statement_coverage80`) | Silver | Done 2026-12-05 (TASK-0529..0537); on app code only (test code left out since 2026-12-11), 87.27% with the files in docs/testing/coverage.md left out and 69.88% of all app code; the Coverage workflow's floor keeps it |
-| MD5 in TURN and HMAC-SHA1 in STUN (`crypto_weaknesses`) | Silver | Not OST's choice: Teams' relays require them (re-checked 2026-12-08: no RFC 8489 SHA-256 offered). Stays **No** until Microsoft's relays offer SHA-256, and silver stays at 98% with it |
+| Statement coverage to 80% (`test_statement_coverage80`) | Silver | Done 2026-12-05 (TASK-0529..0537); on app code only (test code left out since 2026-12-11), 89.04% with the files in docs/testing/coverage.md left out and 73.93% of all app code (2026-12-22, Coverage run 50943343108); the Coverage workflow's floor (88.9%) keeps it |
+| MD5 in TURN and HMAC-SHA1 in STUN (`crypto_weaknesses`) | Silver | Not OST's choice: Teams' relays require them (re-checked 2026-12-08: no RFC 8489 SHA-256 offered). Agreed in principle, waiting for [PR 3192](https://github.com/ossf/best-practices-badge/pull/3192) (the interoperable-protocol exception); stays **No** until it is merged and live, then Met with [cryptography.md, "MD5 in TURN and HMAC-SHA1 in STUN"](cryptography.md#md5-in-turn-and-hmac-sha1-in-stun-risks-and-what-limits-them). Silver stays at 98% until then |
 | A second maintainer (`bus_factor`) | Silver (SHOULD), gold | The maintainer, per [GOVERNANCE.md](../../GOVERNANCE.md#becoming-a-maintainer) |
 | Review by a second person on half of the changes (`two_person_review`) | Gold | Needs a second human reviewer |
 | A non-author human approval of every change (OSPS-QA-07.01) | Baseline 3 | The same |
 | A VEX document (OSPS-VM-04.02) | Baseline 3 | Done 2026-12-09 (TASK-0653): [docs/security/vex](vex/README.md), attached to each release |
-| A human security review (`security_review`) | Gold | A person reviews the security requirements and boundaries (the December 2026 review was done by an AI tool) |
+| A human security review (`security_review`) | Gold | The maintainer (project members may do it) reviews the security requirements and boundaries; no human review has been done yet (the December 2026 review was by an AI tool, which doesn't count) |
 | Copyright and SPDX lines in every source file | Gold | Done (TASK-0648) |
 | "Good first issue" labels (`small_tasks`) | Gold | Done 2026-12-08: #321, #322, #323 |
-| 90% statement and 80% branch coverage | Gold | Contributors (TASK-0657), on app code only (test code left out): 87.27% of lines with the files in docs/testing/coverage.md left out and 69.88% of all app code; 76.56% and 61.41% of branches (2026-12-11, Coverage run 48889669143) |
+| 90% statement and 80% branch coverage | Gold | Contributors (TASK-0657), on app code only (test code left out): 89.04% of lines with the files in docs/testing/coverage.md left out and 73.93% of all app code (Coverage run 50943343108); 78.06% and 63.03% of branches (Coverage run 50944804516), 2026-12-22, main 38f7350fc. About 1,400 lines and 535 branches to go |
 | Fuzzing as a release gate (`dynamic_analysis`) | Gold | Done 2026-12-09: release.yml needs a fuzzing run on the tagged commit |
 
 ## OpenSSF Scorecard
@@ -392,7 +418,7 @@ These need the repository owner and can't be changed from a pull request.
    JavaScript tests, the linters, Release build refuses test-harness flags,
    Ubuntu 26.10 package) and CodeQL, with a pull request required (no
    approvals) and a code scanning ruleset that blocks on any new security
-   alert. Add **DCO** once it has run on a pull request after merging.
+   alert. **DCO** is required too.
    **Require branches to be up to date before merging** is still off.
    (CI's `changes` job skips these on a docs-only push after a passing run,
    and GitHub counts a skipped required check as passing, so this doesn't

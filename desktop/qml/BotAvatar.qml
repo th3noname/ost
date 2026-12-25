@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 
 // A bot's (agent's) picture, as Teams draws it on the call stage
@@ -59,7 +60,7 @@ Item {
     Image {
         id: src
         visible: false
-        source: { backend.emoticonsVersion; return backend.picture(String(root.source)) }
+        source: { Backends.core.emoticonsVersion; return Backends.core.picture(String(root.source)) }
         asynchronous: true
         sourceSize.width: Math.ceil(root.width * Math.max(1, Screen.devicePixelRatio))
         sourceSize.height: Math.ceil(root.height * Math.max(1, Screen.devicePixelRatio))

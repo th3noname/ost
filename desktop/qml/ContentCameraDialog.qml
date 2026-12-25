@@ -88,12 +88,12 @@ Popup {
 
     function openFor(t) {
         type = t
-        const d = JSON.parse(callBackend.videoDevices() || "{}")
+        const d = JSON.parse(Backends.call.videoDevices() || "{}")
         devices = d.devices || []
         device = d.current || (devices[0] ? devices[0].path : "")
         const m = {}
         for (const k of ["whiteboard", "document"]) {
-            const v = settingsBackend.setting("tmp.dont-show-again-" + k)
+            const v = Backends.settings.setting("tmp.dont-show-again-" + k)
             m[k] = v === "" ? true : v === "true"
         }
         showInfo = m
@@ -112,7 +112,7 @@ Popup {
         const was = !!fx.quadEnabled
         fx = { quadEnabled: o.quadEnabled, cleanupEnabled: o.cleanupEnabled, zoomEnabled: o.zoomEnabled,
                quadDetails: { normalizedQuad: o.normalizedQuad, quadStable: false } }
-        callBackend.contentCameraApply(JSON.stringify(o))
+        Backends.call.contentCameraApply(JSON.stringify(o))
         console.warn("CCAM apply", JSON.stringify(o))
         if (o.quadEnabled && !was) startDetection()
     }
@@ -127,13 +127,13 @@ Popup {
 
     function startPreview(withDefaults) {
         previewRunning = false
-        if (!callBackend.contentCameraOpen(device)) { console.warn("CCAM camera failed", device); return }
+        if (!Backends.call.contentCameraOpen(device)) { console.warn("CCAM camera failed", device); return }
         console.warn("CCAM preview", device, type)
         if (withDefaults) applyDefaults(type)
     }
-    function stopPreview() { stopDetection(); hideToast(); previewRunning = false; callBackend.contentCameraClose() }
+    function stopPreview() { stopDetection(); hideToast(); previewRunning = false; Backends.call.contentCameraClose() }
 
-    function state() { const s = callBackend.contentCameraState(); return s ? JSON.parse(s) : null }
+    function state() { const s = Backends.call.contentCameraState(); return s ? JSON.parse(s) : null }
     function stable(s) { return s && !s.pending && s.quadDetails.quadStable && !trivial(s.quadDetails.normalizedQuad) }
 
     function showToastNow(t) { toastText = t; toast = true }
@@ -215,7 +215,7 @@ Popup {
         const s = state() || fx
         const q = s.quadDetails && s.quadDetails.quadStable ? s.quadDetails.normalizedQuad : fullFrame
         stopDetection(); hideToast()
-        callBackend.contentCameraApply(JSON.stringify({ quadEnabled: false, zoomEnabled: !!s.zoomEnabled, cleanupEnabled: !!s.cleanupEnabled, normalizedQuad: q }))
+        Backends.call.contentCameraApply(JSON.stringify({ quadEnabled: false, zoomEnabled: !!s.zoomEnabled, cleanupEnabled: !!s.cleanupEnabled, normalizedQuad: q }))
         console.warn("CCAM share", device, JSON.stringify({ cleanup: !!s.cleanupEnabled, zoom: !!s.zoomEnabled, quad: q, stable: !!(s.quadDetails && s.quadDetails.quadStable) }))
         sharing = true
         close()
@@ -231,14 +231,14 @@ Popup {
         stopDetection(); hideToast()
         type = t
         console.warn("CCAM type", t, "info", infoView)
-        if (infoView) { previewRunning = false; callBackend.contentCameraClose(); return }
-        if (!callBackend.contentCameraState()) startPreview(true)
+        if (infoView) { previewRunning = false; Backends.call.contentCameraClose(); return }
+        if (!Backends.call.contentCameraState()) startPreview(true)
         else applyDefaults(t)
     }
     function pickCamera(path) {
         if (path === device) return
         device = path
-        callBackend.setCameraDevice(path)
+        Backends.call.setCameraDevice(path)
         console.warn("CCAM camera", path)
         if (!infoView) startPreview(true)
     }
@@ -260,7 +260,7 @@ Popup {
             say(qsTr("Edge detection turned off"))
         }
     }
-    function rotate() { callBackend.contentCameraRotate(); console.warn("CCAM rotate") }
+    function rotate() { Backends.call.contentCameraRotate(); console.warn("CCAM rotate") }
 
     Text {
         visible: false
@@ -608,7 +608,7 @@ Popup {
                             onTapped: {
                                 dontShow.checked = !dontShow.checked
                                 // Teams writes it at once: whether to show.
-                                settingsBackend.setSetting("tmp.dont-show-again-" + root.type, dontShow.checked ? "false" : "true")
+                                Backends.settings.setSetting("tmp.dont-show-again-" + root.type, dontShow.checked ? "false" : "true")
                                 console.warn("CCAM dont-show-again", root.type, dontShow.checked)
                             }
                         }
@@ -648,7 +648,7 @@ Popup {
             SettingsParts.Link {
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Learn more")
-                onClicked: backend.openExternal("https://aka.ms/AAdu0p9")
+                onClicked: Backends.core.openExternal("https://aka.ms/AAdu0p9")
             }
             Row {
                 anchors.right: parent.right

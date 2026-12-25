@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-12T00:07:00Z'
-updated_date: '2026-12-14T06:57:00Z'
+updated_date: '2026-12-24T18:40:00Z'
 labels:
   - parity
   - desktop
@@ -57,6 +57,12 @@ OST today:
 - Correction (02:20, measured in Teams 26334 over CDP): the drift was Fluent's reserved space, not the font. Every tab is as wide as its label set semibold plus 16 (a hidden semibold copy), with the regular label centred in it ("Shared": 42.92 regular centred in 44.02). OST now does the same (reservedText). Regular Selawik matches Segoe UI to 0.02 % (a later task). Selawik Semibold is 1.6 % wider than Segoe UI Semibold, so each tab may still run up to about 0.9 px wide; that part is a later task's.
 
 Built so far: #439 gives the tabs Teams' insets and Fluent's reserved semibold width with the label centred, the pill as wide as the label in Teams' Dark stroke colour, the title 12 after the picture, and the roster count at Teams' width, all checked live in a 1:1 and a group chat in Light, Dark and High contrast. Still open: AC #1's last 2.7 px of tab drift (Selawik Semibold, fixed by a later task / #446), and a channel header against Teams.
+
+#1 measured 2026-12-24 18:37 UTC (meetx; Teams desktop 26334 on testpc2, DPR 1, as ost-test2; OST harness build linuxlt:~/b/meetx-0778, logical px; left from the first tab + width):
+- 1:1 (OST Test 3): Teams Chat 0+45.22, Shared 45.22+60.02, Notes 105.23+53.56, Recap 158.80+54.13, Storyline 212.92+72.34; OST Chat 0+45.06, Shared 45.06+60.94, Notes 106.00+53.44, Recap 159.44+54.27, Storyline 213.70+73.34. Worst left 0.78 px: within 1.
+- Group chat (OST TEST 908): the same four as the 1:1, same numbers on both sides: within 1.
+- Channel (OST Test Team > General): Teams Posts 0+49.20, Shared 49.20+60.02, Page 109.22+46.97, Notes 156.19+53.56; OST Posts 0+49.59, Shared 49.59+60.94, Page 110.53+48.20, Notes 158.73+53.44. Notes is 2.54 px right: over 1. The widths: OST's Shared +0.92, Page +1.23, Posts +0.39 (OST Sans semibold vs Segoe UI). #1 stays open.
+~/.cache/ost-agents/meetx/s1800/o/t0702-tabpos.txt
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

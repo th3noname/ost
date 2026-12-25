@@ -1,9 +1,11 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
+import com.ost.desktop
 import "onedrive_layout.mjs" as Od
 import "onedrive_place.mjs" as Place
 
@@ -60,7 +62,7 @@ Item {
         // After another view's place the backend has dropped this view's
         // filters, or kept the other view's on the same folder: set this
         // view's (none included; it loads the place again with them).
-        if (otherServed && (keep.length || v === "folder")) filesBackend.driveSetFilters(JSON.stringify(keep))
+        if (otherServed && (keep.length || v === "folder")) Backends.files.driveSetFilters(JSON.stringify(keep))
     }
     onFeedChanged: {
         const f = feed || {}
@@ -158,7 +160,7 @@ Item {
         // (The backend's last answer may be it already: an unchanged
         // answer doesn't come back as a change.)
         if (isAnswer(feed || {})) driveData = feed
-        filesBackend.driveSetFilters(JSON.stringify(list))
+        Backends.files.driveSetFilters(JSON.stringify(list))
     }
     function removeFilterValue(field, value) {
         const f = filterOf(field)
@@ -297,7 +299,7 @@ Item {
     /// local storage). OST keeps them in the device setting
     /// "oneDriveColumnWidths" by library.
     property var allColumnWidths: {
-        try { return JSON.parse(settingsBackend.setting("oneDriveColumnWidths") || "{}") } catch (e) { return {} }
+        try { return JSON.parse(Backends.settings.setting("oneDriveColumnWidths") || "{}") } catch (e) { return {} }
     }
     readonly property var columnWidths: allColumnWidths[here.drive_id || "me"] || ({})
     function colLabel(k) { return ({ name: "Name", modified: "Modified", modified_by: "Modified By", size: "File size", sharing: "Sharing", activity: "Activity" })[k] || k }
@@ -308,7 +310,7 @@ Item {
         all[drive] = Object.assign({}, all[drive] || {})
         all[drive][colLabel(k)] = String(px)
         allColumnWidths = all
-        settingsBackend.setSetting("oneDriveColumnWidths", JSON.stringify(all))
+        Backends.settings.setSetting("oneDriveColumnWidths", JSON.stringify(all))
     }
     /// Widen / Narrow: the column's width (whole pixels) ± 32.
     function resizeColumn(k, wider) { setColumnWidth(k, Math.floor(table.w(k)) + (wider ? 32 : -32)) }
@@ -554,20 +556,21 @@ Item {
             Repeater {
                 model: root.view === "folder" ? root.trail : [{ name: root.title }]
                 Row {
+                    id: crumb
                     required property var modelData
                     required property int index
                     spacing: 4
                     // Teams: the folders above are 400, the one you're in 600,
                     // with a 12 px chevron (#424242) 4 either side.
-                    FluentIcon { visible: index > 0; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: root.strong }
+                    FluentIcon { visible: crumb.index > 0; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: root.strong }
                     Text {
                         textFormat: Text.PlainText
-                        text: modelData.name
+                        text: crumb.modelData.name
                         font.family: root.th.font; font.pixelSize: 18
-                        font.weight: index === (root.view === "folder" ? root.trail.length - 1 : 0) ? Font.DemiBold : Font.Normal
-                        color: index === (root.view === "folder" ? root.trail.length - 1 : 0) ? root.th.text : root.th.textSecondary
-                        HoverHandler { cursorShape: root.view === "folder" && index < root.trail.length - 1 ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                        TapHandler { enabled: root.view === "folder" && index < root.trail.length - 1; onTapped: root.back(index) }
+                        font.weight: crumb.index === (root.view === "folder" ? root.trail.length - 1 : 0) ? Font.DemiBold : Font.Normal
+                        color: crumb.index === (root.view === "folder" ? root.trail.length - 1 : 0) ? root.th.text : root.th.textSecondary
+                        HoverHandler { cursorShape: root.view === "folder" && crumb.index < root.trail.length - 1 ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                        TapHandler { enabled: root.view === "folder" && crumb.index < root.trail.length - 1; onTapped: root.back(crumb.index) }
                     }
                 }
             }
@@ -791,7 +794,7 @@ Item {
                     required property var modelData
                     required property int index
                     width: ListView.view.width; height: 65
-                    Rectangle { visible: prow.index > 0; width: parent.width; height: 0.67; color: root.th.pick("#0D000000", "#0DFFFFFF", "#FFFFFF") }
+                    Rectangle { visible: prow.index > 0; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#0D000000", "#0DFFFFFF", "#FFFFFF") }
                     Rectangle { anchors.fill: parent; color: pph.hovered ? root.th.rowHover : "transparent"; radius: 4 }
                     Avatar { x: 23; y: 12.33; size: 40; name: prow.modelData.name; photoId: prow.modelData.id || "" }
                     Text {
@@ -876,15 +879,15 @@ Item {
                     id: hcFill4
                     required property var modelData
                     width: ListView.view.width; height: 52; radius: root.th.radius
-                    color: lh.hovered ? root.th.rowHover : "transparent"
+                    color: rowLinkHover.hovered ? root.th.rowHover : "transparent"
                     FluentIcon { x: 16; anchors.verticalCenter: parent.verticalCenter; name: "library-20"; size: 20; color: root.th.onFill(hcFill4, root.th.brand) }
                     Column {
                         x: 52; anchors.verticalCenter: parent.verticalCenter
-                        Text { textFormat: Text.PlainText; text: modelData.name; font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, root.th.text) }
-                        Text { textFormat: Text.PlainText; text: modelData.site; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.onFill(hcFill4, root.th.textSecondary) }
+                        Text { textFormat: Text.PlainText; text: hcFill4.modelData.name; font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, root.th.text) }
+                        Text { textFormat: Text.PlainText; text: hcFill4.modelData.site; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.onFill(hcFill4, root.th.textSecondary) }
                     }
-                    HoverHandler { id: lh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { root.trail = []; root.openFolder(modelData.site + " · " + modelData.name, modelData.drive_id, "") } }
+                    HoverHandler { id: rowLinkHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: { root.trail = []; root.openFolder(hcFill4.modelData.site + " · " + hcFill4.modelData.name, hcFill4.modelData.drive_id, "") } }
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData.site + " " + modelData.name
                 }
@@ -977,7 +980,7 @@ Item {
                                 Repeater {
                                     model: fgroup.modelData.values
                                     Rectangle {
-                                        id: chip
+                                        id: filterChip
                                         required property string modelData
                                         required property int index
                                         readonly property bool person: fgroup.modelData.field === "Editor"
@@ -986,16 +989,16 @@ Item {
                                         width: (person ? 32 : 8) + chipText.implicitWidth + 10 + 16 + 8
                                         color: chiph.hovered ? root.th.rowHover : root.th.surface
                                         Rectangle {
-                                            visible: chip.person
+                                            visible: filterChip.person
                                             width: 24; height: 24; radius: 12
                                             color: root.th.pick("#C8C6C4", "#605E5C", "#000000")
                                             FluentIcon { anchors.centerIn: parent; name: "person-16"; size: 16; color: root.th.pick("#FFFFFF", "#D6D6D6", "#FFFFFF") }
                                         }
                                         Text {
                                             id: chipText
-                                            x: chip.person ? 32 : 8; y: 3
+                                            x: filterChip.person ? 32 : 8; y: 3
                                             textFormat: Text.PlainText
-                                            text: chip.label
+                                            text: filterChip.label
                                             font.family: root.th.font; font.pixelSize: 13; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
                                         }
                                         FluentIcon {
@@ -1003,9 +1006,9 @@ Item {
                                             name: "dismiss-12"; size: 16; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
                                         }
                                         HoverHandler { id: chiph; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: root.removeFilterValue(fgroup.modelData.field, chip.modelData) }
+                                        TapHandler { onTapped: root.removeFilterValue(fgroup.modelData.field, filterChip.modelData) }
                                         Accessible.role: Accessible.Button
-                                        Accessible.name: chip.label
+                                        Accessible.name: filterChip.label
                                     }
                                 }
                             }
@@ -1276,14 +1279,14 @@ Item {
                         function activate() {
                             if (modelData.remote_id && modelData.is_folder) root.openFolder(modelData.name, modelData.remote_drive_id, modelData.remote_id)
                             else if (modelData.is_folder) root.openFolder(modelData.name, modelData.drive_id, modelData.id)
-                            else if (modelData.web_url) filesBackend.openFile(modelData.web_url, modelData.name, JSON.stringify(modelData))
+                            else if (modelData.web_url) Backends.files.openFile(modelData.web_url, modelData.name, JSON.stringify(modelData))
                         }
                         HoverHandler { id: fh; onHoveredChanged: hovered ? rowDwell.restart() : rowDwell.stop() }
                         Timer { id: rowDwell; interval: 250; onTriggered: root.prefetch(frow.modelData) }
                         // A click selects the row alone (Ctrl adds or removes
                         // it); a double click opens it.
                         TapHandler {
-                            onTapped: (ev, button) => (ev.modifiers & Qt.ControlModifier) ? root.toggle(frow.modelData) : root.selectOnly(frow.modelData)
+                            onTapped: (ev, button) => (point.modifiers & Qt.ControlModifier) ? root.toggle(frow.modelData) : root.selectOnly(frow.modelData)
                             onDoubleTapped: frow.activate()
                         }
                         Accessible.role: Accessible.Row
@@ -1309,14 +1312,14 @@ Item {
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                 footer: Item { width: 1; height: 16 }
                 delegate: Item {
-                    id: tileRow
+                    id: tileBand
                     required property var modelData
                     width: tiles.width; height: modelData.height
                     Row {
-                        y: tileRow.modelData.top
+                        y: tileBand.modelData.top
                         spacing: Od.TILE_GAP
                         Repeater {
-                            model: tileRow.modelData.items
+                            model: tileBand.modelData.items
                             Tile {}
                         }
                     }
@@ -1372,15 +1375,15 @@ Item {
     /// (TASK-0470).
     function prefetch(f) {
         if (!f || !f.is_folder || view !== "folder") return
-        if (f.remote_id) filesBackend.drivePrefetch(f.remote_drive_id, f.remote_id)
-        else filesBackend.drivePrefetch(f.drive_id, f.id)
+        if (f.remote_id) Backends.files.drivePrefetch(f.remote_drive_id, f.remote_id)
+        else Backends.files.drivePrefetch(f.drive_id, f.id)
     }
     /// Opens a row or chip's file (a folder opens in the app).
     function openSharedFile(f) {
         if (!f) return
         if (f.remote_id && f.is_folder) root.openFolder(f.name, f.remote_drive_id, f.remote_id)
         else if (f.is_folder) root.openFolder(f.name, f.drive_id, f.id)
-        else if (f.web_url) filesBackend.openFile(f.web_url, f.name, JSON.stringify(f))
+        else if (f.web_url) Backends.files.openFile(f.web_url, f.name, JSON.stringify(f))
     }
     /// A row's place line opens the folder the file is in.
     function openPlace(f) {
@@ -1436,7 +1439,7 @@ Item {
             return { items: m.defs.map(d => (d.id ? (root.pills.indexOf(d.id) >= 0 ? "[x] " : "") : (root.pills.length ? "" : "[x] ")) + d.label),
                      open: m.opened, y: m.y, height: m.height,
                      // Agent's icon: the colour Copilot mark's picture, once loaded.
-                     agentIcon: (m.defs.find(d => d.id === "Agent") || {}).iconUrl || "", agentPicture: backend.cardImage(root.agentIconUrl) }
+                     agentIcon: (m.defs.find(d => d.id === "Agent") || {}).iconUrl || "", agentPicture: Backends.core.cardImage(root.agentIconUrl) }
         }
         // Home: "For you" (18/600 at 8,29) and its cards from 70.
         Text {
@@ -1666,7 +1669,7 @@ Item {
                             readonly property bool ready: status === Image.Ready
                             visible: ready
                             x: 30; y: 6; width: 20; height: 20; sourceSize: Qt.size(40, 40); smooth: true
-                            source: { backend.emoticonsVersion; return mf.modelData.iconUrl ? backend.cardImage(mf.modelData.iconUrl) : "" }
+                            source: { Backends.core.emoticonsVersion; return mf.modelData.iconUrl ? Backends.core.cardImage(mf.modelData.iconUrl) : "" }
                         }
                         Text { x: 58; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mf.modelData.label; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(mf, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                         HoverHandler { id: mfh; cursorShape: Qt.PointingHandCursor }
@@ -1752,7 +1755,7 @@ Item {
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.openSharedFile(fc.it) }
         }
-        Rectangle { x: 16.67; y: 52.67; width: parent.width - 33.33; height: 0.67; color: root.th.pick("#EBEBEB", "#3D3D3D", "#FFFFFF") }
+        Rectangle { x: 16.67; y: 52.67; width: parent.width - 33.33; height: root.th.tableBorder; color: root.th.pick("#EBEBEB", "#3D3D3D", "#FFFFFF") }
         // The badge: a person's picture, else the reason's glyph.
         Avatar {
             visible: !!fc.modelData.actor_upn
@@ -1807,7 +1810,7 @@ Item {
             HoverHandler { id: fcbh; cursorShape: Qt.PointingHandCursor }
             TapHandler {
                 onTapped: {
-                    if (fc.modelData.nav_url) backend.openExternal(fc.modelData.nav_url)
+                    if (fc.modelData.nav_url) Backends.core.openExternal(fc.modelData.nav_url)
                     else if (fcButton.sparkle) root.summarize(fc.modelData, fcButton.kind === "recap" ? "Recap this meeting" : "Summarize \"" + fc.modelData.file_name + "\"")
                     else root.openSharedFile(fc.it)
                 }
@@ -1894,7 +1897,7 @@ Item {
             id: slHead
             x: -slList.contentX; width: Math.max(sl.width, sl.gridWidth); height: sl.headHeight
             visible: !sl.headHidden
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.hairline }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.hairline }
             Repeater {
                 model: sl.heads
                 Item {
@@ -2001,7 +2004,7 @@ Item {
                 readonly property string glyph: sl.extended && modelData.activity ? Od.metaGlyph(modelData.activity.kind) : ""
                 width: Math.max(slList.width, sl.gridWidth); height: sl.rowHeight
                 Rectangle { anchors.fill: parent; anchors.bottomMargin: 0.67; color: sr.sel ? root.selectedFill : sr.hot ? root.th.rowHover : "transparent" }
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.hairline }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.hairline }
                 Rectangle {
                     id: srCircle
                     visible: sr.hot || sr.sel
@@ -2153,7 +2156,7 @@ Item {
                 }
                 HoverHandler { id: srh }
                 TapHandler {
-                    onTapped: (ev, button) => (ev.modifiers & Qt.ControlModifier) ? root.toggle(sr.modelData) : root.selectOnly(sr.modelData)
+                    onTapped: (ev, button) => (point.modifiers & Qt.ControlModifier) ? root.toggle(sr.modelData) : root.selectOnly(sr.modelData)
                     onDoubleTapped: root.openSharedFile(sr.modelData)
                 }
                 TapHandler {
@@ -2186,16 +2189,16 @@ Item {
             const t = parentWidth > 0 ? parentWidth : 700
             const name = f => String(f.visual_title || f.title || f.name || "")
             let used = 50, shown = [], i = 0
-            for (; i < files.length; i++) {
-                const o = Math.min(name(files[i]).length, 50) * cw + 64 + pillWidth(files[i])
+            for (; i < chips.files.length; i++) {
+                const o = Math.min(name(chips.files[i]).length, 50) * cw + 64 + pillWidth(chips.files[i])
                 if (used + o > t) break
-                used += o; shown.push({ f: files[i], max: 50 * cw })
+                used += o; shown.push({ f: chips.files[i], max: 50 * cw })
             }
-            if (i < files.length) {
-                const left = t - used - 64 - pillWidth(files[i])
-                if (left >= cw * Math.min(name(files[i]).length, 8)) { shown.push({ f: files[i], max: left }); i++ }
+            if (i < chips.files.length) {
+                const left = t - used - 64 - pillWidth(chips.files[i])
+                if (left >= cw * Math.min(name(chips.files[i]).length, 8)) { shown.push({ f: chips.files[i], max: left }); i++ }
             }
-            return { shown: shown, extra: files.length - i }
+            return { shown: shown, extra: chips.files.length - i }
         }
         Repeater {
             model: chips.plan.shown
@@ -2272,7 +2275,7 @@ Item {
             visible: ov.shortcut
             x: ov.size <= 20 ? ov.size - 8 : ov.size - 12; y: x; width: 12; height: 12
             sourceSize: Qt.size(24, 24); smooth: true
-            source: { backend.emoticonsVersion; return visible ? backend.cardImage("https://res.public.onecdn.static.microsoft/files/sp-client/odsp-media-5cc1cecc/images/addtoonedrive/shortcutbadge_12" + (root.th.dark || root.th.highContrast ? "_dark" : "") + ".svg") : "" }
+            source: { Backends.core.emoticonsVersion; return visible ? Backends.core.cardImage("https://res.public.onecdn.static.microsoft/files/sp-client/odsp-media-5cc1cecc/images/addtoonedrive/shortcutbadge_12" + (root.th.dark || root.th.highContrast ? "_dark" : "") + ".svg") : "" }
         }
     }
     // OneDrive's Copilot ▾ (measured on testpc1 2026-11-27): 102.8 x 32,
@@ -2283,7 +2286,7 @@ Item {
     // for your files.
     /// The organization's policy leaves Copilot on (TASK-0501): else no
     /// Copilot ▾ (Ask a question) and no Summarize.
-    readonly property bool copilotAllowed: { try { return JSON.parse(settingsBackend.managedPolicyJson()).copilot !== false } catch (e) { return true } }
+    readonly property bool copilotAllowed: { try { return JSON.parse(Backends.settings.managedPolicyJson()).copilot !== false } catch (e) { return true } }
     component CopilotCommand: Rectangle {
         id: cc
         width: 102.8; height: 32; radius: 4
@@ -2294,7 +2297,7 @@ Item {
             readonly property bool ready: status === Image.Ready
             visible: cch.hovered && !root.th.highContrast && ready
             x: 4; y: 8; width: 16; height: 16; sourceSize: Qt.size(32, 32); smooth: true
-            source: { backend.emoticonsVersion; return backend.cardImage("https://res.public.onecdn.static.microsoft/files/sp-client/odsp-media-5cc1cecc/images/copilot/svg/copilot_v2/ic_fluent_copilot_v2_16_color.svg") }
+            source: { Backends.core.emoticonsVersion; return Backends.core.cardImage("https://res.public.onecdn.static.microsoft/files/sp-client/odsp-media-5cc1cecc/images/copilot/svg/copilot_v2/ic_fluent_copilot_v2_16_color.svg") }
         }
         Text { x: 30; y: 9; text: qsTr("Copilot"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(cc, root.th.pick("#616161", "#D6D6D6", "#FFFFFF")) }
         FluentIcon { x: 80.8; y: 10; name: "chevron-down-12"; size: 12; color: root.th.onFill(cc, root.th.pick("#616161", "#D6D6D6", "#FFFFFF")) }
@@ -2403,7 +2406,7 @@ Item {
                 visible: cover.shortcut
                 x: 95; y: 68.5; width: 20; height: 20
                 sourceSize: Qt.size(40, 40); smooth: true
-                source: { backend.emoticonsVersion; return visible ? backend.cardImage("https://res.public.onecdn.static.microsoft/files/sp-client/odsp-media-5cc1cecc/images/addtoonedrive/shortcutbadge_20" + (root.th.dark || root.th.highContrast ? "_dark" : "") + ".svg") : "" }
+                source: { Backends.core.emoticonsVersion; return visible ? Backends.core.cardImage("https://res.public.onecdn.static.microsoft/files/sp-client/odsp-media-5cc1cecc/images/addtoonedrive/shortcutbadge_20" + (root.th.dark || root.th.highContrast ? "_dark" : "") + ".svg") : "" }
             }
         }
         // A file: its picture (or type icon) with the app's badge.
@@ -2450,8 +2453,8 @@ Item {
         HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: hovered ? tileDwell.restart() : tileDwell.stop() }
         Timer { id: tileDwell; interval: 250; onTriggered: root.prefetch(tile.modelData) }
         TapHandler {
-            onTapped: (ev, button) => (ev.modifiers & Qt.ControlModifier) ? root.toggle(tile.modelData) : tile.modelData.remote_id && tile.modelData.is_folder ? root.openFolder(tile.modelData.name, tile.modelData.remote_drive_id, tile.modelData.remote_id) : tile.modelData.is_folder ? root.openFolder(tile.modelData.name, tile.modelData.drive_id, tile.modelData.id) : root.selectOnly(tile.modelData)
-            onDoubleTapped: if (!tile.modelData.is_folder && tile.modelData.web_url) filesBackend.openFile(tile.modelData.web_url, tile.modelData.name, JSON.stringify(tile.modelData))
+            onTapped: (ev, button) => (point.modifiers & Qt.ControlModifier) ? root.toggle(tile.modelData) : tile.modelData.remote_id && tile.modelData.is_folder ? root.openFolder(tile.modelData.name, tile.modelData.remote_drive_id, tile.modelData.remote_id) : tile.modelData.is_folder ? root.openFolder(tile.modelData.name, tile.modelData.drive_id, tile.modelData.id) : root.selectOnly(tile.modelData)
+            onDoubleTapped: if (!tile.modelData.is_folder && tile.modelData.web_url) Backends.files.openFile(tile.modelData.web_url, tile.modelData.name, JSON.stringify(tile.modelData))
         }
         TapHandler { acceptedButtons: Qt.RightButton; onTapped: (ev) => actions.popup(tile.modelData, tile, ev.position.x, ev.position.y) }
         Accessible.role: Accessible.ListItem
@@ -2569,11 +2572,12 @@ Item {
         Accessible.name: tip
     }
     component HeadCell: Item {
+        id: headCell
         property string label
         height: 36
         Row {
             anchors.verticalCenter: parent.verticalCenter; spacing: 6
-            Text { textFormat: Text.PlainText; text: parent.parent.label; font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.textStrong }
+            Text { textFormat: Text.PlainText; text: headCell.label; font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.textStrong }
         }
     }
     component Cell: Item {
@@ -2606,7 +2610,7 @@ Item {
     // Create or upload's new files (TASK-0638).
     CreateFiles {
         id: createFiles
-        ui: theme; filesApi: filesBackend; mainApi: backend
+        ui: root.th; filesApi: Backends.files; mainApi: Backends.core
         folder: ({ drive_id: root.here.drive_id, id: root.here.item_id })
         onNewFolder: folderDialog.open()
         onUploadFiles: uploadPicker.open()
@@ -2617,7 +2621,7 @@ Item {
     // The upload's notice under the list, as Teams' ("Uploading <name> to
     // My files" with its bar, then "Uploaded ..."), for uploads here.
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveUploadProgress(json) {
             let p = null
             try { p = JSON.parse(json) } catch (e) { return }
@@ -2747,16 +2751,16 @@ Item {
         /// (OneDrive's own window may ask for its folder's meanwhile).
         property var served: ({})
         Connections {
-            target: filesBackend
+            target: Backends.files
             function onDriveFilterValuesJsonChanged() {
                 if (!filterPane.open || Place.owner() !== root.placeToken) return
-                try { const v = JSON.parse(filesBackend.driveFilterValuesJson || "{}"); if (v.field === filterPane.field) filterPane.served = v } catch (e) {}
+                try { const v = JSON.parse(Backends.files.driveFilterValuesJson || "{}"); if (v.field === filterPane.field) filterPane.served = v } catch (e) {}
             }
         }
         /// Asks for the options again (taking the backend back).
-        function reload() { if (open) { served = {}; filesBackend.driveFilterValues(field) } }
+        function reload() { if (open) { served = {}; Backends.files.driveFilterValues(field) } }
         readonly property var people: {
-            try { const v = JSON.parse(filesBackend.driveFilterPeopleJson || "{}"); return v.query === peopleBox.text && peopleBox.text.length ? v.people || [] : [] } catch (e) { return [] }
+            try { const v = JSON.parse(Backends.files.driveFilterPeopleJson || "{}"); return v.query === peopleBox.text && peopleBox.text.length ? v.people || [] : [] } catch (e) { return [] }
         }
         property var added: []
         readonly property var rows: (field === "Editor" ? [{ value: "@Me", label: qsTr("@Me", "x.odsp.fb.i:2011.FilterByMeFilterOptionLabel") }] : [])
@@ -2771,7 +2775,7 @@ Item {
             root.own()
             served = {}
             open = true
-            filesBackend.driveFilterValues(f)
+            Backends.files.driveFilterValues(f)
         }
         function toggle(o) {
             const i = picked.indexOf(o.value)
@@ -2820,7 +2824,7 @@ Item {
                     leftPadding: 6; background: null
                     placeholderText: qsTr("Enter a name or email address")
                     font.family: root.th.font; font.pixelSize: 13
-                    onTextEdited: if (text.length) filesBackend.driveFilterPeople(text)
+                    onTextEdited: if (text.length) Backends.files.driveFilterPeople(text)
                 }
             }
             Column {
@@ -2922,7 +2926,7 @@ Item {
     function closeFilterPaneForTest() { filterPane.open = false }
     function filterPaneStateForTest() { return { open: filterPane.open, field: filterPane.field, rows: filterPane.rows, picked: filterPane.picked, changed: filterPane.changed, served: filterPane.served } }
     function filterTickForTest(value) { const o = filterPane.rows.find(r => r.value === value); if (o) filterPane.toggle(o); return filterPane.picked }
-    function filterTypeForTest(text) { peopleBox.text = text; filesBackend.driveFilterPeople(text) }
+    function filterTypeForTest(text) { peopleBox.text = text; Backends.files.driveFilterPeople(text) }
     function filterPickPersonForTest(name) { const p = filterPane.people.find(x => x.name === name); if (p) filterPane.pickPerson(p); return !!p }
     function filterApplyForTest() { filterPane.apply() }
     function filterClearAllForTest() { filterPane.picked = []; filterPane.pickedLabels = [] }
@@ -2933,7 +2937,7 @@ Item {
     function columnMenuForTest(col) { const h = columnHeadForTest(col); return h ? (h.hasMenu ? h.openMenuForTest() : []) : null }
     function columnResizeForTest(col, wider) { resizeColumn(col, wider) }
     function columnDragForTest(col, px) { setColumnWidth(col, Math.max(table.base[table.keys.indexOf(col) + 1], px)) }
-    function columnResetForTest() { const all = Object.assign({}, allColumnWidths); delete all[here.drive_id || "me"]; allColumnWidths = all; settingsBackend.setSetting("oneDriveColumnWidths", JSON.stringify(all)) }
+    function columnResetForTest() { const all = Object.assign({}, allColumnWidths); delete all[here.drive_id || "me"]; allColumnWidths = all; Backends.settings.setSetting("oneDriveColumnWidths", JSON.stringify(all)) }
     function previewStepForTest(d) { viewer.step(d) }
     function previewCloseForTest() { viewer.close() }
 

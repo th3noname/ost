@@ -1,7 +1,9 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // A Threads-layout channel's threads pane beside it (Teams', measured on
@@ -37,7 +39,9 @@ Rectangle {
         return host.threadStarters(host.messages).filter(t => t.thread_replies > 0)
             .sort((a, b) => (b.thread_last || "").localeCompare(a.thread_last || ""))
     }
-    readonly property var rootMessage: host ? host.messages.find(m => m.id === threadsPane.rootId) || null : null
+    readonly property var rootMessage: messageById(threadsPane.rootId)
+    /// A message of the channel by id, or null.
+    function messageById(id) { return host ? host.messages.find(m => m.id === id) || null : null }
     signal closed()
     /// The thread's bots' actions, agents' meetings and pictures, handled
     /// as the conversation's.
@@ -55,7 +59,7 @@ Rectangle {
     // 14/600 at 68.7, then Follow, Close Copilot and More, 32 apart and 16
     // from the right) with Copilot's pane (CopilotPane) at its right under
     // that header; closing Copilot puts the thread back in this pane.
-    readonly property bool copilotAvailable: { try { return !!JSON.parse(chatBackend.composeCopilotJson || "{}").channel } catch (e) { return false } }
+    readonly property bool copilotAvailable: { try { return !!JSON.parse(Backends.chat.composeCopilotJson || "{}").channel } catch (e) { return false } }
     property bool copilotOpen: false
     onRootIdChanged: copilotOpen = false
     onChannelIdChanged: copilotOpen = false
@@ -64,9 +68,9 @@ Rectangle {
     /// channel, the thread's first message, the team's group.
     readonly property var copilotRequest: {
         if (!copilotOpen || !rootId) return null
-        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+        const teams = Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
         const t = teams.find(t => t.id === threadsPane.teamId) || teams.find(t => (t.channels || []).some(c => c.id === threadsPane.channelId)) || {}
-        return { kind: "channel", thread: { teamId: t.thread_id || "", channelId: threadsPane.channelId, replyChainId: threadsPane.rootId, groupId: t.id || threadsPane.teamId, tenantId: backend.tenantId() } }
+        return { kind: "channel", thread: { teamId: t.thread_id || "", channelId: threadsPane.channelId, replyChainId: threadsPane.rootId, groupId: t.id || threadsPane.teamId, tenantId: Backends.core.tenantId() } }
     }
     color: threadsPane.th.surface
     // The header's 32 px icon buttons (the conversation header's).
@@ -88,11 +92,11 @@ Rectangle {
     property string openedChannel: ""
     property string openedRoot: ""
     onThreadKeyChanged: {
-        if (openedRoot) chatBackend.closeThreadWindow(openedChannel, openedRoot)
+        if (openedRoot) Backends.chat.closeThreadWindow(openedChannel, openedRoot)
         openedChannel = channelId; openedRoot = rootId
         threadLastReadAfter = 0
         if (rootId) {
-            chatBackend.openThreadWindow(channelId, rootId)
+            Backends.chat.openThreadWindow(channelId, rootId)
             // Opening it, Teams keeps "Last read" where it was, clears a
             // Mark as unread bookmark (chb 0) and reads to the newest
             // reply (ch) if it wasn't already.
@@ -100,12 +104,12 @@ Rectangle {
             if (t) {
                 const after = t.thread_bookmark > 0 ? t.thread_bookmark : (t.thread_read_to || 0)
                 if (t.thread_unread > 0) threadLastReadAfter = after
-                if (t.thread_bookmark > 0) chatBackend.setThreadRead(rootId, "clear", "")
-                if (t.thread_last_id && Number(t.thread_last_id) > (t.thread_read_to || 0)) chatBackend.setThreadRead(rootId, "read", t.thread_last_id)
+                if (t.thread_bookmark > 0) Backends.chat.setThreadRead(rootId, "clear", "")
+                if (t.thread_last_id && Number(t.thread_last_id) > (t.thread_read_to || 0)) Backends.chat.setThreadRead(rootId, "read", t.thread_last_id)
             }
         }
     }
-    Component.onDestruction: if (openedRoot) chatBackend.closeThreadWindow(openedChannel, openedRoot)
+    Component.onDestruction: if (openedRoot) Backends.chat.closeThreadWindow(openedChannel, openedRoot)
     /// A suggested action's text in the open thread's reply box (once the
     /// thread's compose is there).
     function applySuggestion(action) { pendingSuggestion = action; suggestionTimer.restart() }
@@ -118,16 +122,16 @@ Rectangle {
         id: suggestionTimer; interval: 150; repeat: true
         property int tries: 0
         onTriggered: {
-            if (thread && thread.visible && thread.composeReady()) { stop(); tries = 0; thread.applySuggestion(threadsPane.pendingSuggestion); threadsPane.pendingSuggestion = null }
+            if (threadsPane.thread && threadsPane.thread.visible && threadsPane.thread.composeReady()) { stop(); tries = 0; threadsPane.thread.applySuggestion(threadsPane.pendingSuggestion); threadsPane.pendingSuggestion = null }
             else if (++tries > 40) { stop(); tries = 0 }
         }
     }
     function openThread(id) {
-        const m = host ? host.messages.find(m => m.id === id) : null
+        const m = messageById(id)
         title = m ? (m.text || "").split("\n")[0] : ""
         rootId = id
     }
-    Rectangle { z: 3; visible: !threadsPane.copilotOpen; width: 0.67; height: parent.height; color: threadsPane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { z: 3; visible: !threadsPane.copilotOpen; width: threadsPane.th.tableBorder; height: parent.height; color: threadsPane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
     // The thread's conversation, made the first time a thread opens (a
     // Conversation is thousands of objects; TASK-0484).
@@ -158,16 +162,16 @@ Rectangle {
                 teamId: threadsPane.teamId; teamName: threadsPane.teamName
                 myName: threadsPane.myName
                 messages: {
-                    const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
+                    const all = Backends.chat.threadWindowsJson ? JSON.parse(Backends.chat.threadWindowsJson) : {}
                     return all[threadsPane.threadKey] || []
                 }
                 onClosePane: threadsPane.closed()
                 onSuggestedAction: (m, a) => threadsPane.suggestedAction(m, a)
                 onAgentMeeting: (op, m, e, c) => threadsPane.agentMeeting(op, m, e, c)
                 onOpenImageViewer: (l, i, m) => threadsPane.openImageViewer(l, i, m)
-                onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
-                onDeleteMessage: id => chatBackend.deleteMessage(id)
-                onEditMessage: (id, text) => chatBackend.editMessage(id, text)
+                onReact: (id, key, on) => Backends.chat.toggleReaction(id, key, on)
+                onDeleteMessage: id => Backends.chat.deleteMessage(id)
+                onEditMessage: (id, text) => Backends.chat.editMessage(id, text)
                 // Ask Copilot in the thread (Teams' channel L2: the thread's
                 // Copilot opens with the prompt, openThreadsCopilot).
                 askCopilotHere: threadsPane.copilotAvailable && !!threadsPane.rootId
@@ -180,10 +184,10 @@ Rectangle {
         if (!text || !copilotAvailable || !rootId) return
         const prompt = qsTr("Search for more context and explain this in more detail")
         const brief = text.split(/\s+/).filter(w => w).length <= 3 && text.length <= 40
-        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+        const teams = Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
         const t = teams.find(t => t.id === threadsPane.teamId) || teams.find(t => (t.channels || []).some(c => c.id === threadsPane.channelId)) || {}
         copilotAsk = { id: Date.now(), promptText: brief ? prompt + " \"" + text + "\"" : prompt, text: text, chatId: threadsPane.channelId,
-                       channel: { channelId: threadsPane.channelId, teamId: t.thread_id || "", groupId: t.id || threadsPane.teamId, replyChainId: threadsPane.rootId, tenantId: backend.tenantId() } }
+                       channel: { channelId: threadsPane.channelId, teamId: t.thread_id || "", groupId: t.id || threadsPane.teamId, replyChainId: threadsPane.rootId, tenantId: Backends.core.tenantId() } }
         copilotOpen = true
         console.info("COPILOT ask on thread message", m.id)
     }
@@ -252,7 +256,7 @@ Rectangle {
                 x: threadsPane.copilotOpen ? parent.width - 112 : parent.width - (threadsPane.copilotAvailable ? 144.7 : 112.7) + 0.67; height: 31.3
                 icon: threadHead.following ? "chat-multiple-minus-20" : "chat-multiple-20"
                 Accessible.name: threadHead.following ? qsTr("Unfollow thread") : qsTr("Follow thread")
-                onClicked: chatBackend.setThreadFollowing(threadsPane.rootId, !threadHead.following)
+                onClicked: Backends.chat.setThreadFollowing(threadsPane.rootId, !threadHead.following)
                 ToolTip.visible: followHover.hovered; ToolTip.delay: 500
                 ToolTip.text: Accessible.name
                 HoverHandler { id: followHover }
@@ -289,8 +293,8 @@ Rectangle {
                     onPicked: i => {
                         const k = items[i].key, m = threadsPane.rootMessage
                         const t = threadsPane.threads.find(t => t.id === threadsPane.rootId)
-                        if (k === "unread") { if (t && t.thread_last_id) chatBackend.setThreadRead(threadsPane.rootId, "unread", t.thread_last_id) }
-                        else if (k === "link" && m) chatBackend.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.id }), JSON.stringify({ team_id: threadsPane.teamId, team_name: threadsPane.teamName, channel_name: threadsPane.host ? threadsPane.host.chatName : "" }))
+                        if (k === "unread") { if (t && t.thread_last_id) Backends.chat.setThreadRead(threadsPane.rootId, "unread", t.thread_last_id) }
+                        else if (k === "link" && m) Backends.chat.copyMessageLink(JSON.stringify({ id: m.id, sender: m.sender || "", text: m.text || "", root_id: m.id }), JSON.stringify({ team_id: threadsPane.teamId, team_name: threadsPane.teamName, channel_name: threadsPane.host ? threadsPane.host.chatName : "" }))
                         else if (k === "jump") threadsPane.jumpTo(threadsPane.rootId)
                         else if (k === "window") threadsPane.popOut(threadsPane.rootId)
                     }
@@ -303,7 +307,7 @@ Rectangle {
                 onClicked: threadsPane.closed()
             }
         }
-        Rectangle { visible: threadsPane.copilotOpen; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: threadsPane.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { visible: threadsPane.copilotOpen; anchors.bottom: parent.bottom; width: parent.width; height: threadsPane.th.tableBorder; color: threadsPane.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
     }
     CopilotPane {
         id: copilot

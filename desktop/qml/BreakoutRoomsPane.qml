@@ -171,7 +171,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
     }
 
     // ---- Create breakout rooms ----
@@ -200,7 +200,7 @@ Rectangle {
             Rectangle {
                 x: 28.9; y: 48; width: 288.8; height: 32; radius: 4
                 color: root.th.surface
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: countInput.activeFocus ? 2 : 0.67; color: countInput.activeFocus ? root.th.brand : root.th.textSecondary }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: countInput.activeFocus ? 2 : root.th.tableBorder; color: countInput.activeFocus ? root.th.brand : root.th.textSecondary }
                 TextInput {
                     id: countInput
                     x: 10; width: 250.8; height: 32
@@ -289,7 +289,7 @@ Rectangle {
             }
             Item {
                 x: 20.67; y: 473.3; width: 305.33; height: 16
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 0.67; color: root.th.divider }
+                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                 Rectangle {
                     anchors.centerIn: parent; width: orText.width + 16; height: 16; color: root.th.pane
                     Text { id: orText; anchors.centerIn: parent; text: "or"; font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }

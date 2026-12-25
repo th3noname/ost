@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Shapes
 
@@ -38,8 +39,8 @@ Column {
     onOpenChanged: if (open) Qt.callLater(() => list.contentY = Math.max(0, list.contentHeight - list.height))
     Component.onCompleted: if (open) Qt.callLater(() => list.contentY = Math.max(0, list.contentHeight - list.height))
     property var openSteps: ({})
-    readonly property bool natural: backend.ecsSetting("extensibility", "enableChainOfThoughtNaturalLanguage") === "true"
-    readonly property real timeoutMs: (Number(backend.ecsSetting("messaging", "projectAgentReasoningTimeoutMinutes")) || 10) * 60000
+    readonly property bool natural: Backends.core.ecsSetting("extensibility", "enableChainOfThoughtNaturalLanguage") === "true"
+    readonly property real timeoutMs: (Number(Backends.core.ecsSetting("messaging", "projectAgentReasoningTimeoutMinutes")) || 10) * 60000
     readonly property bool timedOut: { const t = Date.parse(arrival); return !isNaN(t) && Date.now() > t + timeoutMs }
     readonly property bool active: !!reasoning.active && !timedOut
     function text(key, fallback, params) {
@@ -171,7 +172,7 @@ Column {
                                 onTapped: { const o = Object.assign({}, root.openSteps); o[step.index] = !step.stepOpen; root.openSteps = o }
                             }
                             Accessible.role: step.hasSubs ? Accessible.Button : Accessible.StaticText
-                            Accessible.name: stepText.text
+                            Accessible.name: step.modelData.rich ? root.th.plain(stepText.text) : stepText.text
                         }
                         Column {
                             visible: step.stepOpen
@@ -214,7 +215,7 @@ Column {
                                             }
                                         }
                                         HoverHandler { id: setupHover; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: backend.openExternal(String(stepItem.modelData.link)) }
+                                        TapHandler { onTapped: Backends.core.openExternal(String(stepItem.modelData.link)) }
                                         Accessible.role: Accessible.Button
                                         Accessible.name: root.text("reasoning_message_link", qsTr("View workflow setup message", "messaging:k4jkg2njx"))
                                     }

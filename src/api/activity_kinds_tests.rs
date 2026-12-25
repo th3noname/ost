@@ -87,12 +87,12 @@ fn activity_kinds_are_worded_as_teams_words_them() {
 
     let odd = item(&items, "odd");
     assert_eq!(odd.kind, "somethingNew");
-    assert_eq!(odd.title, "Someone: variant");
+    assert_eq!(odd.title, "Someone sent you an update");
     assert!(!odd.unread, "no read flag: read");
 
     let bare = item(&items, "bare");
     assert_eq!(bare.kind, "activity");
-    assert_eq!(bare.title, "Someone: activity");
+    assert_eq!(bare.title, "Someone sent you an update");
 
     // Newest first.
     assert_eq!(items[0].id, "bare");

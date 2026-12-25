@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import "post_body.mjs" as Body
 
 // A channel post's or reply's content as Teams' posts list draws it: the
@@ -220,10 +221,10 @@ Column {
                     mode: "embed"
                     width: part.width
                     componentUrl: String(part.modelData.loop || "")
-                    onPinRequested: chatBackend.setMessagePinned(root.message.id, true)
-                    Component.onCompleted: appHostBackend.loopHostRequest("pageName", "postloop:" + root.message.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
+                    onPinRequested: Backends.chat.setMessagePinned(root.message.id, true)
+                    Component.onCompleted: Backends.appHost.loopHostRequest("pageName", "postloop:" + root.message.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
                     Connections {
-                        target: appHostBackend
+                        target: Backends.appHost
                         function onLoopHostReply(id, json) {
                             if (id !== "postloop:" + root.message.id + ":" + part.index) return
                             let r = {}
@@ -254,10 +255,10 @@ Column {
                     mode: "embed"
                     width: part.width
                     componentUrl: part.modelData.fluid || ""
-                    onPinRequested: chatBackend.setMessagePinned(root.message.id, true)
-                    Component.onCompleted: appHostBackend.loopHostRequest("pageName", "postfluid:" + root.message.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
+                    onPinRequested: Backends.chat.setMessagePinned(root.message.id, true)
+                    Component.onCompleted: Backends.appHost.loopHostRequest("pageName", "postfluid:" + root.message.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
                     Connections {
-                        target: appHostBackend
+                        target: Backends.appHost
                         function onLoopHostReply(id, json) {
                             if (id !== "postfluid:" + root.message.id + ":" + part.index) return
                             let r = {}

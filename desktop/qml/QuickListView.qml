@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Quick views ▸ Followed threads and Saved, as Teams desktop lays them out
 // (measured on winpc 2026-11-09): a 380 px list beside the conversation's
@@ -81,7 +82,7 @@ Rectangle {
     readonly property bool reminders: kind === "reminders"
     /// The Reminders pills turned on.
     property var pills: []
-    readonly property var reminderItems: { try { return JSON.parse(chatBackend.remindersJson || "[]") } catch (e) { return [] } }
+    readonly property var reminderItems: { try { return JSON.parse(Backends.chat.remindersJson || "[]") } catch (e) { return [] } }
     function reminderState(r) { return r.completed > 0 ? "completed" : r.is_due ? "due" : "upcoming" }
     function dueLabel(r) {
         if (r.completed > 0) return qsTr("Completed")
@@ -89,7 +90,7 @@ Rectangle {
         const t = d.toDateString() === new Date().toDateString() ? root.th.time(d) : (d.getMonth() + 1) + "/" + d.getDate()
         return r.is_due ? qsTr("Due %1").arg(t) : t
     }
-    readonly property var teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+    readonly property var teams: Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
     // (Teams drops a thread whose conversation it doesn't know — its slice
     // item needs one — so a followed thread of a channel you're no longer
     // in, or one that was deleted, isn't listed.)
@@ -113,15 +114,15 @@ Rectangle {
     // (kind, not followed: kind's change handler runs before followed
     // is updated.)
     function load() {
-        if (kind === "reminders") { chatBackend.loadReminders(); return }
-        chatBackend.channelAction(kind === "followed" ? "quick-followed" : "quick-saved", "", "", "")
+        if (kind === "reminders") { Backends.chat.loadReminders(); return }
+        Backends.chat.channelAction(kind === "followed" ? "quick-followed" : "quick-saved", "", "", "")
     }
     onVisibleChanged: if (visible) { selectedKey = ""; load(); forceActiveFocus() }
     onKindChanged: { items = []; loaded = false; chip = ""; pills = []; selectedKey = ""; if (visible) load() }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op === (root.kind === "followed" ? "quick-followed" : "quick-saved")) { root.loaded = true; root.items = r.ok ? r.data || [] : [] }
             else if ((r.op === "quick-unsave" && !root.followed) || (r.op === "quick-unfollow" && root.followed)) root.load()
         }
@@ -167,7 +168,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Return to list")
         }
-        Rectangle { visible: root.compact; x: 4; y: 60; width: parent.width - 4; height: 0.67; color: root.th.divider }
+        Rectangle { visible: root.compact; x: 4; y: 60; width: parent.width - 4; height: root.th.tableBorder; color: root.th.divider }
         Text {
             x: root.compact ? 64 : 32; y: 19
             text: root.followed ? qsTr("Followed threads") : root.reminders ? qsTr("Reminders") : qsTr("Saved")
@@ -247,8 +248,8 @@ Rectangle {
                 readonly property real remTextY: remPost ? 56 : 34
                 readonly property real chipY: remTextY + (remCh ? body.lineCount * 20 + 5.3 : Math.max(1, remText.lineCount) * 20 + 4)
                 function toggle() {
-                    if (root.followed) chatBackend.channelAction("quick-unfollow", "", "", JSON.stringify({ thread: row.modelData.thread_id, chain: row.modelData.reply_chain }))
-                    else chatBackend.channelAction("quick-unsave", "", "", JSON.stringify({ thread: row.modelData.thread_id, chain: row.modelData.reply_chain, message: row.modelData.message_id }))
+                    if (root.followed) Backends.chat.channelAction("quick-unfollow", "", "", JSON.stringify({ thread: row.modelData.thread_id, chain: row.modelData.reply_chain }))
+                    else Backends.chat.channelAction("quick-unsave", "", "", JSON.stringify({ thread: row.modelData.thread_id, chain: row.modelData.reply_chain, message: row.modelData.message_id }))
                 }
                 width: list.width; height: rem ? chipY + 20 + 15 + 4 : bodyY + body.height + 15.3
                 Rectangle {
@@ -335,7 +336,7 @@ Rectangle {
                         font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(hcFill1, root.th.textStrong)
                     }
                 }
-                Avatar { visible: (!row.rem || row.remCh) && !(row.dm && !row.rem && row.modelData.sender_mri !== backend.userMri); x: 80; y: row.rem ? row.remTextY - 0.7 : row.bodyY + 1.3; size: 20; name: row.modelData.sender || "?"; photoId: row.modelData.sender_mri || "" }
+                Avatar { visible: (!row.rem || row.remCh) && !(row.dm && !row.rem && row.modelData.sender_mri !== Backends.core.userMri); x: 80; y: row.rem ? row.remTextY - 0.7 : row.bodyY + 1.3; size: 20; name: row.modelData.sender || "?"; photoId: row.modelData.sender_mri || "" }
                 // A chat message's reminder: who wrote it, the message (up to
                 // two lines) and the due chip.
                 Avatar { visible: row.rem && !row.remCh; x: 32; y: 14; size: 36; name: row.modelData.sender || "?"; photoId: row.modelData.sender_mri || "" }
@@ -390,7 +391,7 @@ Rectangle {
                         color: doneHover.hovered ? root.th.menuHover : "transparent"
                         FluentIcon { anchors.centerIn: parent; name: doneHover.hovered ? "checkmark-circle-20-filled" : "checkmark-circle-20"; size: 20; color: root.th.onFill(hcFillDone, root.th.text) }
                         HoverHandler { id: doneHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: chatBackend.completeReminder(row.modelData.thread_id, row.modelData.message_id, row.modelData.reply_chain || "") }
+                        TapHandler { onTapped: Backends.chat.completeReminder(row.modelData.thread_id, row.modelData.message_id, row.modelData.reply_chain || "") }
                         ToolTip.visible: doneHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Mark as completed")
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Mark as completed")
@@ -430,15 +431,15 @@ Rectangle {
                             submenuMinWidth: 162
                             onPicked: i => {
                                 const m = row.modelData, k = items[i].key
-                                if (k === "remove") chatBackend.removeReminderAt(m.thread_id, m.message_id, m.reply_chain || "")
-                                else if (k === "save" || k === "unsave") chatBackend.setSavedAt(m.thread_id, m.message_id, m.reply_chain || "", k === "save")
+                                if (k === "remove") Backends.chat.removeReminderAt(m.thread_id, m.message_id, m.reply_chain || "")
+                                else if (k === "save" || k === "unsave") Backends.chat.setSavedAt(m.thread_id, m.message_id, m.reply_chain || "", k === "save")
                                 else if (k === "open") { root.selectedKey = root.key(m); root.openItem(m) }
                                 else if (k === "window") root.openInWindow(m)
                             }
                             onSubPicked: (i, j) => {
                                 const m = row.modelData, k = items[i].submenu[j].key, t = remMenu.times
                                 const at = presets.at(k, t)
-                                if (at) chatBackend.setReminderAt(m.thread_id, m.message_id, m.reply_chain || "", at.getTime())
+                                if (at) Backends.chat.setReminderAt(m.thread_id, m.message_id, m.reply_chain || "", at.getTime())
                                 else if (k === "custom") { remCustom.item = m; remCustom.open() }
                             }
                         }
@@ -450,7 +451,7 @@ Rectangle {
                     x: 80; y: row.rem ? row.remTextY : row.bodyY + 2; width: parent.width - 80 - (row.rem ? 36 : 52)
                     // The writer's picture sits at the start of the first line
                     // (the name 28 in, as in Teams web 2026-11-27).
-                    text: row.dm && !row.rem && row.modelData.sender_mri !== backend.userMri ? root.th.esc(row.modelData.preview)
+                    text: row.dm && !row.rem && row.modelData.sender_mri !== Backends.core.userMri ? root.th.esc(row.modelData.preview)
                         : "<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>" + root.th.esc(row.modelData.sender) + ": " + root.th.esc(row.modelData.preview)
                     textFormat: Text.StyledText
                     wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
@@ -509,7 +510,7 @@ Rectangle {
         id: remCustom
         property var item: null
         due: item && item.due > Date.now() ? new Date(item.due) : null
-        onAdded: when => chatBackend.setReminderAt(item.thread_id, item.message_id, item.reply_chain || "", when.getTime())
+        onAdded: when => Backends.chat.setReminderAt(item.thread_id, item.message_id, item.reply_chain || "", when.getTime())
     }
 
     Item {

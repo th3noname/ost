@@ -56,12 +56,14 @@ for info in "$A"/usr/share/doc/*/BUILD-INFO; do
   shown=$(awk '{ n++; if (n <= 8) { printf "%s%s", sep, $0; sep = ", " } } END { if (n > 8) printf " and %d more", n - 8 }' "$pkgs.tmp")
   printf '| %s | %s | %s | %s | %s | %s | %s |\n' "$name" "$ver" "$lic" "$url" "$sum" "$by" "$shown" >> "$pkgs.upstream"
 done
-# The package each one came from, from dpkg's file lists.
+# The package each one came from, from dpkg's file lists. OST's OpenSSL 3
+# for systems without it (usr/lib/openssl3, appimage-openssl3.sh) is looked
+# up by its file names: libssl3t64's.
 for l in /var/lib/dpkg/info/*.list; do
   p=$(basename "$l" .list)
   sed "s|^|${p%%:*} |" "$l"
 done | awk -v files="$pkgs.files" '
-  BEGIN { while ((getline f < files) > 0) want[f ~ /^lib\// ? substr(f, 5) : f] = f }
+  BEGIN { while ((getline f < files) > 0) { k = f ~ /^lib\// ? substr(f, 5) : f; sub(/^openssl3\//, "", k); want[k] = f } }
   {
     path = $2; n = split(path, part, "/"); base = part[n]
     key = ""
@@ -90,6 +92,11 @@ grep -v '^- ' "$pkgs" | cut -d' ' -f1 | sort -u > "$pkgs.names"
   echo "to join with cat). Its SHA-256 is in that release's SHA256SUMS."
   echo "How to run OST with your own build of one of them: THIRD-PARTY-NOTICES.md,"
   echo "\"Qt and the other libraries OST runs on\"."
+  echo
+  echo "libssl3t64 (OpenSSL 3, in usr/lib/openssl3) is used only on a system"
+  echo "without OpenSSL 3 of its own, such as a fresh Fedora 45 or Ubuntu 26.10"
+  echo "(AppRun decides; everywhere else OST uses the system's OpenSSL). Each"
+  echo "OST release carries the version listed here, so updating OST updates it."
   echo
   echo "| Package | Version | Source package | Source version | Files |"
   echo "|---|---|---|---|---|"

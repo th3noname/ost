@@ -120,6 +120,46 @@ WebEngineView {
         else console.info("WEBAPP print refused", web.app.appName)
     }
     onPdfPrintingFinished: (filePath, success) => web.app.printed(filePath, success)
+    // Closing the page as a browser tab closes (WebApp.requestPageClose):
+    // its beforeunload handlers run; a page that asks first (a form with
+    // changes, after the user typed in it) reaches the holder's own
+    // dialog, and a page that may close says so (window.close() too).
+    function requestClose() { web.triggerWebAction(WebEngineView.RequestClose) }
+    // Whether keys were pressed (or text put in) in any of the page's
+    // documents since it loaded: a script in OST's own world of every
+    // frame notes the browser's own key and input events (a page can't
+    // make those, nor see or clear the note).
+    function watchKeys() {
+        const script = WebEngine.script()
+        script.name = "ost-key-watch"
+        script.sourceCode = "(() => { const note = e => { if (e.isTrusted) window.__ostKeyed = true }; "
+            + "window.addEventListener('keydown', note, true); window.addEventListener('input', note, true) })()"
+        script.injectionPoint = WebEngineScript.DocumentCreation
+        script.worldId = WebEngineScript.ApplicationWorld
+        script.runsOnSubFrames = true
+        scripts.insert(script)
+    }
+    /// Calls back with whether any frame noted keys (once every frame has
+    /// answered; a frame that never answers leaves it to the caller's own
+    /// time limit).
+    function typedIn(callback) {
+        const frames = []
+        const walk = f => { if (!f || !f.isValid) return; frames.push(f); for (var c of f.children) walk(c) }
+        walk(web.mainFrame)
+        let left = frames.length, typed = false
+        if (!left) { callback(false); return }
+        for (const f of frames)
+            f.runJavaScript("!!window.__ostKeyed", WebEngineScript.ApplicationWorld, r => {
+                typed = typed || r === true
+                if (--left === 0) callback(typed)
+            })
+    }
+    onWindowCloseRequested: web.app.pageCloseAllowed()
+    onJavaScriptDialogRequested: req => {
+        if (req.type !== JavaScriptDialogRequest.DialogTypeBeforeUnload || !web.app.asksBeforeClose) return
+        req.accepted = true
+        web.app.pageLeaveAsked(req)
+    }
     onNewWindowRequested: req => {
         const w = popup.createObject(null, {})
         // (createObject gives a QObject; the pop-up window has its view.)

@@ -1,11 +1,11 @@
 ---
 id: TASK-0492
 title: 'Perf: beat Teams on idle RAM, RAM after 20 chats and idle CPU'
-status: In Progress
+status: Done
 assignee:
   - '@idle-private-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-17T05:12:00Z'
+updated_date: '2026-12-24T03:52:00Z'
 labels:
   - perf
 dependencies: []
@@ -146,6 +146,8 @@ Built so far (lazy call-window parts, 2026-12-15): the call window's side panes 
 The pane opens' two values (answered 2026-12-15): the People pane's first open read 2-3 ms or 19-24 ms in every build, the slow value 5 of 6 times in the lazy builds against 2 of 6 in main's, and not from People's own laziness (made with the window as on main, b54 still read 22 and 19). The step clicked a fixed 6 s after the connect, and the call's timer draws once a second from the connect, so each click came within 10 ms of that frame: just before it, drawn with it (2-3 ms), or just after, waiting a refresh for the next (19-29 ms), whichever a few ms of the build's own work decided (b55 and base18: since_frame 0-1 ms on the slow clicks, 995 on base18's; no part still being made at any click). The step now clicks each first open 300 ms after a frame. People could go lazy too (~2 MB) if its first open stays within main's at that phase.
 
 Follow-up (2026-12-17): the Video effects pane's first open in a call spends 20-40 ms on the GUI thread before its first frame, on main as on the lazy call window (Qt's render-loop timing on linuxlt, 2026-12-17 01:00 UTC: the frame starts +22-23 or +39-40 ms after the click, one refresh apart, then polish, sync and render take 10-13 ms). Finding what blocks there could make that first open about one refresh faster for everyone. Also measured then: keeping the Video effects pane from call to call (as the camera's options) didn't make its second-call open faster and cost several MB of idle PSS, so it isn't kept.
+
+- 2026-12-24 (test-infra, closing check on main c086318e5): all three on the evidence above. #1: idle PSS 210.8 MB (merged #339) against Teams desktop 26304's 215.1 MB private working set, both measured 2026-12-10. #2: RAM after 20 chats 449 MB PSS against Teams desktop's 1139 MB (the 2026-12-03 baseline, same Teams version; no later Teams figure). #3: idle CPU 0.05% against 2.91% the same day. #337, #338 and #339 are on main. Its subtask on idle memory at fractional scaling (about 66 MB more PSS at 1.35 than at 100 %) keeps its own open criteria.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

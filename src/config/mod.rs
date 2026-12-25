@@ -134,7 +134,7 @@ pub fn profile() -> Option<String> {
 
 /// A profile's name: letters, digits, `-` and `_` only (it names a folder
 /// and files, so never a path).
-fn valid_profile_name(p: &str) -> bool {
+pub fn valid_profile_name(p: &str) -> bool {
     !p.is_empty()
         && p.chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
@@ -1538,6 +1538,40 @@ mod tenant_id_tests {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod sign_out_tests {
     use super::*;
+
+    /// TASK-1123: a refused refresh token signs the profile out
+    /// (end_stored_sign_in: clear_tokens, then forget_account). The config
+    /// it leaves must still say a browser sign-in whose renewal is due, or
+    /// the desktop's ten-minute check never tries a silent renewal again
+    /// after one whose page didn't load (offline at wake-up): its sign-in
+    /// method stays, and its end goes (none is due).
+    #[test]
+    fn a_refused_sign_in_still_renews_at_the_next_check() {
+        let now = 1_800_000_000;
+        for (flow, personal) in [
+            (crate::auth::TEAMS_WEB_FLOW, false),
+            (crate::auth::TEAMS_LIVE_FLOW, true),
+        ] {
+            let mut c = Config {
+                refresh_token: Some("refresh".into()),
+                auth_flow: Some(flow.into()),
+                // (Ends in 20 hours: not due before the refusal.)
+                refresh_token_ends: Some(now + 20 * 3600),
+                ..Config::default()
+            };
+            assert!(!crate::auth::oauth::renewal_due_in(&c, now));
+            c.forget_account();
+            // (As saved and read back at the next check.)
+            let back: Config =
+                toml::from_str(&toml::to_string_pretty(&c.clone_settings()).unwrap()).unwrap();
+            assert_eq!(
+                crate::auth::oauth::browser_session_of(&back),
+                Some(personal),
+                "{flow}"
+            );
+            assert!(crate::auth::oauth::renewal_due_in(&back, now), "{flow}");
+        }
+    }
 
     #[test]
     fn signing_out_keeps_settings_and_forgets_the_account() {

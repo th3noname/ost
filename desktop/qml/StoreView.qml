@@ -1,7 +1,9 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' Store (measured on winpc 2026-11-09; docs/spec/store.md §4), built
@@ -62,10 +64,10 @@ Item {
     /// The device store's cart for the market (kept on this device, as
     /// Teams keeps it): {market, items: [{id, name, price, price_text,
     /// quantity, image}]}.
-    property var cart: { try { const c = JSON.parse(settingsBackend.setting("deviceStoreCart") || "{}"); return c && c.items ? c : { market: "US", items: [] } } catch (e) { return { market: "US", items: [] } } }
+    property var cart: { try { const c = JSON.parse(Backends.settings.setting("deviceStoreCart") || "{}"); return c && c.items ? c : { market: "US", items: [] } } catch (e) { return { market: "US", items: [] } } }
     function saveCart(items) {
         root.cart = { market: "US", items: items, updatedAt: new Date().toISOString() }
-        settingsBackend.setSetting("deviceStoreCart", JSON.stringify(root.cart))
+        Backends.settings.setSetting("deviceStoreCart", JSON.stringify(root.cart))
     }
     function addToCart(d, quantity) {
         const items = root.cart.items.slice()
@@ -95,10 +97,10 @@ Item {
         menu.close(); manage.visible = false
         page = ""; devicePage = key; deviceData = null; deviceShown = 24; tab = "devices"
         devFlick.contentY = 0
-        appHostBackend.storeRequest("devices", deviceCall, JSON.stringify({ key: key }))
+        Backends.appHost.storeRequest("devices", deviceCall, JSON.stringify({ key: key }))
     }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onStoreReply(id, json) {
             if (id !== root.deviceCall) return
             const r = JSON.parse(json)
@@ -117,9 +119,9 @@ Item {
     readonly property var native_: ({ "Planner": "planner", "OneNote": "onenote", "People": "people", "Whiteboard": "whiteboard", "Clipchamp": "clipchamp", "Help": "help" })
     /// The page shown over the home: a collection id, or "search".
     property string page: ""
-    readonly property var pageData: { const p = appHostBackend.storePageJson ? JSON.parse(appHostBackend.storePageJson) : null; return p && p.id === page ? p : null }
+    readonly property var pageData: { const p = Backends.appHost.storePageJson ? JSON.parse(Backends.appHost.storePageJson) : null; return p && p.id === page ? p : null }
     readonly property string query: search.text.trim()
-    readonly property var found: { const r = appHostBackend.storeSearchJson ? JSON.parse(appHostBackend.storeSearchJson) : null; return r && r.query === query ? r : null }
+    readonly property var found: { const r = Backends.appHost.storeSearchJson ? JSON.parse(Backends.appHost.storeSearchJson) : null; return r && r.query === query ? r : null }
     property string tab: "home"
     /// Teams' Platform staticsPath (its public evergreen assets).
     readonly property string statics: "https://teams.public.onecdn.static.microsoft"
@@ -130,12 +132,12 @@ Item {
     // Teams marks the header tab whose menu lists the collection (Popular
     // on Teams' See all: Featured).
     function openPage(id) {
-        devicePage = ""; manage.visible = false; page = id; menu.close(); appHostBackend.storePageLoad(id); pageFlick.contentY = 0
+        devicePage = ""; manage.visible = false; page = id; menu.close(); Backends.appHost.storePageLoad(id); pageFlick.contentY = 0
         if (root.featuredNav.some(g => g.some(n => n.id === id))) tab = "featured"
         else if (root.categoryNav.some(n => n.id === id)) tab = "categories"
     }
     function home() { devicePage = ""; manage.visible = false; page = ""; tab = "home"; search.text = ""; feedFlick.contentY = 0 }
-    Timer { id: searchDelay; interval: 300; onTriggered: if (root.query) { root.devicePage = ""; root.page = "search"; appHostBackend.storeSearch(root.query) } else if (root.page === "search") root.page = "" }
+    Timer { id: searchDelay; interval: 300; onTriggered: if (root.query) { root.devicePage = ""; root.page = "search"; Backends.appHost.storeSearch(root.query) } else if (root.page === "search") root.page = "" }
 
     Rectangle { anchors.fill: parent; color: root.th.surface }
 
@@ -216,10 +218,10 @@ Item {
     readonly property string yoursCall: "yours:" + Math.floor(Math.random() * 1e9).toString(36)
     function openYours() {
         menu.close(); manage.visible = false; devicePage = ""; page = "yours"; tab = ""; yourChip = ""
-        appHostBackend.storeRequest("manageApps", yoursCall, JSON.stringify({ sort: "recent" }))
+        Backends.appHost.storeRequest("manageApps", yoursCall, JSON.stringify({ sort: "recent" }))
     }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onStoreReply(id, json) {
             if (id !== root.yoursCall) return
             const r = JSON.parse(json)
@@ -278,7 +280,7 @@ Item {
         Item {
             x: 16; y: 16; width: 52; height: 52
             Rectangle { anchors.fill: parent; color: root.th.quoteFill }
-            Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(card.app.icon || "") }
+            Image { anchors.fill: parent; source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(card.app.icon || "") }
                 sourceSize: Qt.size(104, 104); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
             RoundedCorners { anchors.fill: parent; squircle: true; background: cardHover.hovered ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : root.th.surface }
             // You have it: Teams' check in a 24 px white circle on the
@@ -386,14 +388,14 @@ Item {
                     Image {
                         visible: root.width >= 720
                         width: 345; height: 300
-                        source: { backend.emoticonsVersion; return visible ? backend.cardImage(root.statics + "/evergreen-assets/apps/store/header_ribbon_left" + (root.th.dark || root.th.highContrast ? "_dark" : "") + ".png") : "" }
+                        source: { Backends.core.emoticonsVersion; return visible ? Backends.core.cardImage(root.statics + "/evergreen-assets/apps/store/header_ribbon_left" + (root.th.dark || root.th.highContrast ? "_dark" : "") + ".png") : "" }
                         asynchronous: true; smooth: true
                     }
                     Image {
                         visible: root.width >= 720
                         anchors.right: parent.right
                         width: 356; height: 300
-                        source: { backend.emoticonsVersion; return visible ? backend.cardImage(root.statics + "/evergreen-assets/apps/store/header_ribbon_right" + (root.th.dark || root.th.highContrast ? "_dark" : "") + ".png") : "" }
+                        source: { Backends.core.emoticonsVersion; return visible ? Backends.core.cardImage(root.statics + "/evergreen-assets/apps/store/header_ribbon_right" + (root.th.dark || root.th.highContrast ? "_dark" : "") + ".png") : "" }
                         asynchronous: true; smooth: true
                     }
                 }
@@ -598,7 +600,7 @@ Item {
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Clear")
                 }
             }
-            Rectangle { width: filterPop.width - 25.4; height: 0.67; color: root.th.divider }
+            Rectangle { width: filterPop.width - 25.4; height: root.th.tableBorder; color: root.th.divider }
             Row {
                 Repeater {
                     model: [0, 1]
@@ -615,7 +617,7 @@ Item {
                                 required property var modelData
                                 required property int index
                                 width: 212; x: 4
-                                Rectangle { visible: optGrp.index > 0; width: parent.width; height: 0.67; color: root.th.divider }
+                                Rectangle { visible: optGrp.index > 0; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                                 FilterRow {
                                     label: optGrp.modelData.title; bold: true
                                     checked: filterPop.devices ? filterPop.emptyGroupOn : optGrp.modelData.options.length > 0 && optGrp.modelData.options.every(o => root.picked.indexOf(o) >= 0)
@@ -768,7 +770,7 @@ Item {
         Rectangle { anchors.fill: parent; radius: 12; color: tileHover.hovered ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent" }
         Rectangle {
             x: 16; y: 16; width: 207; height: 160; radius: 4; color: "#FFFFFF"
-            Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.picture(tile.device.image || "") }
+            Image { anchors.fill: parent; source: { Backends.core.emoticonsVersion; return Backends.core.picture(tile.device.image || "") }
                 fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true; sourceSize: Qt.size(414, 320) }
         }
         Text { x: 16; y: 188; width: 207; height: 16; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tile.device.name; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
@@ -784,7 +786,7 @@ Item {
         cartIds: root.cart.items.map(x => String(x.id))
         onAddToCart: (d, q) => root.addToCart(d, q)
         onViewCart: { deviceDetails.close(); cartDialog.open() }
-        onCopyLink: d => { backend.copyText("https://teams.microsoft.com/l/devices/" + encodeURIComponent(d.id) + "?market=US"); root.toast({ text: qsTr("Link copied") }) }
+        onCopyLink: d => { Backends.core.copyText("https://teams.microsoft.com/l/devices/" + encodeURIComponent(d.id) + "?market=US"); root.toast({ text: qsTr("Link copied") }) }
     }
     DeviceCartDialog {
         id: cartDialog
@@ -861,7 +863,7 @@ Item {
         onOpenApp: (id, name) => {
             const k = root.native_[name] || ""
             if (k) root.openApp(k)
-            else backend.openExternal("https://teams.microsoft.com/l/app/" + encodeURIComponent(id))
+            else Backends.core.openExternal("https://teams.microsoft.com/l/app/" + encodeURIComponent(id))
         }
     }
     ShareForm { id: storeShare }

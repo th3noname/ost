@@ -13,6 +13,8 @@ import QtQuick.Controls.Basic
 // runs, a small spinner stands where the icon goes.
 Item {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property string text: ""
     property bool busy: false
     property bool error: false
@@ -21,10 +23,10 @@ Item {
     Rectangle {
         anchors.fill: parent
         anchors.topMargin: 0.67
-        color: theme.pick("#E6E6E6", "#2E2E2E", "#000000")
+        color: root.th.pick("#E6E6E6", "#2E2E2E", "#000000")
         bottomLeftRadius: 6; bottomRightRadius: 6
     }
-    Rectangle { width: parent.width; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
     BusyIndicator {
         visible: root.busy
         running: root.busy
@@ -34,7 +36,7 @@ Item {
         visible: !root.busy
         x: 16; y: 0.67 + 4; size: 20
         name: root.error ? "error-circle-20-filled" : "info-20"
-        color: root.error ? theme.redForeground1 : theme.textStrong
+        color: root.error ? root.th.redForeground1 : root.th.textStrong
     }
     Text {
         x: 41.33; y: 0.67; height: 28
@@ -43,8 +45,8 @@ Item {
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: root.text
-        font.family: theme.font; font.pixelSize: 14
-        color: theme.textStrong
+        font.family: root.th.font; font.pixelSize: 14
+        color: root.th.textStrong
         Accessible.role: Accessible.StaticText
         Accessible.name: text
     }
@@ -53,8 +55,8 @@ Item {
         visible: !root.busy
         anchors.right: parent.right; anchors.rightMargin: 8
         y: 0.67 + 4; width: 20; height: 20; radius: 4
-        color: dh.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; size: 20; name: "dismiss-20"; color: theme.onFill(hcFill1, theme.textStrong) }
+        color: dh.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; size: 20; name: "dismiss-20"; color: root.th.onFill(hcFill1, root.th.textStrong) }
         HoverHandler { id: dh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.dismissed() }
         Accessible.role: Accessible.Button

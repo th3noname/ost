@@ -205,6 +205,97 @@ fn whole_words_only_ignoring_case_and_html_escapes() {
     assert_eq!(v["html"], "<p>Attendee</p>");
 }
 
+/// A quote back in a compose box (0.6.1's returned message and kept
+/// draft) shows its author as the meeting chat allows; another chat's, and
+/// no quote, are as they are.
+#[test]
+fn a_quote_back_in_the_box_is_masked_as_its_chat_is() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    assert!(set(mask(true, "attendee")));
+    let quote = json!({ "message_id": "1797900000001", "sender_mri": ANN,
+        "sender_name": "Ann Lee", "preview": "Ann Lee's plan" });
+    let shown = shown_quote(THREAD, &quote);
+    assert_eq!(shown["message_id"], "1797900000001");
+    assert!(!shown.to_string().contains("Ann Lee"), "{shown}");
+    assert_eq!(shown_quote("19:other@thread.v2", &quote), quote);
+    assert_eq!(shown_quote(THREAD, &Value::Null), Value::Null);
+    forget();
+    assert_eq!(shown_quote(THREAD, &quote), quote);
+}
+
+/// An edit that wasn't saved, back in its edit box (edit_draft_json): its
+/// quote's author as the meeting chat allows now, even when the draft was
+/// kept while it showed more; the rest of the draft as it was kept, the
+/// quote's message id kept (Done rebuilds the quote from it). Another
+/// chat's draft, and one after the masking ends, are as kept.
+/// A message handed back to its box (compose_returned: one that couldn't
+/// go, or a scheduled one Teams didn't take): its quote as the meeting
+/// chat allows, the rest of its draft as it was; another chat's, and one
+/// without a quote, as they are.
+#[test]
+fn a_message_handed_back_to_its_box_shows_its_quote_as_its_chat_allows() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let draft = json!({ "html": "<p>as Ann Lee said</p>", "scheduleAt": 1797900000000_i64,
+        "quote": { "message_id": "1797900000003", "sender_mri": ANN,
+            "sender_name": "Ann Lee", "preview": "Ann Lee's plan" } });
+    assert_eq!(shown_draft(THREAD, &draft), draft);
+    assert!(set(mask(true, "attendee")));
+    let shown = shown_draft(THREAD, &draft);
+    assert!(!shown["quote"].to_string().contains("Ann Lee"), "{shown}");
+    assert_eq!(shown["quote"]["message_id"], "1797900000003");
+    assert_eq!(shown["html"], draft["html"]);
+    assert_eq!(shown["scheduleAt"], draft["scheduleAt"]);
+    assert_eq!(shown_draft("19:other@thread.v2", &draft), draft);
+    let plain = json!({ "html": "<p>hi</p>" });
+    assert_eq!(shown_draft(THREAD, &plain), plain);
+    forget();
+}
+
+#[test]
+fn an_edit_draft_back_in_its_box_shows_its_quote_as_its_chat_allows() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let quote = json!({ "message_id": "1797900000002", "sender_mri": ANN,
+        "sender_name": "Ann Lee", "preview": "Ann Lee's plan" });
+    let back = crate::edit_drafts::EditBack {
+        html: "<p>as Ann Lee said</p>".into(),
+        quote: quote.to_string(),
+        media: "[]".into(),
+        importance: "high".into(),
+        extras: "{}".into(),
+        session: 0,
+    };
+    let (other, msg) = ("19:other-edit-mask@thread.v2", "1797900000009");
+    crate::edit_drafts::keep(THREAD, msg, back.clone());
+    crate::edit_drafts::keep(other, msg, back.clone());
+    // Kept before the masking: as kept.
+    let kept = |chat: &str| -> Value {
+        serde_json::from_str(&crate::edit_drafts::shown_json(chat, msg).unwrap()).unwrap()
+    };
+    assert_eq!(kept(THREAD)["quote"], quote.to_string());
+    // The meeting hides Ann now: her name goes from the quote shown.
+    assert!(set(mask(true, "attendee")));
+    let d = kept(THREAD);
+    let q: Value = serde_json::from_str(d["quote"].as_str().unwrap()).unwrap();
+    assert_eq!(q["message_id"], "1797900000002");
+    assert!(!q.to_string().contains("Ann Lee"), "{q}");
+    assert_eq!(d["html"], back.html);
+    assert_eq!(d["importance"], "high");
+    assert_eq!(kept(other)["quote"], quote.to_string());
+    // (The draft itself is kept as it was.)
+    assert_eq!(
+        crate::edit_drafts::draft(THREAD, msg).unwrap().quote,
+        quote.to_string()
+    );
+    forget();
+    assert_eq!(kept(THREAD)["quote"], quote.to_string());
+    crate::edit_drafts::drop_draft(THREAD, msg);
+    crate::edit_drafts::drop_draft(other, msg);
+    assert!(crate::edit_drafts::shown_json(THREAD, msg).is_none());
+}
+
 #[test]
 fn the_meeting_chat_keeps_its_masking_after_the_call() {
     let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
@@ -806,7 +897,7 @@ const IDS_ONLY: [&str; 9] = [
 /// attendance views, directory and contact searches (nobody's meeting),
 /// and toasts and status lines (fixed text). The meeting views use none of
 /// the name caches here (`meeting_views_look_up_no_cached_names`).
-const NO_PEOPLE: [&str; 154] = [
+const NO_PEOPLE: [&str; 155] = [
     "agent_search_json",
     "agent_store_json",
     "app_about_json",
@@ -933,6 +1024,7 @@ const NO_PEOPLE: [&str; 154] = [
     "room_qr",
     "room_remote_json",
     "room_remote_layout",
+    "rsvp_flags_json",
     "scheduled_json",
     "search_in_json",
     "settings_error",
@@ -964,7 +1056,7 @@ const NO_PEOPLE: [&str; 154] = [
 ];
 
 /// Signals that can name a meeting's people: masked where they're emitted.
-const PEOPLE_SIGNALS: [&str; 9] = [
+const PEOPLE_SIGNALS: [&str; 10] = [
     // Suggested replies (one can name someone the meeting hides).
     "smart_replies_ready",
     // An avatar's name looked up by its id (person_name refuses a hidden
@@ -978,10 +1070,13 @@ const PEOPLE_SIGNALS: [&str; 9] = [
     "banner_requested",
     "events_reply",
     "card_invoke_done",
+    // A message that couldn't go, back in its box with its quote (0.6.1;
+    // shown_quote).
+    "compose_returned",
 ];
 
 /// Signals that name nobody (requests, results, ids, progress).
-const NO_PEOPLE_SIGNALS: [&str; 87] = [
+const NO_PEOPLE_SIGNALS: [&str; 96] = [
     "activate_requested",
     "activity_item_requested",
     "app_host_reply",
@@ -997,7 +1092,10 @@ const NO_PEOPLE_SIGNALS: [&str; 87] = [
     "call_action_done",
     "call_notes_reply",
     "call_switched",
+    "camera_off_for_call_limit",
+    "chat_left",
     "chat_opened",
+    "chat_removed",
     "chat_request_answered",
     "clip_rendered",
     "compose_app_reply",
@@ -1007,6 +1105,9 @@ const NO_PEOPLE_SIGNALS: [&str; 87] = [
     "delete_failed",
     "draft_arrived",
     "drive_upload_progress",
+    // An edit that wasn't saved: its chat's and message's ids (its draft,
+    // with its quote, is read through edit_draft_json, masked there).
+    "edit_not_saved",
     "editor_critiques",
     "editor_settings_changed",
     "face_capture_result",
@@ -1028,7 +1129,11 @@ const NO_PEOPLE_SIGNALS: [&str; 87] = [
     "meeting_move_failed",
     "meeting_private_chat_created",
     "meeting_reaction",
+    // A meeting title that wasn't saved: its thread's id and the title
+    // you typed.
+    "meeting_topic_not_saved",
     "music_ready",
+    "new_chat_answered",
     "new_chat_refused",
     "open_chat_requested",
     "open_chat_window_requested",
@@ -1036,10 +1141,16 @@ const NO_PEOPLE_SIGNALS: [&str; 87] = [
     "photo_ready",
     "prejoin_requested",
     "profile_requested",
+    "quick_message_done",
+    // Who reacted couldn't be listed in full: a message's id and a
+    // reaction's key (the people loaded came in reaction_users_loaded).
+    "reaction_users_incomplete",
     "recorded",
     "recording_consent_asked",
     "recording_consent_failed",
     "reminders_requested",
+    // The name you typed for a chat and why it wasn't saved.
+    "rename_failed",
     "room_add_result",
     "room_join_refused",
     "room_remote_layout_requested",
@@ -2293,7 +2404,8 @@ fn a_held_call_asks_about_its_reduced_recorders_when_back() {
     assert!(backend.contains("c.note_reduced_bots(event);"));
     let calling = include_str!("backend_calling.rs");
     let at = calling.find("let reduced = main.reduced_bots();").unwrap();
-    let back = &calling[at..at + 1400];
+    let back = &calling[at..];
+    let back = &back[..back.find("\n    }\n").unwrap()];
     let shown = back.find("show_joined(view, false)").unwrap();
     assert!(back[shown..].contains("fetch_compliance_of_call(&qt, reduced, None)"));
 }
@@ -3594,7 +3706,7 @@ fn every_people_view_is_republished_from_what_was_read() {
 /// The QML that keeps what a signal naming people brought (an answer, a
 /// bubble) and doesn't let go of it on a masking change: none of a
 /// meeting's people, by why.
-const SIGNAL_RECEIVERS: [(&str, &str); 34] = [
+const SIGNAL_RECEIVERS: [(&str, &str); 35] = [
     (
         "Avatar.qml",
         "a name looked up by the avatar's id: person_name refuses a hidden person's, and a hidden person's id is a token",
@@ -3642,6 +3754,10 @@ const SIGNAL_RECEIVERS: [(&str, &str); 34] = [
     ("ReportUserDialog.qml", "your report's answer"),
     ("SearchView.qml", "Copilot search"),
     ("ShareFileDialog.qml", "a file's sharing"),
+    (
+        "StyleMyRoomView.qml",
+        "Style my room's own answers: generated pictures and a saved background's id",
+    ),
     ("ThumbFeed.qml", "file thumbnails"),
     ("VideoEffectsState.qml", "video effects"),
 ];
@@ -4443,7 +4559,7 @@ fn a_tightening_closes_every_popup_through_one_path() {
 
 /// Every QML copy of a person, by file and property, and how it stays as
 /// the meeting allows (every_qml_copy_of_names_is_classified; TASK-0898).
-const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 129] = [
+const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 131] = [
     (
         "AddMembersDialog.qml",
         &["channelName", "teamName"],
@@ -4579,6 +4695,11 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 129] = [
         "CallWindow.qml",
         &["win.transferringTo", "transferringTo"],
         NotMeeting("a 1:1 call's consulted person (a call, not a meeting)"),
+    ),
+    (
+        "CallsView.qml",
+        &["sending"],
+        NotMeeting("your own quick message to a call history row's person or chat (0.6.1)"),
     ),
     (
         "CameraSettingsDialog.qml",
@@ -4872,13 +4993,18 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 129] = [
         NotMeeting("a team"),
     ),
     (
+        "KeptBoxes.qml",
+        &["keptName"],
+        NotMeeting("your own name, to see the sign-out (0.6.2, TASK-0978)"),
+    ),
+    (
         "LoopChromeBar.qml",
         &["title"],
         NotMeeting("a Loop component"),
     ),
     (
         "Main.qml",
-        &["window.newChatAsked", "picked"],
+        &["picked"],
         NotMeeting("the people you pick for a new chat"),
     ),
     (
@@ -5810,10 +5936,12 @@ fn text_styled_unseen_inside_a_name_is_drawn() {
         v[0]["html"],
         "<p><span><span class=\"mention\">Pat Presenter</span></span> see <a href=\"https://contoso.com/x\"><span>this</span></a> <span class=\"mention\">Attendee</span></p>"
     );
+    // (MessageText reads the window's theme through its root's typed
+    // alias, `root.th`: TASK-0666.)
     let text = include_str!("../qml/MessageText.qml");
-    assert!(text.contains("<style>a { color: \" + theme.link"));
-    assert!(text.contains(".mention { color: \" + theme.brandForeground1"));
-    assert!(text.contains(".mention-me { color: \" + theme.mentionMe"));
+    assert!(text.contains("<style>a { color: \" + root.th.link"));
+    assert!(text.contains(".mention { color: \" + root.th.brandForeground1"));
+    assert!(text.contains(".mention-me { color: \" + root.th.mentionMe"));
     forget();
     // Only tags' attributes change: text that reads like one stays.
     let text = "<p><code>style=\"color:red\"</code></p>";
@@ -5864,7 +5992,9 @@ fn a_held_main_meetings_role_change_is_kept_and_never_overwritten() {
         "let mine = held_main_roster_self(delta, &crate::backend::user_mri_any_thread());"
     ));
     assert!(
-        src.contains("if listed_role.is_none() {\n            this.as_mut().apply_roster(mine);")
+        src.contains(
+            "if listed_role.is_none() {\n                this.as_mut().apply_roster(mine);"
+        )
     );
     // Its capability updates are kept with it too (TASK-0897): the way back
     // builds its view from the held call's capability.

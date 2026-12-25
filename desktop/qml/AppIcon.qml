@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 
 // An app icon in Teams' squircle, on a #FAFAFA ground while it loads
@@ -18,7 +19,7 @@ Rectangle {
     Image {
         id: src
         visible: false
-        source: { backend.emoticonsVersion; return backend.appPicture(String(root.source)) }
+        source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(String(root.source)) }
         asynchronous: true
         sourceSize.width: Math.ceil(root.width * 2 * Math.max(1, Screen.devicePixelRatio))
         sourceSize.height: Math.ceil(root.height * 2 * Math.max(1, Screen.devicePixelRatio))

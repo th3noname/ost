@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Manage channel ▸ Settings ▸ Moderation for a channel other than General
@@ -57,21 +58,21 @@ Item {
 
     function load() {
         settings = null; owners = []; moderators = []
-        if (channelId) chatBackend.channelAction("channel-settings-load", teamId, channelId, "")
+        if (channelId) Backends.chat.channelAction("channel-settings-load", teamId, channelId, "")
     }
     function change(fields) {
         if (!canChange || saving) return
         saving = true
         // Show it at once, as Teams does, and settle on what was written.
         settings = Object.assign({}, settings, fields)
-        chatBackend.channelAction("channel-settings", teamId, channelId, JSON.stringify(fields))
+        Backends.chat.channelAction("channel-settings", teamId, channelId, JSON.stringify(fields))
     }
     onChannelIdChanged: load()
     Component.onCompleted: load()
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.channel !== root.channelId) return
             if (r.op === "channel-settings-load" && r.ok) {
                 root.settings = r.data.settings
@@ -84,11 +85,11 @@ Item {
                     root.moderators = r.data.moderators || []
                 } else {
                     root.load()
-                    backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
+                    Backends.core.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
                 }
             } else if (r.op === "moderators" && r.ok) {
                 root.moderators = r.data.moderators || []
-                if (r.data.error) backend.showToast(r.data.error, "error")
+                if (r.data.error) Backends.core.showToast(r.data.error, "error")
             }
         }
     }
@@ -305,7 +306,7 @@ Item {
                             TapHandler {
                                 onTapped: {
                                     whoCard.close()
-                                    chatBackend.openChatWith(person.modelData.mri.replace(/^8:orgid:/, ""), person.modelData.name)
+                                    Backends.chat.openChatWith(person.modelData.mri.replace(/^8:orgid:/, ""), person.modelData.name)
                                 }
                             }
                             Accessible.role: Accessible.Button

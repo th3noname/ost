@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 
@@ -48,14 +49,14 @@ Item {
     property int stickerCat: 0
     function loadBackdrops() {
         if (bdImages.length || bdVideos.length) return
-        backend.hubbleSearch("bd-home", JSON.stringify([{ query: "", pivot: "images" }, { query: "", pivot: "videos" }]))
+        Backends.core.hubbleSearch("bd-home", JSON.stringify([{ query: "", pivot: "images" }, { query: "", pivot: "videos" }]))
     }
     function loadStickers() {
         if (Object.keys(stickers).length) return
-        backend.hubbleSearch("st-home", JSON.stringify(stickerCats.map(c => ({ query: "", pivot: "stickers", category: c.key }))))
+        Backends.core.hubbleSearch("st-home", JSON.stringify(stickerCats.map(c => ({ query: "", pivot: "stickers", category: c.key }))))
     }
     Connections {
-        target: backend
+        target: Backends.core
         function onHubbleResults(tag, json) {
             const r = JSON.parse(json)
             if (tag === "bd-home") { panels.bdImages = r[0] || []; panels.bdVideos = r[1] || [] }
@@ -70,11 +71,11 @@ Item {
     }
     Timer {
         id: bdDebounce; interval: 500
-        onTriggered: if (bdSearch.text.length) backend.hubbleSearch("bd-q:" + bdSearch.text, JSON.stringify([{ query: bdSearch.text, pivot: "images" }, { query: bdSearch.text, pivot: "videos" }]))
+        onTriggered: if (bdSearch.text.length) Backends.core.hubbleSearch("bd-q:" + bdSearch.text, JSON.stringify([{ query: bdSearch.text, pivot: "images" }, { query: bdSearch.text, pivot: "videos" }]))
     }
     Timer {
         id: stDebounce; interval: 500
-        onTriggered: if (stSearch.text.length) backend.hubbleSearch("st-q:" + stSearch.text, JSON.stringify(panels.stickerCats.map(c => ({ query: stSearch.text, pivot: "stickers", category: c.key }))))
+        onTriggered: if (stSearch.text.length) Backends.core.hubbleSearch("st-q:" + stSearch.text, JSON.stringify(panels.stickerCats.map(c => ({ query: stSearch.text, pivot: "stickers", category: c.key }))))
     }
     Connections {
         target: panels.fx
@@ -116,7 +117,7 @@ Item {
         width: 72; height: 48; radius: 8
         color: "#656668"
         clip: true
-        Image { anchors.fill: parent; visible: !!tile.img; source: { backend.emoticonsVersion; return backend.picture(tile.img) }
+        Image { anchors.fill: parent; visible: !!tile.img; source: { Backends.core.emoticonsVersion; return Backends.core.picture(tile.img) }
             fillMode: Image.Stretch; asynchronous: true; smooth: true; opacity: status === Image.Ready ? 1 : 0.3 }
         FluentIcon { visible: tile.clearTile; anchors.centerIn: parent; name: "prohibited-20"; size: 28; color: "#242424" }
         Rectangle { anchors.fill: parent; radius: 8; color: "transparent"; border.width: tile.selected ? 2.67 : 0; border.color: panels.th.hc("#242424", "#1AEBFF") }
@@ -247,7 +248,7 @@ Item {
                         width: modelData.w + 8.67; height: 79.9
                         Image {
                             x: 4.33; y: 3.3; width: parent.width - 8.67; height: 70
-                            source: { backend.emoticonsVersion; return backend.picture(parent.modelData.it.thumb) }
+                            source: { Backends.core.emoticonsVersion; return Backends.core.picture(parent.modelData.it.thumb) }
                             fillMode: Image.PreserveAspectCrop; asynchronous: true
                             opacity: status === Image.Ready ? 1 : 0.3
                         }
@@ -278,7 +279,7 @@ Item {
                 Image {
                     id: stImg
                     x: 5.8; y: 3.4; width: 50; height: 50
-                    source: { backend.emoticonsVersion; return backend.picture(parent.modelData.thumb) }
+                    source: { Backends.core.emoticonsVersion; return Backends.core.picture(parent.modelData.thumb) }
                     sourceSize: Qt.size(100, 100)
                     fillMode: Image.PreserveAspectFit; asynchronous: true
                     scale: sth.hovered ? 1.03 : 1

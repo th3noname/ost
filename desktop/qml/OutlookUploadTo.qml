@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Attach ▸ Upload and share: Outlook's "Upload to" (Teams desktop on winpc,
@@ -54,7 +55,7 @@ Popup {
     property bool loadingFolders: false
     property bool naming: false
     property string nameError: ""
-    readonly property string orgLabel: qsTr("OneDrive - %1").arg(backend.orgName || qsTr("OneDrive"))
+    readonly property string orgLabel: qsTr("OneDrive - %1").arg(Backends.core.orgName || qsTr("OneDrive"))
     function openFor(p) { path = p; browsing = false; trail = []; naming = false; nameError = ""; open() }
     function browse(folder) {
         const i = trail.findIndex(f => f.id === folder.id)
@@ -159,7 +160,7 @@ Popup {
                 }
             }
         }
-        Rectangle { x: 26.67; y: 114.67; width: 328; height: 0.67; color: dlg.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { x: 26.67; y: 114.67; width: 328; height: dlg.th.tableBorder; color: dlg.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
         readonly property var list: dlg.here ? (dlg.folders[dlg.here.id] || []) : []
         ListView {
             id: folderList
@@ -186,7 +187,7 @@ Popup {
             x: 26.67; y: 115.33; width: 328; height: 290
             Image {
                 x: 64; y: 28.33; width: 200; height: 200; fillMode: Image.PreserveAspectFit; asynchronous: true
-                source: { backend.emoticonsVersion; return backend.picture(visible ? "https://res.public.onecdn.static.microsoft/owamail/hashed-v1/resources/images/files-hash-5c57d482.h.svg" : "") }
+                source: { Backends.core.emoticonsVersion; return Backends.core.picture(visible ? "https://res.public.onecdn.static.microsoft/owamail/hashed-v1/resources/images/files-hash-5c57d482.h.svg" : "") }
                 sourceSize: Qt.size(400, 400)
             }
             Text {
@@ -195,7 +196,7 @@ Popup {
                 text: qsTr("Upload to your %1 folder").arg(dlg.here ? dlg.here.name : ""); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.pick("#8A8A8A", "#ADADAD", "#FFFFFF")
             }
         }
-        Rectangle { x: 26.67; y: 406; width: 328; height: 0.67; color: dlg.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { x: 26.67; y: 406; width: 328; height: dlg.th.tableBorder; color: dlg.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
         // Create new folder.
         Item {
             x: 26.67; y: 410.67; width: 329.33; height: 35.33

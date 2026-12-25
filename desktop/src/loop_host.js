@@ -146,8 +146,32 @@
     // Teams' dark and high-contrast properties (loop_theme_dark.json,
     // loop_theme_contrast.json, dumped from Teams' Loop frames 2026-11-20).
     const teamsThemes = window.__ostLoopTeamsThemes || {};
-    const themeFor = t => new Map(((teamsThemes[t] || {}).themeProperties || teamsTheme.themeProperties)
-        .concat([["--ms-themeColorThemeName", t === "contrast" ? "high-contrast" : t]]));
+    // Teams' calendar card (fluid-calendar-meeting-notes, Teams 26334)
+    // gives Loop Teams' own Fluent theme with only its warning colours set
+    // (module 784231, fluentV9LoopThemeEnabled). The dumped properties
+    // above are a chat's Loop page, whose colorNeutralBackground1 (the
+    // page's colour) and Background3 are the other way round. Teams' theme
+    // function (module 220420), run for Light and Dark, gives the other
+    // 484 tokens exactly as dumped; the card measured #ffffff/#fafafa/
+    // #f5f5f5 and #292929/#242424/#1f1f1f (cal48). Two dumped values are
+    // the chat page's layout, not theme tokens (its canvas margin and
+    // paragraph width): the card's Loop works out its own.
+    const calendarTokens = {
+        default: [["--colorNeutralBackground1", "#ffffff"], ["--colorNeutralBackground3", "#f5f5f5"]],
+        dark: [["--colorNeutralBackground1", "#292929"], ["--colorNeutralBackground3", "#1f1f1f"]]
+    };
+    const layoutOnly = ["--scriptor-canvasLeftMargin", "--scriptor-paragraphContentWidth"];
+    let pageKind = "";
+    const themeFor = t => {
+        const m = new Map((teamsThemes[t] || {}).themeProperties || teamsTheme.themeProperties);
+        if (pageKind === "calendarNotes") {
+            for (const k of layoutOnly) m.delete(k);
+            for (const [k, v] of calendarTokens[t] || []) m.set(k, v);
+            m.set("--ms-themeColorWarningIcon", "var(--colorNeutralForeground1)");
+        }
+        m.set("--ms-themeColorThemeName", t === "contrast" ? "high-contrast" : t);
+        return m;
+    };
     const listeners = new Map();
     const styling = {
         get StylingProvider() { return this },
@@ -319,6 +343,7 @@
     let resolvedUrl = null;
     async function start() {
         if (!F) throw new Error("Fluid loader missing");
+        pageKind = String(cfg.kind || "");
         styling.appThemeProperties = themeFor(cfg.theme || "default");
         const scenario = cfg.mode === "create" ? "Create" : "Load";
         const correlation = uuid();
@@ -326,7 +351,7 @@
         const vp = fs.viewProperties || {};
         Object.assign(persisted, {
             hostCorrelationId: correlation,
-            hostScenarioName: cfg.kind === "channelPages" ? scenario + "_Page_ChannelTab" : cfg.kind === "meetingNotes" ? scenario + "_Page_MeetingNotes"
+            hostScenarioName: cfg.kind === "channelPages" ? scenario + "_Page_ChannelTab" : cfg.kind === "meetingNotes" || cfg.kind === "calendarNotes" ? scenario + "_Page_MeetingNotes"
                 : cfg.kind === "compose" ? "Create_Component_Compose" : cfg.kind === "message" ? "Load_Component_Message" : scenario + "_Page_Chat",
             hostName: cfg.hostName,
             hostScenarioStartTime: Date.now(),

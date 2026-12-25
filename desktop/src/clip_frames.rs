@@ -110,7 +110,8 @@ const CLIP_AUDIO_KEEP: usize = CLIP_AUDIO_RATE as usize * 3;
 /// A clip's open microphone and the samples it gave that the encoder
 /// hasn't taken.
 struct ClipMic {
-    _capture: ChosenMicCapture,
+    /// The microphone, open while it is kept.
+    _capture: Box<dyn Send>,
     samples: Arc<Mutex<Samples>>,
 }
 
@@ -210,7 +211,7 @@ fn open_mic(mic_on: bool, picked: &str) -> Option<(ClipMic, String)> {
         let id = capture.id().to_string();
         Some((
             ClipMic {
-                _capture: capture,
+                _capture: Box::new(capture),
                 samples,
             },
             id,
@@ -267,104 +268,197 @@ fn c(s: &QString) -> CString {
     CString::new(s.to_string().replace('\0', "")).unwrap_or_default()
 }
 
-impl qobject::ClipFrames {
-    pub fn prepare(
-        mut self: Pin<&mut Self>,
-        mic_id: &QString,
-        mic_on: bool,
-        width: i32,
-        height: i32,
-    ) -> bool {
-        self.as_mut().close_mic();
+/// What a ClipFrames item does through Qt and clipframes.cpp: its
+/// properties, its recording there, and opening its microphone on a worker.
+trait ClipHost {
+    /// The item's key: its address, as clipframes.cpp and CLIP_MICS know it.
+    fn key(&mut self) -> usize;
+    fn state(&mut self) -> &mut ClipFramesRust;
+    fn mic_opening(&self) -> bool;
+    fn set_mic_opening(&mut self, opening: bool);
+    fn mic_device_empty(&self) -> bool;
+    fn set_mic_device(&mut self, id: &str);
+    /// clipframes.cpp's prepare, start, pause, resume, stop and release.
+    fn prepare_recording(&mut self, audio_rate: i32, width: i32, height: i32) -> bool;
+    fn start_recording(&mut self, path: &CStr) -> bool;
+    fn pause_recording(&mut self);
+    fn resume_recording(&mut self);
+    fn stop_recording(&mut self);
+    fn release_recording(&mut self);
+    /// Open the microphone `picked` on a worker, then hand it to
+    /// [`mic_opened`] on the GUI thread with `generation`.
+    fn open_mic_later(&mut self, generation: u64, picked: String);
+}
+
+/// The live item on the GUI thread.
+struct QtClip<'a>(Pin<&'a mut qobject::ClipFrames>);
+
+impl ClipHost for QtClip<'_> {
+    fn key(&mut self) -> usize {
+        helper(self.0.as_mut()) as usize
+    }
+    fn state(&mut self) -> &mut ClipFramesRust {
+        self.0.as_mut().rust_mut().get_mut()
+    }
+    fn mic_opening(&self) -> bool {
+        *self.0.mic_opening()
+    }
+    fn set_mic_opening(&mut self, opening: bool) {
+        self.0.as_mut().set_mic_opening(opening);
+    }
+    fn mic_device_empty(&self) -> bool {
+        self.0.mic_device().is_empty()
+    }
+    fn set_mic_device(&mut self, id: &str) {
+        self.0.as_mut().set_mic_device(QString::from(id));
+    }
+    fn prepare_recording(&mut self, audio_rate: i32, width: i32, height: i32) -> bool {
         // SAFETY: the live item on the GUI thread (QML calls this); C++
         // keys its recording by the pointer until release, which QML calls
         // before the item goes (and the item's Drop path cannot skip: the
         // recording's QObjects are parented to nothing else that outlives
         // it). No callback runs inside the call (they are queued).
-        let ok = unsafe {
-            ost_clip_frames_prepare(helper(self.as_mut()), CLIP_AUDIO_RATE as i32, width, height)
-        };
-        if !ok {
-            return false;
-        }
-        let key = helper(self.as_mut()) as usize;
-        self.as_mut().rust_mut().recording = Some(key);
-        if !mic_on {
-            return true;
-        }
-        // Until the microphone is open the clip would record silence
-        // (ost_clip_frames_take_audio finds no microphone): the recorder
-        // waits for mic_opening to clear before it starts.
-        self.as_mut().set_mic_opening(true);
-        let generation = self.rust().mic_gen;
-        let picked = mic_id.to_string();
-        let qt = self.qt_thread();
-        crate::backend::runtime().spawn_blocking(move || {
-            let opened = open_mic(true, &picked);
-            let _ = qt.queue(move |mut this| {
-                if this.rust().mic_gen != generation {
-                    // Prepared again or released meanwhile: dropped here.
-                    return;
-                }
-                this.as_mut().set_mic_opening(false);
-                match opened {
-                    Some((mic, id)) => {
-                        let key = helper(this.as_mut()) as usize;
-                        clip_mics().insert(key, mic);
-                        this.as_mut().rust_mut().mic_key = Some(key);
-                        this.set_mic_device(QString::from(id.as_str()));
-                    }
-                    None => {
-                        tracing::warn!("The clip's microphone isn't there; recording silence")
-                    }
-                }
-            });
-        });
-        true
+        unsafe { ost_clip_frames_prepare(helper(self.0.as_mut()), audio_rate, width, height) }
     }
-    pub fn start(mut self: Pin<&mut Self>, path: &QString) -> bool {
-        let p = c(path);
-        clear_samples(helper(self.as_mut()) as usize);
-        // SAFETY: as in prepare; `p` is NUL-terminated and outlives the call
-        // (C++ copies it into a QUrl).
-        unsafe { ost_clip_frames_start(helper(self), p.as_ptr()) }
+    fn start_recording(&mut self, path: &CStr) -> bool {
+        // SAFETY: as in prepare; `path` is NUL-terminated and outlives the
+        // call (C++ copies it into a QUrl).
+        unsafe { ost_clip_frames_start(helper(self.0.as_mut()), path.as_ptr()) }
     }
-    pub fn pause(self: Pin<&mut Self>) {
+    fn pause_recording(&mut self) {
         // SAFETY: as in prepare (an unknown item is ignored by C++).
-        unsafe { ost_clip_frames_pause(helper(self)) }
+        unsafe { ost_clip_frames_pause(helper(self.0.as_mut())) }
     }
-    pub fn resume(mut self: Pin<&mut Self>) {
-        clear_samples(helper(self.as_mut()) as usize);
+    fn resume_recording(&mut self) {
         // SAFETY: as in prepare.
-        unsafe { ost_clip_frames_resume(helper(self)) }
+        unsafe { ost_clip_frames_resume(helper(self.0.as_mut())) }
     }
-    pub fn stop(mut self: Pin<&mut Self>) {
+    fn stop_recording(&mut self) {
         // SAFETY: as in prepare; the stopped signal it leads to is queued,
         // so ost_clip_frames_stopped can't run while `self` is borrowed.
-        unsafe { ost_clip_frames_stop(helper(self.as_mut())) }
-        // The rest of the sound went in on stop: the microphone closes.
-        self.close_mic();
+        unsafe { ost_clip_frames_stop(helper(self.0.as_mut())) }
     }
-    pub fn release(mut self: Pin<&mut Self>) {
-        self.as_mut().close_mic();
-        self.as_mut().rust_mut().recording = None;
+    fn release_recording(&mut self) {
         // SAFETY: as in prepare; C++ deletes the recording (and with it the
         // queued callbacks, whose context object it owns).
-        unsafe { ost_clip_frames_release(helper(self)) }
+        unsafe { ost_clip_frames_release(helper(self.0.as_mut())) }
     }
-    fn close_mic(mut self: Pin<&mut Self>) {
-        let key = helper(self.as_mut()) as usize;
-        clip_mics().remove(&key);
-        self.as_mut().rust_mut().mic_key = None;
-        // A microphone still opening for the last prepare isn't wanted.
-        let generation = self.rust().mic_gen.wrapping_add(1);
-        self.as_mut().rust_mut().mic_gen = generation;
-        if *self.mic_opening() {
-            self.as_mut().set_mic_opening(false);
+    fn open_mic_later(&mut self, generation: u64, picked: String) {
+        let qt = self.0.qt_thread();
+        crate::backend::runtime().spawn_blocking(move || {
+            let opened = open_mic(true, &picked);
+            let _ = qt.queue(move |this| mic_opened(&mut QtClip(this), generation, opened));
+        });
+    }
+}
+
+impl qobject::ClipFrames {
+    pub fn prepare(
+        self: Pin<&mut Self>,
+        mic_id: &QString,
+        mic_on: bool,
+        width: i32,
+        height: i32,
+    ) -> bool {
+        prepare(
+            &mut QtClip(self),
+            &mic_id.to_string(),
+            mic_on,
+            width,
+            height,
+        )
+    }
+    pub fn start(self: Pin<&mut Self>, path: &QString) -> bool {
+        start(&mut QtClip(self), &c(path))
+    }
+    pub fn pause(self: Pin<&mut Self>) {
+        QtClip(self).pause_recording();
+    }
+    pub fn resume(self: Pin<&mut Self>) {
+        resume(&mut QtClip(self));
+    }
+    pub fn stop(self: Pin<&mut Self>) {
+        stop(&mut QtClip(self));
+    }
+    pub fn release(self: Pin<&mut Self>) {
+        release(&mut QtClip(self));
+    }
+}
+
+fn prepare(h: &mut impl ClipHost, mic_id: &str, mic_on: bool, width: i32, height: i32) -> bool {
+    close_mic(h);
+    if !h.prepare_recording(CLIP_AUDIO_RATE as i32, width, height) {
+        return false;
+    }
+    let key = h.key();
+    h.state().recording = Some(key);
+    if !mic_on {
+        return true;
+    }
+    // Until the microphone is open the clip would record silence
+    // (ost_clip_frames_take_audio finds no microphone): the recorder
+    // waits for mic_opening to clear before it starts.
+    h.set_mic_opening(true);
+    let generation = h.state().mic_gen;
+    h.open_mic_later(generation, mic_id.to_string());
+    true
+}
+
+/// The microphone opened for the prepare numbered `generation` (`None`:
+/// none would open).
+fn mic_opened(h: &mut impl ClipHost, generation: u64, opened: Option<(ClipMic, String)>) {
+    if h.state().mic_gen != generation {
+        // Prepared again or released meanwhile: dropped here.
+        return;
+    }
+    h.set_mic_opening(false);
+    match opened {
+        Some((mic, id)) => {
+            let key = h.key();
+            clip_mics().insert(key, mic);
+            h.state().mic_key = Some(key);
+            h.set_mic_device(&id);
         }
-        if !self.mic_device().is_empty() {
-            self.set_mic_device(QString::default());
+        None => {
+            tracing::warn!("The clip's microphone isn't there; recording silence")
         }
+    }
+}
+
+fn start(h: &mut impl ClipHost, path: &CStr) -> bool {
+    clear_samples(h.key());
+    h.start_recording(path)
+}
+
+fn resume(h: &mut impl ClipHost) {
+    clear_samples(h.key());
+    h.resume_recording();
+}
+
+fn stop(h: &mut impl ClipHost) {
+    h.stop_recording();
+    // The rest of the sound went in on stop: the microphone closes.
+    close_mic(h);
+}
+
+fn release(h: &mut impl ClipHost) {
+    close_mic(h);
+    h.state().recording = None;
+    h.release_recording();
+}
+
+fn close_mic(h: &mut impl ClipHost) {
+    let key = h.key();
+    clip_mics().remove(&key);
+    h.state().mic_key = None;
+    // A microphone still opening for the last prepare isn't wanted.
+    let generation = h.state().mic_gen.wrapping_add(1);
+    h.state().mic_gen = generation;
+    if h.mic_opening() {
+        h.set_mic_opening(false);
+    }
+    if !h.mic_device_empty() {
+        h.set_mic_device("");
     }
 }
 
@@ -495,6 +589,10 @@ impl Drop for ClipFramesRust {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "clip_frames_item_tests.rs"]
+mod item_tests;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]

@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // The channel header's people button popover, as Teams has it (channel
@@ -33,7 +34,7 @@ Popup {
     property var people: []
     property var bots: []
     property bool loaded: false
-    readonly property var presences: { try { return JSON.parse(chatBackend.peoplePresenceJson || "{}") } catch (e) { return {} } }
+    readonly property var presences: { try { return JSON.parse(Backends.chat.peoplePresenceJson || "{}") } catch (e) { return {} } }
     signal seeAll()
     signal addAgents()
     signal openBot(string appId)
@@ -46,7 +47,7 @@ Popup {
     /// A private or shared channel lists its own roster after its
     /// contributors (a standard one the team's).
     readonly property bool ownRoster: {
-        for (const t of JSON.parse(chatBackend.teamsJson || "[]")) {
+        for (const t of JSON.parse(Backends.chat.teamsJson || "[]")) {
             const c = (t.channels || []).find(c => c.id === root.channelId)
             if (c) return (c.channel_type || 0) > 0
         }
@@ -54,20 +55,20 @@ Popup {
     }
     function load() {
         loaded = false
-        chatBackend.channelAction("channel-audience", teamId, channelId, JSON.stringify({ own: ownRoster }))
+        Backends.chat.channelAction("channel-audience", teamId, channelId, JSON.stringify({ own: ownRoster }))
     }
     onOpened: load()
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
             let r = {}
-            try { r = JSON.parse(chatBackend.channelActionResult || "{}") } catch (e) { return }
+            try { r = JSON.parse(Backends.chat.channelActionResult || "{}") } catch (e) { return }
             if (r.op !== "channel-audience" || r.channel !== root.channelId) return
             root.loaded = true
             root.people = r.ok && r.data ? (r.data.people || []) : []
             root.bots = r.ok && r.data ? (r.data.bots || []) : []
             const shown = root.people.slice(0, 6).map(p => p.mri).filter(m => !!m)
-            if (shown.length) chatBackend.loadPresences(JSON.stringify(shown))
+            if (shown.length) Backends.chat.loadPresences(JSON.stringify(shown))
         }
     }
 
@@ -130,7 +131,7 @@ Popup {
                             id: botRow
                             required property var modelData
                             onTapped: { root.close(); root.openBot(modelData.id) }
-                            Image { x: 12; y: 7; width: 32; height: 32; sourceSize: Qt.size(64, 64); source: { backend.emoticonsVersion; return backend.appPicture(botRow.modelData.icon || "") }
+                            Image { x: 12; y: 7; width: 32; height: 32; sourceSize: Qt.size(64, 64); source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(botRow.modelData.icon || "") }
                                 asynchronous: true; fillMode: Image.PreserveAspectFit }
                             Text { x: 54; y: 13; width: 176; elide: Text.ElideRight; textFormat: Text.PlainText; text: botRow.modelData.name || ""; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.textStrong }
                             Accessible.role: Accessible.MenuItem

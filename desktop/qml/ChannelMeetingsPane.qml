@@ -166,7 +166,7 @@ Rectangle {
         return qsTr("%1 %2 - %3").arg(Qt.formatDate(s, "dddd")).arg(pane.th.time(s)).arg(pane.th.time(e))
     }
 
-    Rectangle { z: 3; width: 0.67; height: parent.height; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { z: 3; width: pane.th.tableBorder; height: parent.height; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
     Text {
         x: 20; y: 16; height: 28; verticalAlignment: Text.AlignVCenter
@@ -378,7 +378,7 @@ Rectangle {
         Rectangle {
             x: 12.7; y: 16.7; width: 230; height: 33.3; radius: 4
             color: pane.th.pick("#F5F5F5", "#141414", "#000000")
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: who.activeFocus ? 2 : 0.67; color: who.activeFocus ? pane.th.brand : pane.th.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: who.activeFocus ? 2 : pane.th.tableBorder; color: who.activeFocus ? pane.th.brand : pane.th.textSecondary }
             TextInput {
                 id: who
                 x: 14.6; width: parent.width - 26

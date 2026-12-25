@@ -114,7 +114,7 @@ Popup {
         Accessible.name: qsTr("Close")
     }
     Text { x: 30; y: 80; width: 600; height: 40; text: qsTr("Add an email reminder to stay on top of this event."); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary }
-    Rectangle { x: 30; y: 138.67; width: 600; height: 0.67; color: dlg.underline }
+    Rectangle { x: 30; y: 138.67; width: 600; height: dlg.th.tableBorder; color: dlg.underline }
     Column {
         x: 30; y: 139.33; width: 600; spacing: 0
         Repeater {
@@ -154,7 +154,7 @@ Popup {
             // Outlook's underline under "Remind me:" and its dropdown (the
             // pair's 0.67 #F0F0F0 bottom edge, 1 px past the dropdown; the
             // same while hovered, focused or open).
-            Rectangle { x: remindLabel.x; y: 39.67; width: remindLabel.implicitWidth + offsetBox.width + 1; height: 0.67; color: dlg.underline }
+            Rectangle { x: remindLabel.x; y: 39.67; width: remindLabel.implicitWidth + offsetBox.width + 1; height: dlg.th.tableBorder; color: dlg.underline }
             Rectangle {
                 id: offsetBox
                 x: remindLabel.x + remindLabel.implicitWidth; y: 14.67; width: offsetText.implicitWidth + 34; height: 20

@@ -31,6 +31,7 @@ fn deliver(out: &[Out], from: u32, to_id: u32, to: &mut Session, now: Instant) -
 fn in_control(now: Instant) -> (Session, Session) {
     let (mut sharer, mut viewer) = (Session::new(), Session::new());
     sharer.start_sharing(true);
+    sharer.set_known((0..100).collect());
     let hello = viewer.start_viewing(10, now);
     let back = deliver(&hello, 20, 10, &mut sharer, now);
     // (The Available handshake done: no retry is due.)
@@ -80,6 +81,7 @@ fn a_viewer_leaving_withdraws_its_request() {
     let now = Instant::now();
     let (mut sharer, mut viewer) = (Session::new(), Session::new());
     sharer.start_sharing(true);
+    sharer.set_known((0..100).collect());
     let hello = viewer.start_viewing(10, now);
     deliver(&hello, 20, 10, &mut sharer, now);
     let asked = deliver(&viewer.request(now), 20, 10, &mut sharer, now);
@@ -96,6 +98,7 @@ fn the_channel_closing_withdraws_a_request_showing() {
     let now = Instant::now();
     let (mut sharer, mut viewer) = (Session::new(), Session::new());
     sharer.start_sharing(true);
+    sharer.set_known((0..100).collect());
     let hello = viewer.start_viewing(10, now);
     deliver(&hello, 20, 10, &mut sharer, now);
     deliver(&viewer.request(now), 20, 10, &mut sharer, now);

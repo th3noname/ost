@@ -13,7 +13,7 @@ import vm from "node:vm";
 const SOURCE = readFileSync(new URL("../qml/calendar_layout.js", import.meta.url), "utf8")
     .replace(/^\.pragma library\s*$/m, "");
 const lib = {};
-vm.runInNewContext(SOURCE + "\nObject.assign(out, { dropTimes, resizeTimes, keyAction, workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, pickerMonth, layLanes, frameRows, OVERFLOW_PADDING, pageWindow });", { out: lib, Date });
+vm.runInNewContext(SOURCE + "\nObject.assign(out, { dropTimes, resizeTimes, keyAction, workWeekStart, weekStartOf, workWeekDays, weekNumber, categoryColor, linesOf, shareLines, tileLines, tileFields, overflowKeys, toolbarLabels, paneOverlay, pickerMonth, layLanes, frameRows, OVERFLOW_PADDING, pageWindow, chipScrollY, CHIP_SCROLL_MARGIN });", { out: lib, Date });
 // Arrays and objects from the script's own realm, as plain ones here.
 const plain = v => v instanceof Date || typeof v !== "object" ? v : JSON.parse(JSON.stringify(v));
 const L = Object.fromEntries(Object.entries(lib).map(([k, f]) => [k, typeof f === "function" ? (...a) => plain(f(...a)) : f]));
@@ -299,4 +299,18 @@ test("An opened event's window sits where Teams 26334 puts it", () => {
     assert.deepEqual(L.pageWindow(1182, 742), { x: 59, y: 19, w: 1064, h: 705 });
     assert.deepEqual(L.pageWindow(1082, 629), { x: 54, y: 16, w: 974, h: 598 });
     assert.deepEqual(L.pageWindow(882, 529), { x: 44, y: 13, w: 794, h: 503 });
+});
+
+test("a +N chip scrolls its nearest hidden event 40 px below the grid's top", () => {
+    // Teams 26334 (cal59): a 02:00 event at 80 px an hour lands 40 px down
+    // (scrollTop 120).
+    assert.equal(L.CHIP_SCROLL_MARGIN, 40);
+    assert.equal(L.chipScrollY(120, 80, 1920, 600), 120);
+    // A late event (from the foot's chip) the same way, unless the grid ends first.
+    assert.equal(L.chipScrollY(12 * 60, 80, 1920, 600), 920);
+    assert.equal(L.chipScrollY(23 * 60, 80, 1920, 600), 1320);
+    // Midnight: the grid's top.
+    assert.equal(L.chipScrollY(0, 80, 1920, 600), 0);
+    // Another scale: still 40 px.
+    assert.equal(L.chipScrollY(120, 120, 2880, 600), 200);
 });

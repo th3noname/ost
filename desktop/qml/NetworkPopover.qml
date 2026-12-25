@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls
 
 // Teams' network strength popover (local-nsi, opened on hover over your
@@ -65,7 +66,7 @@ Popup {
         const c = call
         const state = { networkStrength: c.shownStrength, isRemoteNsi: root.remote, isVideoOn: !!c.cameraOn, isIncomingVideoOn: !c.incomingVideoOff, wired: !!c.wired, participantsCount: (c.roster || []).length }
         close()
-        root.feedbackReport("The network indicator wasn't accurate: " + c.networkHeading, callBackend.nsiFeedbackDetails(JSON.stringify(state)))
+        root.feedbackReport("The network indicator wasn't accurate: " + c.networkHeading, Backends.call.nsiFeedbackDetails(JSON.stringify(state)))
     }
     function answerForTest(accurate) { answer(accurate) }
 

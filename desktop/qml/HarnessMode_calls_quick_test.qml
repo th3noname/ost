@@ -42,7 +42,7 @@ QtObject {
                 console.warn("CALLS quick sent from row", i, "now on", rail.current, chatBackend.currentChatId === c.id)
             }
             else if (step === 4) {
-                console.warn("CALLS quick pending left", JSON.stringify(window.pendingQuickMessage), "rail", rail.current, "draft", JSON.stringify(conversation.composeForTest().plainText()))
+                console.warn("CALLS quick pending left", JSON.stringify(cardQuickSender.sending), "rail", rail.current, "draft", JSON.stringify(conversation.composeForTest().plainText()))
                 conversation.composeForTest().clear(); chatBackend.setDraft(c.id, "")
                 Qt.quit()
             }

@@ -3,10 +3,10 @@ id: TASK-0812
 title: >-
   Event page in Dark and High contrast: Teams 26334 draws its cards #292929 on
   #1F1F1F, its pressed Event #333333
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-15T04:12:00Z'
-updated_date: '2026-12-18T22:35:00Z'
+updated_date: '2026-12-24T03:52:00Z'
 labels:
   - calendar
   - theme
@@ -42,4 +42,17 @@ Built so far: Dark and High contrast's event page as Teams 26334's hosted page d
 Built so far (cal-room-chip, 2026-12-17; Teams 26304 on testpc2, cal30b's bar dumps in Light, Dark and High contrast): the Event / Series toggle's icons are NeutralForeground1 pressed or not (#242424, #FFFFFF in Dark and High contrast); Share's icon #0078D4 / #3595DE. Already matching from #616: the pressed toggle (#EBEBEB, 1 px #616161; #333333, #ADADAD), Join and Chat (#FFFFFF, #D1D1D1; #292929, #666666), Cancel's icon (#A4262C / #DC5F63), the labels (#424242 / #D6D6D6) and the details' links (#0000EE / #BA7CFF). Inside Outlook's hosted form High contrast draws as Dark (Teams' own shell is the black and yellow one).
 
 Side by side (cal33, 2026-12-18: OST's organizer page in Light, Dark and High contrast against Teams 26304's cal30 captures of the same page, Teams' theme set only through teams_theme.sh): the command bar matches in all three, the pressed Event toggle, Join and Chat, Cancel's red icon, Forward's blue arrow and the bar's grey icons in Teams' colours. Left over: from Series on, Teams' items sit 3 to 5 px further right (its Event toggle is a little wider), and its Duplicate glyph differs slightly.
+
+- 2026-12-24 (test-infra, closing check on main c086318e5): on main from 25897cffa on (MeetingForm.qml pageCard / pageCardHcBlack, the pressed toggle's #333333, Cancel's #DC5F63, the links' #BA7CFF). The cal33 side by side's Duplicate glyph difference wasn't filed then; it is now a task of its own (the event page command bar's Duplicate glyph).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+An event's page takes Teams 26334's colours in Dark and High contrast.
+
+- Dark: the command bar strip, form sections, Tracking pane and body box are #292929 cards on #1F1F1F. High contrast: the strip and form sections #292929, Tracking and the body box #000000, no white outlines; labels and outlines as Dark's (Teams' hosted page).
+- The pressed Event/Series toggle #333333 with a white icon and an #ADADAD outline; Join and Chat #292929 with a #666666 outline; Cancel's icon #DC5F63; the Series | Cancel separator drawn; the details' links #BA7CFF.
+- Checked live on testpc2 (cal28, cal36, cal-room-chip) and side by side with Teams 26304 in Light, Dark and High contrast (cal33 against cal30, Teams' theme set only through teams_theme.sh).
+- Left over: Teams' items from Series on sit 3 to 5 px further right (text widths, filed with the task for an invitations page beside Activity), and its Duplicate glyph differs slightly (a task of its own, the event page command bar's Duplicate glyph).
+<!-- SECTION:FINAL_SUMMARY:END -->

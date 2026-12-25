@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-20T18:20:00Z'
-updated_date: '2026-12-21T07:12:00Z'
+updated_date: '2026-12-24T06:25:00Z'
 labels:
   - parity
   - desktop
@@ -45,8 +45,9 @@ Live re-check on the joined head (fb6aaba2), 2026-12-21 07:00-07:12 UTC, testpc2
 - Baseline: Teams and OST agree on all 32 meeting chats Teams lists (two muted: "Meeting with OST Test 3", "OST declined meeting check").
 - Teams: "Meeting chat notifications for meetings marked as tentative or no response" set to Unmute (clicks). OST read it within 80 s; both chats now unmuted in OST as in Teams: 32 of 32 agree.
 - Put back to "Mute until I join or send a message" in Teams; OST read it back (as before); both chats muted again on both sides: 32 of 32.
-- With TASK-0911 AC #3's badge re-measure folded in: OST's Chats badge 26 -> 28 and Teams' 34 -> 36 with the setting on Unmute (the same two meeting chats). The 8 chats only Teams counts at both points are non-meeting chats (six "OST and OST Test 3" group chats, "+1 805-697-1662 and OST", "OST TEST 350 copy"): the coverage agent's AC #3.
+- With TASK-0911 AC #3's badge re-measure folded in: OST's Chats badge 26 -> 28 and Teams' 34 -> 36 with the setting on Unmute (the same two meeting chats). The 8 chats only Teams counts at both points are non-meeting chats (six "OST and OST Test 3" group chats, "+1 805-555-0100 and OST", "OST TEST 350 copy"): the coverage agent's AC #3.
 - Cleanup: OST signed out, profile, scratch and audio modules gone; Teams' debugging port off; Teams signed in as OST Test 2, Light.
+- (Here the test line's number is written as the reserved example 805-555-0100, digit for digit in each form; the real number stays out of the repository.)
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

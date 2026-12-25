@@ -208,7 +208,7 @@ Popup {
                 FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "call-rooms"; size: 20; color: root.th.textStrong }
                 Text { text: qsTr("Room"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
         }
         ListView {
             y: 33.33; width: parent.width; height: parent.height - y
@@ -245,7 +245,7 @@ Popup {
                         onPicked: i => root.place([personRow.modelData.id], i === 0 ? "" : root.rooms[i - 1].thread)
                     }
                 }
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.dividerSoft }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.dividerSoft }
             }
         }
     }

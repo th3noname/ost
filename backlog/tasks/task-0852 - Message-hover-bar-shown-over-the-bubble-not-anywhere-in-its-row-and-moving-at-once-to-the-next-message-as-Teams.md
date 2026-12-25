@@ -3,10 +3,10 @@ id: TASK-0852
 title: >-
   Message hover bar: shown over the bubble, not anywhere in its row, and moving
   at once to the next message, as Teams
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-17T01:39:00Z'
-updated_date: '2026-12-17T05:56:00Z'
+updated_date: '2026-12-24T03:09:00Z'
 labels:
   - chat
   - ux
@@ -48,4 +48,16 @@ OST measured (linuxlt, 2026-12-17 05:49-05:55 UTC, debug test-harness builds fro
 - A message's first hover (its bar made then): main 2.7-6.5 ms, median 5.3; this branch 5.1-7.9, median 5.6.
 - Back down over bars already made: main median 2.69 ms (runs 2.64, 2.85, 2.68), this branch 2.89 (2.98, 2.80, 2.89).
 - The pointer in a row beside a bubble: main shows the bar (3 of 3), this branch doesn't (0 of 3).
+
+- 2026-12-24 (test-infra, closing check on main c086318e5): on main from b845e62b8, 949dfece4 and c52ed246c. AC #2: BubbleHover.qml, the bar's hover region the bubble, not the row. AC #4: SafeZone.qml, Fluent's triangle instead of the 1.5 s lock, its check running only while it holds a bar (as Teams measured above: the diagonal path to the bar keeps it, straight up hides it next frame). AC #5: desktop/tests/tst_message_hover.qml (test_bubble_shows_its_bar, test_rest_of_row_shows_no_bar, test_moving_between_bubbles_switches_at_once, test_no_zone_check_while_no_bar_is_held), run in CI by tools/ci/qml-tests.sh; hover_bar.test.mjs for the bar's place.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The message hover bar shows over the bubble only, as Teams 26334 does, and moves to the next message in the next frame.
+
+- Teams measured on testpc1: the bubble is the region; no show or hide delay; Fluent's triangle safe zone, not a timer.
+- OST: BubbleHover.qml (the bubble, not the row), SafeZone.qml (the triangle; the 1.5 s lock is gone). Straight up into the message above: 1502-1505 ms on main, 2.7-4.4 ms now; the row beside a bubble no longer shows the bar.
+- Tests: tst_message_hover.qml (CI qml-tests), hover_bar.test.mjs, PerfTest's hover step (sub-ms clock).
+<!-- SECTION:FINAL_SUMMARY:END -->

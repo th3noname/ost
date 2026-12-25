@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtTest
+import com.ost.desktop
 import "../qml" as Ost
 
 // A synthetic GitHub-style review card (TASK-0813, issue #611) in both card
@@ -13,6 +14,10 @@ import "../qml" as Ost
 // in an ellipsis) and a wrapped comment. As an Office 365 connector card:
 // the same lines as a section's activity. Offscreen (tools/ci/qml-tests.sh).
 Item {
+    // The views read their backends through the Backends registry
+    // (TASK-0846): its members are these stand-ins.
+    Component.onCompleted: { Backends.core = backend }
+
     id: root
     width: 700
     height: 900

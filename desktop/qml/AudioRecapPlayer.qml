@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtMultimedia
+import com.ost.desktop
 
 // Teams' Audio recap mini player (its podcast mini player popped out from
 // the recap window's Audio recap; measured on winpc 2026-11-21, Teams
@@ -61,14 +62,14 @@ Window {
         const file = podcast && podcast.fullAudioFile ? podcast.fullAudioFile.fileUrl : ""
         if (v.status === "COMPLETED" && file) {
             state_ = "playing"
-            backend.eventsRequest("driveStreamUrl", win.replyTag + file, JSON.stringify({ url: file }))
+            Backends.core.eventsRequest("driveStreamUrl", win.replyTag + file, JSON.stringify({ url: file }))
         } else {
             errorText = qsTr("Something went wrong. Try again later.")
             state_ = "error"
         }
     }
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id.indexOf(win.replyTag) !== 0) return
             let v = {}

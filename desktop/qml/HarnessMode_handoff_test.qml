@@ -36,8 +36,8 @@ QtObject {
             const log = (...a) => console.warn("HANDOFF", ...a)
             if (step >= 1003 || (step >= 30 && joinedAt < 0)) { if (joinedAt < 0) log("never joined", callBackend.callState); Qt.quit(); return }
             if (step === 0) {
-                needCalendar().meetNowForTest.linkOnly = true; needCalendar().meetNowForTest.link = ""
-                calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: "OST TEST 408 handoff" }))
+                needCalendar().meetNowForTest.link = ""; needCalendar().meetNowForTest.sentIn = needCalendar().meetNowForTest.panel
+                calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: "OST TEST 408 handoff", start: false }))
             } else if (step >= 1 && step <= 10 && joinedAt < 0 && !seen) {
                 const link = needCalendar().meetNowForTest.link
                 if (!link) { step++; return }

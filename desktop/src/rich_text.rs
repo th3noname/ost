@@ -697,6 +697,37 @@ mod tests {
             "{html}"
         );
         assert!(!html.contains("<i>"), "{html}");
+        // A message back in its box (a failed send, TASK-1014): its export
+        // read by the importer and exported again is the same message, its
+        // inline code, quote and code block too.
+        let sent = blocks_to_html(&format!(
+            r#"[{{"kind":"p","html":"run <span style=\"font-family:'{mark}'\">ls -l</span> first"}},
+                {{"kind":"p","quote":true,"html":"the quoted words"}},
+                {{"kind":"code","lang":"rust","text":"let a = 1;"}},
+                {{"kind":"p","html":"after"}}]"#,
+            mark = teams_cli::api::compose_blocks::INLINE_CODE_MARK
+        ));
+        assert!(sent.contains("<code>ls -l</code>"), "{sent}");
+        assert!(sent.contains("<blockquote>"), "{sent}");
+        assert!(sent.contains(r#"<pre class="language-rust""#), "{sent}");
+        let again = blocks_to_html(&teams_cli::api::compose_blocks::compose_blocks_json(&sent));
+        // (Each export names its code block anew.)
+        let unnamed = |h: &str| {
+            let mut out = String::new();
+            for (i, part) in h.split("codeBlockEditor-").enumerate() {
+                if i > 0 {
+                    out.push_str("codeBlockEditor-");
+                    out.push_str(
+                        part.trim_start_matches(|c: char| c.is_ascii_hexdigit() || c == '-'),
+                    );
+                } else {
+                    out.push_str(part);
+                }
+            }
+            out
+        };
+        assert_eq!(unnamed(&again), unnamed(&sent));
+        assert_eq!(again.matches("codeBlockEditor-").count(), 2, "{again}");
         for lang in ["csharp", "objective-c", "c++", "f#", "plaintext"] {
             let html = blocks_to_html(&format!(
                 r#"[{{"kind":"code","lang":"{lang}","text":"a"}}]"#

@@ -20,10 +20,10 @@ the component it is an instance of, has:
 
 Not every button is a Tab stop: Teams and Fluent move focus with the arrow
 keys inside a group (a toolbar, a menu, a tab list, a list or a grid), with
-one Tab stop for the group. An item inside such a group (a RovingGroup, or
-an enclosing object that takes focus and handles the arrow keys or the keys
-for its items) has its focus and keys from it, and still needs its role and
-name.
+one Tab stop for the group. An item inside such a group (a RovingRow or a
+RovingColumn, or an enclosing object that takes focus and handles the arrow
+keys or the keys for its items) has its focus and keys from it, and still
+needs its role and name.
 
 Not checked: Controls (Button, ItemDelegate, MenuItem…: they handle the keys
 themselves), handlers turned off with a literal `enabled: false`, and
@@ -48,6 +48,7 @@ Usage: tools/lint/qml_keyboard.py            check against the baseline
 """
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -186,15 +187,15 @@ def skip_string(text, i):
     return i + 1
 
 
-def strip_comments(text):
+def strip_comments(text, strings=True):
     """`text` without // and /* */ comments; strings (with a "//" in a URL,
-    say) are kept as they are."""
+    say) are kept as they are, or with `strings` False left out too."""
     out, i, n = [], 0, len(text)
     while i < n:
         c = text[i]
         if c in "\"'`":
             j = skip_string(text, i)
-            out.append(text[i:j])
+            out.append(text[i:j] if strings else '""')
             i = j
         elif text.startswith("//", i):
             j = text.find("\n", i)
@@ -225,6 +226,9 @@ def braced(rest):
     return rest[:i]
 
 
+# (Asked of the same objects again and again as the walks go up to their
+# groups: kept, the check of the tree takes a fifth of the time.)
+@functools.cache
 def binding(text, name):
     """The text of `name: …` in an object's own text (to the end of the line,
     or of the braced block it opens), or None."""
@@ -335,29 +339,74 @@ def is_button_handler(o, base=None, text=None):
 
 # Groups with roving focus: one Tab stop for the group, arrow keys within it
 # (Fluent's toolbars, menus, tab lists, lists and grids, as Teams does).
-ROVING = {"RovingGroup"}
+ROVING = {"RovingRow", "RovingColumn"}
 ARROW_KEYS = re.compile(r"Key_(Left|Right|Up|Down)\b")
 # An object that keeps the keyboard for its items in a way the check can't
 # read (a key handler that calls a function, as MenuPopup's does) says so:
 GROUP_MARKER = re.compile(r"//\s*keyboard-group:\s*\S")
 
 
-def owner(objs, o, tree=None, path=None):
-    """An enclosing object (same file) that keeps the keyboard for its items,
-    so they need no Tab stop of their own: a RovingGroup; an object that
-    takes focus (activeFocusOnTab, `focus: true`, or a FocusScope) and moves
-    it with the arrow keys (Keys.on<Arrow>Pressed, or a Keys.onPressed /
-    onReleased handler naming them); or one marked `// keyboard-group: <how>`
-    whose handler the check can't read (MenuPopup: the arrows move, Enter and
-    Space activate the row). Any other key handler (a shortcut, Escape) isn't
-    enough. The walk stops at an inline component's root: what encloses its
-    declaration isn't where its instances live (their own groups count, see
-    Tree.instances_all_give)."""
+# Where a Component made once (`Component { id: toolDelegate … }`) is used:
+# a view's delegate, a Loader's sourceComponent.
+COMPONENT_USES = ("delegate", "sourceComponent")
+
+
+def component_uses(objs, comp, code):
+    """The objects that make the Component `comp` by its id (`delegate: X`,
+    `sourceComponent: X`), its own objects' uses left out (a tree's row
+    delegate repeating itself for the row's children); None when it has no
+    id, isn't used so, or its id is used any other way as well (createObject,
+    a property), when where its objects live can't be told."""
+    m = re.search(r"(?:^|[;{\s])id\s*:\s*(\w+)", comp["text"])
+    if not m:
+        return None
+    name, at = m.group(1), objs.index(comp)
+    uses = 0
+    outside = []
+    for u in objs:
+        for b in COMPONENT_USES:
+            v = binding(u["text"], b)
+            if v is not None and v.strip().split(";")[0].strip() == name:
+                uses += 1
+                i = u["parent"]
+                while i is not None and i != at:
+                    i = objs[i]["parent"]
+                if i is None:
+                    outside.append(u)
+    # (The id's own declaration is one of the references.)
+    refs = len(re.findall(r"\b" + re.escape(name) + r"\b", code))
+    return outside if outside and refs == uses + 1 else None
+
+
+def owner(objs, o, tree=None, path=None, seen=()):
+    """An enclosing object (same file) that keeps the keyboard for its
+    items, so they need no Tab stop of their own: a RovingRow or a
+    RovingColumn; an object that takes focus (activeFocusOnTab,
+    `focus: true`, or a FocusScope) and moves it with the arrow keys
+    (Keys.on<Arrow>Pressed, or a Keys.onPressed / onReleased handler naming
+    them); or one marked `// keyboard-group: <how>` whose handler the check
+    can't read (MenuPopup: the arrows move, Enter and Space activate the
+    row). Any other key handler (a shortcut, Escape) isn't enough. The walk
+    stops at an inline component's root: what encloses its declaration isn't
+    where its instances live (their own groups count, see
+    Tree.instances_all_give). So it does at a Component made once and used
+    by its id as views' delegates (or Loaders' sourceComponent): its objects
+    live where it is used, so they are in a group when every use is."""
     if o["inline"]:
         return None
     i = o["parent"]
     while i is not None:
         a = objs[i]
+        if a["type"] == "Component" and tree is not None and path in tree.files:
+            key = (path, i)
+            if key in seen:
+                return None  # (Two Components making each other's objects.)
+            if key not in tree.uses:
+                tree.uses[key] = component_uses(objs, a, tree.code(path))
+            uses = tree.uses[key]
+            if uses is not None:
+                groups = [owner(objs, u, tree, path, (*seen, key)) for u in uses]
+                return groups[0] if all(g is not None for g in groups) else None
         # (A group made into a component, `Toolbar {}`, is a group through its definition.)
         base, t, raw = (a["type"], a["text"], a["raw"]) if tree is None else tree.group_view(path, a)
         if a["type"] in ROVING or base in ROVING:
@@ -393,6 +442,9 @@ class Tree:
         self.files = {}
         self.components = {}  # name -> (path, object) for file components
         self.inline = {}  # (path, name) -> object
+        self.uses = {}  # (path, Component's index) -> component_uses(), as found
+        self.by_root = None  # id(component root) -> its instances (Tree.instances)
+        self.stripped = {}  # path -> its code (Tree.code)
         for path, src in files.items():
             objs = scan(src)
             self.files[path] = (src, objs)
@@ -515,18 +567,31 @@ class Tree:
         in another file counts as well as `Chip` in its own; one inside a
         keyboard group gives the focus and keys through its group."""
         found = 0
-        for p, (_src, objs) in self.files.items():
-            for o in objs:
-                if o is root:
-                    continue
-                d = self.definition(p, o["type"])
-                if d and d[1] is root:
-                    # (An instance inside a keyboard group has its focus and keys from it.)
-                    grouped = part in ("focus", "keys") and owner(objs, o, self, p) is not None
-                    if part not in parts(o["text"]) and not grouped:
-                        return False
-                    found += 1
+        for p, objs, o in self.instances(root):
+            # (An instance inside a keyboard group has its focus and keys from it.)
+            grouped = part in ("focus", "keys") and owner(objs, o, self, p) is not None
+            if part not in parts(o["text"]) and not grouped:
+                return False
+            found += 1
         return found > 0
+
+    def instances(self, root):
+        """[(path, objects, instance)] for each object whose type resolves to
+        the component root `root` (found once for the whole tree)."""
+        if self.by_root is None:
+            self.by_root = {}
+            for p, (_src, objs) in self.files.items():
+                for o in objs:
+                    d = self.definition(p, o["type"])
+                    if d and d[1] is not o:
+                        self.by_root.setdefault(id(d[1]), []).append((p, objs, o))
+        return self.by_root.get(id(root), [])
+
+    def code(self, path):
+        """`path`'s source without its comments and strings."""
+        if path not in self.stripped:
+            self.stripped[path] = strip_comments(self.files[path][0], strings=False)
+        return self.stripped[path]
 
 
 def findings(tree):
@@ -607,18 +672,15 @@ def findings(tree):
     # A button component's instance that turns off what the component gives it
     # (`activeFocusOnTab: false`, `Keys.enabled: false`) without a group around it.
     for _path, root, gave, handler in buttons:
-        for p, (src, objs) in sorted(tree.files.items()):
-            for o in objs:
-                d = tree.definition(p, o["type"]) if o is not root else None
-                if not d or d[1] is not root or owner(objs, o, tree, p):
-                    continue
-                lost = [
-                    x for x in ("focus", "keys") if x in gave and (focus_off if x == "focus" else keys_off)(o["text"])
-                ]
-                if lost:
-                    out.append(
-                        (p, line_of(src, o["start"]), "button", f"{o['type']} (its {handler}): no {', '.join(lost)}")
-                    )
+        for p, objs, o in tree.instances(root):
+            if owner(objs, o, tree, p):
+                continue
+            lost = [x for x in ("focus", "keys") if x in gave and (focus_off if x == "focus" else keys_off)(o["text"])]
+            if lost:
+                src = tree.files[p][0]
+                out.append(
+                    (p, line_of(src, o["start"]), "button", f"{o['type']} (its {handler}): no {', '.join(lost)}")
+                )
     return sorted(out)
 
 

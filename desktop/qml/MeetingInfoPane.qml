@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import com.ost.desktop
 
 // Teams' Meeting info pane (calling-right-side-panel with the meeting info
 // panel, measured in Teams on winpc, 2026-11-08): #F5F5F5, the rail
@@ -55,7 +56,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Hide meeting info pane")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
     }
 
     Flickable {
@@ -123,7 +124,7 @@ Rectangle {
                         font.underline: localHover.hovered
                         color: root.th.brandLink
                         HoverHandler { id: localHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: backend.openExternal(dialBlock.dial.localNumbersUrl) }
+                        TapHandler { onTapped: Backends.core.openExternal(dialBlock.dial.localNumbersUrl) }
                         Accessible.role: Accessible.Link
                         Accessible.name: text
                     }
@@ -179,7 +180,7 @@ Rectangle {
                 lineHeight: 20.95; lineHeightMode: Text.FixedHeight
                 color: root.th.text
                 linkColor: root.th.brandLink
-                onLinkActivated: link => backend.openExternal(link)
+                onLinkActivated: link => Backends.core.openExternal(link)
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             }
         }
@@ -200,7 +201,7 @@ Rectangle {
             font.underline: numberHover.hovered
             color: root.th.brandLink
             HoverHandler { id: numberHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: backend.openExternal("tel:" + dialLink.number) }
+            TapHandler { onTapped: Backends.core.openExternal("tel:" + dialLink.number) }
             Accessible.role: Accessible.Link
             Accessible.name: parent.aria
         }

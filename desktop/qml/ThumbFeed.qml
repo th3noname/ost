@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import "thumb_store.mjs" as Thumbs
 
 // File pictures (Graph thumbnails, driveAction "thumb") for one view's
@@ -39,13 +40,13 @@ QtObject {
             asks++
             seq++
             pending[seq] = it.id
-            filesBackend.driveAction(tag + seq + ":thumb", JSON.stringify(it), JSON.stringify({ size: size }))
+            Backends.files.driveAction(tag + seq + ":thumb", JSON.stringify(it), JSON.stringify({ size: size }))
         }
         return stop
     }
 
     property Connections answers: Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, error) {
             if (!op.startsWith(feed.tag)) return
             const t0 = Date.now()

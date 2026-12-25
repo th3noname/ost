@@ -54,7 +54,16 @@ BuildRequires:  pkgconfig(libavutil)
 BuildRequires:  pkgconfig(libswscale)
 BuildRequires:  pkgconfig(alsa)
 BuildRequires:  pkgconfig(libpipewire-0.3)
+%if 0%{?suse_version}
+# OpenSSL 3, by name: Tumbleweed's libressl-devel provides pkgconfig(openssl)
+# too (as 4.4.1), and zypper took it for every release from 0.2.1 to 0.6.2,
+# so the .rpm linked LibreSSL (TASK-1006). The release checks the library
+# each package links (check-tls-library.sh).
+BuildRequires:  libopenssl-3-devel
+BuildConflicts: libressl-devel
+%else
 BuildRequires:  pkgconfig(openssl)
+%endif
 BuildRequires:  pkgconfig(opus)
 BuildRequires:  pkgconfig(dbus-1)
 BuildRequires:  pkgconfig(webrtc-audio-processing-1)

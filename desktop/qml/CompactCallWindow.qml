@@ -68,11 +68,11 @@ Window {
     /// Whether starting a share minimizes the meeting window at (x, y,
     /// width, height) for the call monitor (call_monitor.rs: a window
     /// share always; otherwise by how much of the window the share covers).
-    function shareMinimizes(x, y, width, height, window) { return backend.shareMinimizes(x, y, width, height, window) }
+    function shareMinimizes(x, y, width, height, window) { return Backends.core.shareMinimizes(x, y, width, height, window) }
     function minimizeClicked() {
-        if (backend.callMonitorMinimized(cw.call.sharing, true)) {
+        if (Backends.core.callMonitorMinimized(cw.call.sharing, true)) {
             cw.call.showMonitorSuggestion()
-            backend.callMonitorSuggestionHandled()
+            Backends.core.callMonitorSuggestionHandled()
         }
         if (cw.layered) cw.putAway = true; else cw.showMinimized()
     }

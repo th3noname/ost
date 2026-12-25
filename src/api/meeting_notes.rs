@@ -242,15 +242,32 @@ pub struct CollabCaller {
     pub organizer_upn: String,
 }
 
-/// The reserve request as Teams sends it (call-meeting-notes
-/// reserveCollabResource: type "Notes").
-pub fn reserve_body(m: &Meeting, c: &CollabCaller) -> Value {
-    let organizer_id = m.organizer.split('@').next().unwrap_or_default();
+/// The reserve request as Teams sends it: in a meeting (call-meeting-notes
+/// reserveCollabResource: type "Notes", the join link) or on an invitation's
+/// page (Teams 26334's calendar, captured in cal44 on 2026-12-21: type
+/// "notes", the meeting's scheduler link
+/// `https://api.scheduler.teams.microsoft.com/teams/<tid>/<organizer oid>/
+/// <thread, its ':' as '_'>/0`).
+pub fn reserve_body(m: &Meeting, c: &CollabCaller, host: Host) -> Value {
+    let (organizer_id, tenant) = m
+        .organizer
+        .split_once('@')
+        .unwrap_or((m.organizer.as_str(), ""));
+    let (kind, meeting_url) = match host {
+        Host::InMeeting => ("Notes", m.meeting_url.clone()),
+        Host::CalendarDetails => (
+            "notes",
+            format!(
+                "https://api.scheduler.teams.microsoft.com/teams/{tenant}/{organizer_id}/{}/0",
+                m.thread_id.replace(':', "_")
+            ),
+        ),
+    };
     json!({
-        "type": "Notes",
+        "type": kind,
         "externalEntityKey": m.i_cal_uid,
         "seriesExternalEntityKey": m.i_cal_uid,
-        "meetingUrl": m.meeting_url,
+        "meetingUrl": meeting_url,
         "threadId": m.thread_id,
         "messageId": "0",
         "organizerUpn": c.organizer_upn,
@@ -303,19 +320,55 @@ pub fn parse_reserve(v: &Value) -> Reserve {
     }
 }
 
+/// Where the notes were made: in a meeting (the call window's Notes) or on
+/// an invitation's page in the calendar (Teams' fluid-calendar-meeting-notes
+/// commits with hostClient "TeamsCalendarDetailsPage").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Host {
+    InMeeting,
+    CalendarDetails,
+}
+
+impl Host {
+    fn client(self) -> &'static str {
+        match self {
+            Host::InMeeting => "TeamsInMeeting",
+            Host::CalendarDetails => "TeamsCalendarDetailsPage",
+        }
+    }
+}
+
 /// The commit request: the made page's shared link (with its `nav`), as
-/// Teams' commitCollabResource sends it. Without `state: "Enabled"` the
-/// resource stays pending for everyone else in the meeting.
-pub fn commit_body(m: &Meeting, c: &CollabCaller, secret: &str, resource_uri: &str) -> Value {
+/// Teams' commitCollabResource sends it. In a meeting, without `state:
+/// "Enabled"` the resource stays pending for everyone else; an invitation's
+/// page sends only the link scope and its host (cal44: type "notes",
+/// metadata {linkScope, hostClient "TeamsCalendarDetailsPage"}).
+pub fn commit_body(
+    m: &Meeting,
+    c: &CollabCaller,
+    secret: &str,
+    resource_uri: &str,
+    host: Host,
+) -> Value {
+    let (kind, metadata) = match host {
+        Host::InMeeting => (
+            "Notes",
+            json!({ "state": "Enabled", "linkScope": "organization", "hostClient": host.client(), "creationSource": "LWSApi" }),
+        ),
+        Host::CalendarDetails => (
+            "notes",
+            json!({ "linkScope": "organization", "hostClient": host.client() }),
+        ),
+    };
     json!({
-        "type": "Notes",
+        "type": kind,
         "externalEntityKey": m.i_cal_uid,
         "seriesExternalEntityKey": m.i_cal_uid,
         "organizer": m.organizer,
         "user": c.user,
         "secret": secret,
         "resourceUri": resource_uri,
-        "metadata": { "state": "Enabled", "linkScope": "organization", "hostClient": "TeamsInMeeting", "creationSource": "LWSApi" },
+        "metadata": metadata,
     })
 }
 
@@ -409,7 +462,7 @@ pub async fn read_notes(
 
 /// Reserve the notes of a scheduled meeting: made already, yours to make,
 /// or someone else is making them (pending: asked again, as Teams does).
-pub async fn reserve(region: &str, m: &Meeting, c: &CollabCaller) -> Result<Reserve> {
+pub async fn reserve(region: &str, m: &Meeting, c: &CollabCaller, host: Host) -> Result<Reserve> {
     anyhow::ensure!(
         !m.i_cal_uid.is_empty() && !m.organizer.is_empty(),
         "Not a scheduled meeting"
@@ -420,7 +473,7 @@ pub async fn reserve(region: &str, m: &Meeting, c: &CollabCaller) -> Result<Rese
     tracing::info!(external_entity_key = %m.i_cal_uid, thread = %m.thread_id, organizer = %m.organizer, "meeting notes: reserve");
     for attempt in 0..=RETRIES {
         let r = parse_reserve(
-            &collab_send(reqwest::Method::POST, &url, &reserve_body(m, c))
+            &collab_send(reqwest::Method::POST, &url, &reserve_body(m, c, host))
                 .await?
                 .json()
                 .await
@@ -441,11 +494,12 @@ pub async fn commit(
     c: &CollabCaller,
     secret: &str,
     resource_uri: &str,
+    host: Host,
 ) -> Result<()> {
     let v: Value = collab_send(
         reqwest::Method::PATCH,
         &format!("{}/commitresource", collab_base(region)),
-        &commit_body(m, c, secret, resource_uri),
+        &commit_body(m, c, secret, resource_uri, host),
     )
     .await?
     .json()
@@ -762,8 +816,12 @@ mod tests {
             user: "4287@2716".into(),
             organizer_upn: "ost-test1@x.com".into(),
         };
-        let r = reserve_body(&m, &c);
+        let r = reserve_body(&m, &c, Host::InMeeting);
         assert_eq!(r["type"], "Notes");
+        assert_eq!(
+            r["meetingUrl"],
+            "https://teams.microsoft.com/l/meetup-join/x"
+        );
         assert_eq!(r["externalEntityKey"], "0400");
         assert_eq!(r["organizedByUserId"], "4287");
         assert_eq!(r["organizerUpn"], "ost-test1@x.com");
@@ -775,12 +833,29 @@ mod tests {
             &json!({"isLeader": false, "collab": {"resources": [{"type": "notes", "location": "https://x/:fl:/p"}]}}),
         );
         assert_eq!(b.location, "https://x/:fl:/p");
-        let k = commit_body(&m, &c, "s", "https://x/:fl:/p?nav=1");
+        let k = commit_body(&m, &c, "s", "https://x/:fl:/p?nav=1", Host::InMeeting);
         assert_eq!(
             k["metadata"],
             json!({ "state": "Enabled", "linkScope": "organization", "hostClient": "TeamsInMeeting", "creationSource": "LWSApi" })
         );
         assert_eq!(k["type"], "Notes");
+        // (On an invitation's page, as Teams 26334's calendar sends them,
+        // cal44: lower-case type, the scheduler link, and a commit with only
+        // the link scope and host.)
+        let rc = reserve_body(&m, &c, Host::CalendarDetails);
+        assert_eq!(rc["type"], "notes");
+        assert_eq!(
+            rc["meetingUrl"],
+            "https://api.scheduler.teams.microsoft.com/teams/2716/4287/19_meeting_Z@thread.v2/0"
+        );
+        assert_eq!(rc["threadId"], "19:meeting_Z@thread.v2");
+        let d = commit_body(&m, &c, "s", "https://x/:fl:/p?nav=1", Host::CalendarDetails);
+        assert_eq!(d["type"], "notes");
+        assert_eq!(
+            d["metadata"],
+            json!({ "linkScope": "organization", "hostClient": "TeamsCalendarDetailsPage" })
+        );
+        assert_eq!(d["resourceUri"], "https://x/:fl:/p?nav=1");
         assert_eq!(
             collab_base("us"),
             "https://teams.microsoft.com/api/mcps/us/collab"

@@ -15,6 +15,10 @@ import "../qml" as Ost
 // and the code stays to correct. Real key and mouse events, offscreen
 // (tools/ci/qml-tests.sh).
 Item {
+    // The views read their backends through the Backends registry
+    // (TASK-0846): its members are these stand-ins.
+    Component.onCompleted: { Backends.chat = chatBackend }
+
     id: root
     width: 1200
     height: 800

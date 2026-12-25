@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Immersive Reader (a message's ··· ▸ More actions ▸ Immersive Reader), as
@@ -30,7 +31,7 @@ Popup {
     function launch(c) {
         chunks = c
         state_ = "token"
-        appHostBackend.appHostRequest("", "", "", "", "irToken", requestId, "{}")
+        Backends.appHost.appHostRequest("", "", "", "", "irToken", requestId, "{}")
     }
     function stateForTest() { return state_ }
     /// The message it shows (or is about to) goes: closed (onClosed empties
@@ -43,7 +44,7 @@ Popup {
         close()
     }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onAppHostReply(id, json) {
             if (id !== root.requestId || root.state_ !== "token") return
             const token = JSON.parse(json).token || "anonymous"
@@ -88,5 +89,5 @@ Popup {
     contentItem: Loader {
         id: viewLoader
     }
-    onMadeChanged: if (made) viewLoader.setSource("ImmersiveReaderWeb.qml", { reader: root, webProfile: webAppsProfile, backend: backend })
+    onMadeChanged: if (made) viewLoader.setSource("ImmersiveReaderWeb.qml", { reader: root, webProfile: webAppsProfile, backend: Backends.core })
 }

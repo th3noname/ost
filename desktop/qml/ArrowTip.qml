@@ -11,6 +11,8 @@ import QtQuick.Controls
 // a rotated 8.5 px square, in the gap).
 ToolTip {
     id: tip
+    /// The window's theme, typed: read it as tip.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property string tipText: ""
     text: tipText
     delay: 300
@@ -22,15 +24,15 @@ ToolTip {
         text: tip.tipText
         width: Math.min(implicitWidth, 240 - 22)
         wrapMode: Text.Wrap
-        font.family: theme.font; font.pixelSize: 12
+        font.family: tip.th.font; font.pixelSize: 12
         lineHeight: 16; lineHeightMode: Text.FixedHeight
-        color: theme.text
+        color: tip.th.text
     }
     background: Item {
-        FluentSurface { anchors.fill: parent; depth: 8; radius: 4; color: theme.surface }
+        FluentSurface { anchors.fill: parent; depth: 8; radius: 4; color: tip.th.surface }
         Rectangle {
             width: 8.5; height: 8.5; rotation: 45
-            color: theme.surface
+            color: tip.th.surface
             x: parent.width / 2 - width / 2
             y: parent.height - height / 2 - 0.5
         }

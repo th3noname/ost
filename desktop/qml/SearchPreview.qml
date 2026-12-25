@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // A search result opened beside the results (Teams' preview pane, measured
 // on winpc 2026-11-10): 40% of the page (484.8 of 1212), a 0.67 px #E0E0E0
@@ -33,7 +34,7 @@ Rectangle {
     readonly property string key: !hit ? "" : channel ? thread + ";messageid=" + rootId : "win:" + thread
     readonly property var messages: {
         if (!key) return []
-        const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
+        const all = Backends.chat.threadWindowsJson ? JSON.parse(Backends.chat.threadWindowsJson) : {}
         return all[key] || []
     }
     // The backend keeps the opened conversation loaded and live.
@@ -44,8 +45,8 @@ Rectangle {
     property bool marked: false
     function release() {
         if (!openedKey) return
-        if (openedChannel) chatBackend.closeThreadWindow(openedThread, openedRoot)
-        else chatBackend.closeChatWindow(openedThread)
+        if (openedChannel) Backends.chat.closeThreadWindow(openedThread, openedRoot)
+        else Backends.chat.closeChatWindow(openedThread)
         openedKey = ""
     }
     onKeyChanged: {
@@ -53,13 +54,13 @@ Rectangle {
         marked = false
         if (!key) return
         openedKey = key; openedChannel = channel; openedThread = thread; openedRoot = rootId
-        if (channel) chatBackend.openThreadWindow(thread, rootId)
-        else chatBackend.openChatWindow(thread)
+        if (channel) Backends.chat.openThreadWindow(thread, rootId)
+        else Backends.chat.openChatWindow(thread)
     }
     Component.onDestruction: release()
     onMessagesChanged: if (!marked && messages.length && hit) { marked = true; Qt.callLater(() => { if (conv) conv.showFound(hit.id, terms, "") }) }
 
-    Rectangle { z: 3; width: 0.67; height: parent.height; color: searchPreview.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { z: 3; width: searchPreview.th.tableBorder; height: parent.height; color: searchPreview.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
     // (Made the first time a result is previewed: a Conversation is
     // thousands of objects; TASK-0484.)
@@ -86,12 +87,12 @@ Rectangle {
                 threadChannel: searchPreview.channel ? searchPreview.thread : ""
                 isGroup: searchPreview.channel || searchPreview.thread.endsWith("@thread.v2")
                 teamId: searchPreview.place ? searchPreview.place.team.id : ""; teamName: searchPreview.place ? searchPreview.place.team.name : ""
-                myName: backend.userName
+                myName: Backends.core.userName
                 messages: searchPreview.messages
                 onClosePane: searchPreview.closed()
-                onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
-                onDeleteMessage: id => chatBackend.deleteMessage(id)
-                onEditMessage: (id, text) => chatBackend.editMessage(id, text)
+                onReact: (id, key, on) => Backends.chat.toggleReaction(id, key, on)
+                onDeleteMessage: id => Backends.chat.deleteMessage(id)
+                onEditMessage: (id, text) => Backends.chat.editMessage(id, text)
             }
         }
     }
@@ -101,12 +102,12 @@ Rectangle {
         z: 2
         x: 0.67; width: parent.width - 0.67; height: searchPreview.th.headerHeight
         color: searchPreview.th.surface
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: searchPreview.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: searchPreview.th.tableBorder; color: searchPreview.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
         Avatar {
             x: 20.7 - 0.67; anchors.verticalCenter: parent.verticalCenter; size: 32
             name: searchPreview.channel ? (searchPreview.place ? searchPreview.place.team.name : "") : searchPreview.chatName
             square: searchPreview.channel; squareRadius: 4
-            photoId: searchPreview.channel ? (searchPreview.place ? "team:" + searchPreview.place.team.id : "") : (String(searchPreview.thread).startsWith("48:") ? backend.userMri : "")
+            photoId: searchPreview.channel ? (searchPreview.place ? "team:" + searchPreview.place.team.id : "") : (String(searchPreview.thread).startsWith("48:") ? Backends.core.userMri : "")
             group: !searchPreview.channel && searchPreview.thread.endsWith("@thread.v2")
         }
         Column {
@@ -172,8 +173,8 @@ Rectangle {
                         const l = items[i].act
                         if (l === "goto") searchPreview.goTo()
                         else if (l === "popout") searchPreview.popOut()
-                        else if (l === "unread") chatBackend.setChatUnread(searchPreview.thread, true)
-                        else if (l === "copy") backend.copyText(searchPreview.channel
+                        else if (l === "unread") Backends.chat.setChatUnread(searchPreview.thread, true)
+                        else if (l === "copy") Backends.core.copyText(searchPreview.channel
                             ? "https://teams.microsoft.com/l/message/" + encodeURIComponent(searchPreview.thread) + "/" + searchPreview.hit.id + "?parentMessageId=" + searchPreview.rootId
                             : "https://teams.microsoft.com/l/message/" + encodeURIComponent(searchPreview.thread) + "/" + searchPreview.hit.id + "?context=%7B%22contextType%22%3A%22chat%22%7D")
                     }

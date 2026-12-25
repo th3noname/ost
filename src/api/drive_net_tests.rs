@@ -1550,7 +1550,9 @@ async fn open_in_app_saves_a_copy_in_the_cache() {
     let it = file_item(&id, "Budget.xlsx");
     let path = local_copy(&client, &it).await.unwrap();
     assert!(
-        path.ends_with(format!("ost/open/{id}/Budget.xlsx")),
+        // (This profile's own folder: TASK-0996.)
+        path.ends_with(format!("open/{id}/Budget.xlsx"))
+            && path.display().to_string().contains("/ost/accounts/"),
         "{}",
         path.display()
     );
@@ -1562,9 +1564,19 @@ async fn open_in_app_saves_a_copy_in_the_cache() {
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "{mode:o}");
     }
-    // Replaced each time.
+    // Replaced each time, as long as nobody changed it.
     let again = local_copy(&client, &it).await.unwrap();
     assert_eq!(again, path);
+    // Saved from its app: kept as it is, the new copy beside it.
+    std::fs::write(&path, b"my edits").unwrap();
+    let third = local_copy(&client, &it).await.unwrap();
+    assert!(
+        third.ends_with(format!("open/{id}/Budget (2).xlsx")),
+        "{}",
+        third.display()
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), b"my edits");
+    assert_eq!(std::fs::read(&third).unwrap(), b"DOCX");
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     let mut folder = it.clone();
     folder.is_folder = true;
@@ -1610,7 +1622,7 @@ async fn open_in_app_decides_on_the_name_the_copy_gets() {
     let doc = file_item(&id, "Report.docx");
     let path = local_copy_if(&client, &doc, office).await.unwrap();
     assert!(
-        path.ends_with(format!("ost/open/{id}/Report.docx")),
+        path.ends_with(format!("open/{id}/Report.docx")),
         "{}",
         path.display()
     );

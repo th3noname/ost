@@ -60,6 +60,9 @@ pub enum BackendResponse {
     PushConnected,
     /// Push events were dropped: reload everything.
     PushLagged,
+    /// A chat-service hold left group chats unnamed and has ended: read the
+    /// list again (TASK-1031).
+    ChatNamesLeft,
 }
 
 /// Handle for interacting with the backend from the TUI side.
@@ -112,6 +115,25 @@ async fn current_client(last: &Arc<TeamsClient>) -> Arc<TeamsClient> {
     }
 }
 
+/// Group chats a chat-service hold left unnamed (TASK-1031): the list is
+/// read again 5 s after the hold ends, once per hold.
+fn names_after_hold(client: &TeamsClient, resp_tx: mpsc::UnboundedSender<BackendResponse>) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ARMED: AtomicBool = AtomicBool::new(false);
+    if !api::chat_names_left() {
+        return;
+    }
+    let hold = api::client::chat_gate::remaining(&client.chat_service_url());
+    if ARMED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    tokio::spawn(async move {
+        tokio::time::sleep(hold + std::time::Duration::from_secs(5)).await;
+        ARMED.store(false, Ordering::SeqCst);
+        let _ = resp_tx.send(BackendResponse::ChatNamesLeft);
+    });
+}
+
 /// Background loop that processes commands.
 ///
 /// Each command gets a client over the sign-in as it is then
@@ -149,6 +171,7 @@ async fn backend_loop(
                 BackendCommand::LoadChats { limit } => {
                     let result = api::list_chats_data(&client, limit).await;
                     let _ = resp_tx.send(BackendResponse::Chats(result));
+                    names_after_hold(&client, resp_tx);
                 }
                 BackendCommand::LoadMessages { chat_id, limit } => {
                     let result = api::read_messages_data(&client, &chat_id, limit).await;

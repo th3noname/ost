@@ -3,11 +3,11 @@ id: TASK-0813
 title: >-
   Cards: Markdown links with brackets in their text, backslash escapes, and
   Adaptive Card columns that shrink to fit (issue #611)
-status: In Progress
+status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-15T04:13:00Z'
-updated_date: '2026-12-15T13:56:00Z'
+updated_date: '2026-12-24T03:10:00Z'
 labels:
   - parity
   - desktop
@@ -53,4 +53,17 @@ Built so far (2026-12-15): desktop/qml/card_markdown.mjs (protectEscapes/restore
   - ConnectorCard sized wrapped lines by Text.lineCount, which rich text reports as 1, so a wrapped subtitle overlapped the next line; it now uses the text's height (paragraphs and list items).
 - One-line TextBlocks are rich text again (links at 400), cut by truncateHtml to what fits with the ellipsis. Tests: card_markdown.test.mjs, tst_card_markdown.qml (fails on main three ways: links, the cut title, the connector overlap).
 - Filed separately: a card with an app-preview-card id is drawn as an app link card where Teams draws a plain one.
+
+- 2026-12-24 (test-infra, closing check on main c086318e5): card_markdown.mjs (replaceLinks, columnWidths, columnClip), its use in AdaptiveCard.qml and both tests are on main (550a9db69, c8a231741 and earlier).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Card Markdown and Adaptive Card columns as Teams draws them (issue #611).
+
+- desktop/qml/card_markdown.mjs: links whose text has balanced brackets ([sample[bot]](url)) are one link; backslash escapes of ASCII punctuation show the character alone; ColumnSet widths follow Teams' flex (auto 0 1 auto, stretch 1 1 50px, min-width 0), and columnClip cuts a shrunk column at the next one.
+- AdaptiveCard.qml and ConnectorCard.qml use it; a one-line TextBlock is cut to fit with an ellipsis; card links drawn at weight 400; connector lines sized by their height.
+- Tests: card_markdown.test.mjs and tst_card_markdown.qml (fails on main the issue's three ways). Side by side with Teams desktop 26304 on testpc2 (2026-12-15).
+- Filed separately: cards with an app-preview-card id drawn as app link cards.
+<!-- SECTION:FINAL_SUMMARY:END -->

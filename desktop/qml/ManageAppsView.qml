@@ -1,7 +1,9 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 
@@ -43,11 +45,11 @@ Item {
 
     function load() {
         loading = true; error = ""
-        appHostBackend.storeRequest("manageApps", call, JSON.stringify({ sort: sort }))
+        Backends.appHost.storeRequest("manageApps", call, JSON.stringify({ sort: sort }))
     }
     onSortChanged: load()
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onStoreReply(id, json) {
             if (id === root.call) {
                 const r = JSON.parse(json)
@@ -84,7 +86,7 @@ Item {
         Rectangle { anchors.bottom: parent.bottom; x: 8; width: parent.width - 16; height: 3; radius: 1.5; color: root.th.brand }
         Accessible.role: Accessible.PageTab; Accessible.name: qsTr("Apps"); Accessible.selected: true
     }
-    Rectangle { y: 60.3; width: parent.width; height: 0.67; color: root.th.divider }
+    Rectangle { y: 60.3; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
 
     // Toolbar.
     StoreButton { x: 20; y: 73.7; height: 32; label: qsTr("Get more apps"); icon: "add-20"; onClicked: root.getMoreApps() }
@@ -143,13 +145,13 @@ Item {
             Item {
                 id: rowItem
                 width: parent.width; height: 65
-                Rectangle { x: 1; width: parent.width; height: 0.67; color: root.th.stroke }
+                Rectangle { x: 1; width: parent.width; height: root.th.tableBorder; color: root.th.stroke }
                 Rectangle { anchors.fill: parent; anchors.leftMargin: 1; color: rowHover.hovered ? root.th.rowHover : "transparent" }
                 FluentIcon { x: 41; y: 25; name: entry.open ? "caret-down-12-filled" : "caret-right-12-filled"; size: 14; color: root.th.textStrong }
                 Item {
                     x: 63; y: 13.6; width: 36; height: 36
                     Rectangle { anchors.fill: parent; radius: 18; color: root.th.pick("#FAFAFA", "#292929", "#000000") }
-                    Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(entry.modelData.icon || "") }
+                    Image { anchors.fill: parent; source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(entry.modelData.icon || "") }
                         sourceSize: Qt.size(72, 72); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
                     RoundedCorners { anchors.fill: parent; radius: 18; background: rowHover.hovered ? root.th.rowHover : root.th.surface }
                 }
@@ -172,7 +174,7 @@ Item {
                         items: [{ label: qsTr("View details"), icon: "apps-20" }].concat(entry.modelData.shared ? [] : [{ label: qsTr("Copy link"), icon: "link-20" }])
                         onPicked: i => {
                             if (i === 0) root.viewDetails(entry.modelData.id)
-                            else { backend.copyText(entry.modelData.link); root.toast({ text: qsTr("Link copied") }) }
+                            else { Backends.core.copyText(entry.modelData.link); root.toast({ text: qsTr("Link copied") }) }
                         }
                     }
                 }
@@ -181,7 +183,7 @@ Item {
             Column {
                 visible: entry.open
                 width: parent.width
-                Rectangle { x: 1; width: parent.width; height: 0.67; color: root.th.stroke }
+                Rectangle { x: 1; width: parent.width; height: root.th.tableBorder; color: root.th.stroke }
                 Item {
                     width: parent.width; height: 52
                     Row {
@@ -208,7 +210,7 @@ Item {
                             name: place.modelData.name
                             initialsText: place.modelData.name.split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
                         }
-                        Image { visible: !!place.modelData.personal; x: 90; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; source: { backend.emoticonsVersion; return backend.appPicture(entry.modelData.icon || "") }
+                        Image { visible: !!place.modelData.personal; x: 90; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(entry.modelData.icon || "") }
                             asynchronous: true; sourceSize: Qt.size(40, 40); smooth: true }
                         Text { x: place.modelData.personal ? 118 : 122; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: place.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                         Rectangle {
@@ -246,7 +248,7 @@ Item {
             open()
         }
         confirmText: qsTr("Remove")
-        onConfirmed: appHostBackend.storeRequest("uninstall", root.call + ":rm", JSON.stringify({ app: app.id, thread: place.thread || "" }))
+        onConfirmed: Backends.appHost.storeRequest("uninstall", root.call + ":rm", JSON.stringify({ app: app.id, thread: place.thread || "" }))
     }
 
     // Upload an app (measured: 600 x 216.7, padding 24.7, "Upload an app"
@@ -290,10 +292,10 @@ Item {
         id: packagePicker
         title: qsTr("Upload an app")
         nameFilters: ["*.zip"]
-        onAccepted: appHostBackend.storeRequest("submitApp", root.call + ":submit", JSON.stringify({ file: selectedFile.toString() }))
+        onAccepted: Backends.appHost.storeRequest("submitApp", root.call + ":submit", JSON.stringify({ file: selectedFile.toString() }))
     }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onStoreReply(id, json) {
             if (id !== root.call + ":submit") return
             const r = JSON.parse(json)

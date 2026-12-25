@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls
 import "people_picker.mjs" as PeoplePicker
 import "raised_hands.mjs" as RaisedHands
@@ -109,8 +110,8 @@ Rectangle {
     signal admitEach(var list)
     signal denyEach(var list)
 
-    color: theme.pane
-    Rectangle { width: 0.67; height: parent.height; color: theme.divider }
+    color: root.th.pane
+    Rectangle { width: root.th.tableBorder; height: parent.height; color: root.th.divider }
 
     property string query: ""
     /// Collapsed sections, by key.
@@ -120,8 +121,8 @@ Rectangle {
 
     /// The window's theme and call backend, typed for the rows.
     readonly property Theme th: theme
-    readonly property var calls: callBackend
-    readonly property var core: backend
+    readonly property var calls: Backends.call
+    readonly property var core: Backends.core
     /// Raised hands in the order they went up (ids): the rank Teams shows.
     property var handOrder: []
     // Teams' sort (978369): raised hands by rank, then you, then phone
@@ -348,8 +349,8 @@ Rectangle {
             verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: root.drill !== "" ? root.drillTitle : qsTr("Participants")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
@@ -364,7 +365,7 @@ Rectangle {
             FluentIcon {
                 anchors.centerIn: parent; size: 20
                 name: moreHover.hovered || moreMenu.opened ? "more-horizontal-20-filled" : "more-horizontal-20"
-                color: moreHover.hovered || moreMenu.opened ? theme.brand : theme.textStrong
+                color: moreHover.hovered || moreMenu.opened ? root.th.brand : root.th.textStrong
             }
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: moreMenu.opened ? moreMenu.close() : moreMenu.openUnder(headerMore) }
@@ -375,14 +376,14 @@ Rectangle {
             id: hcFill1
             visible: !root.display
             x: parent.width - 52; y: 13.7; width: 32; height: 30; radius: 4
-            color: closeHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+            color: closeHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.closed() }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close participants pane")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
     }
 
     // "Type a name" (a meeting's search box). In a 1:1 call Teams' people
@@ -397,12 +398,12 @@ Rectangle {
         x: root.wideBox ? 0.67 : 20.7; y: root.wideBox ? 79 : 77
         width: root.wideBox ? parent.width - 0.67 : 319.3; height: root.wideBox ? 33 : 32
         radius: root.wideBox ? 0 : 4
-        color: root.wideBox ? theme.pick("#F0F0F0", "#1F1F1F", "#000000") : theme.surface
+        color: root.wideBox ? root.th.pick("#F0F0F0", "#1F1F1F", "#000000") : root.th.surface
         TextInput {
             id: field
             x: root.wideBox ? 13.3 : 12.6; width: root.wideBox ? parent.width - x - 45 : 274; anchors.verticalCenter: parent.verticalCenter
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.text
             clip: true
             selectByMouse: true
             onTextChanged: {
@@ -426,13 +427,13 @@ Rectangle {
             // (A meeting's too: Teams' roster search says "Invite someone or
             // dial a number" with PSTN calling, its isPSTNEnabled.)
             text: root.canInvite || root.meeting ? root.invitePlaceholder : qsTr("Type a name")
-            font.family: theme.font; font.pixelSize: 14
-            color: root.wideBox ? theme.textSecondary : theme.textTertiary
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.wideBox ? root.th.textSecondary : root.th.textTertiary
         }
         // (The people picker shows its search glyph only once there's text.)
-        FluentIcon { visible: !root.wideBox || field.text.length > 0; x: parent.width - 30.7; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: theme.textSecondary }
+        FluentIcon { visible: !root.wideBox || field.text.length > 0; x: parent.width - 30.7; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: root.th.textSecondary }
         // Teams' focused input: a 2 px brand line along the bottom.
-        Rectangle { visible: field.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand }
+        Rectangle { visible: field.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: root.th.brand }
     }
 
     // "Share invite" (openSharePanelButton): 319.3 x 31.3 at 20.7, 119;
@@ -442,12 +443,12 @@ Rectangle {
         id: shareInvite
         visible: root.meeting && root.inviteUrl.length > 0 && !root.display && root.drill === ""
         x: 20.7; y: 119; width: 319.3; height: 31.3; radius: 4
-        color: shareHover.hovered ? theme.menuHover : theme.surface
-        border.color: theme.stroke; border.width: 0.67
+        color: shareHover.hovered ? root.th.menuHover : root.th.surface
+        border.color: root.th.stroke; border.width: 0.67
         Row {
             anchors.centerIn: parent; spacing: 6
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "share-invite-20"; size: 20; color: theme.onFill(shareInvite, theme.text) }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Share invite"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(shareInvite, theme.text) }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "share-invite-20"; size: 20; color: root.th.onFill(shareInvite, root.th.text) }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Share invite"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(shareInvite, root.th.text) }
         }
         HoverHandler { id: shareHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.shareInvite() }
@@ -499,9 +500,9 @@ Rectangle {
         /// display}), once your dial plan is read, so the number is the
         /// one Teams makes of it.
         readonly property var typedNumber: {
-            if (!root.canInvite || !root.dialNumbers || root.query.length === 0 || !backend.dialPlanReady) return null
+            if (!root.canInvite || !root.dialNumbers || root.query.length === 0 || !Backends.core.dialPlanReady) return null
             let n = null
-            try { n = JSON.parse(callBackend.pickerPhoneNumber(root.query)) } catch (e) {}
+            try { n = JSON.parse(Backends.call.pickerPhoneNumber(root.query)) } catch (e) {}
             return n && n.mri ? n : null
         }
         /// Whose number it is ({q, mri, person}), as the engine last answered.
@@ -519,7 +520,7 @@ Rectangle {
                 if (!n || !PeoplePicker.e164Mri(n.mri)) return
                 picker.numberSeq++
                 picker.numberAsked = { id: picker.tag + ":number:" + picker.numberSeq, q: root.query, mri: n.mri }
-                backend.eventsRequest("pickerNumberPerson", picker.numberAsked.id, JSON.stringify({ q: root.query, mri: n.mri }))
+                Backends.core.eventsRequest("pickerNumberPerson", picker.numberAsked.id, JSON.stringify({ q: root.query, mri: n.mri }))
             }
         }
         /// The number's answer came: the active option stays the one the
@@ -558,10 +559,10 @@ Rectangle {
         }
         Timer {
             id: pickDebounce; interval: 300
-            onTriggered: backend.eventsRequest("contactsSearch", picker.tag, JSON.stringify({ q: root.query }))
+            onTriggered: Backends.core.eventsRequest("contactsSearch", picker.tag, JSON.stringify({ q: root.query }))
         }
         Connections {
-            target: backend
+            target: Backends.core
             function onEventsReply(id, json) {
                 if (id.indexOf(picker.tag + ":number:") === 0) {
                     const asked = picker.numberAsked
@@ -592,7 +593,7 @@ Rectangle {
         // address's name in capitals (12, #616161) at 60.
         x: 4; y: search.y + search.height + 1
         width: root.width - 8; height: Math.min(suggestions.contentHeight + 6, root.height - y - 8)
-        FluentSurface { anchors.fill: parent; depth: 8; radius: 4; color: theme.surface }
+        FluentSurface { anchors.fill: parent; depth: 8; radius: 4; color: root.th.surface }
         ListView {
             id: suggestions
             anchors.fill: parent; anchors.margins: 3
@@ -605,10 +606,10 @@ Rectangle {
                 required property int index
                 width: ListView.view.width; height: 50; radius: 4
                 readonly property bool lit: PeoplePicker.highlighted(index, picker.highlighted, picker.keyed)
-                color: opt.lit || optHover.hovered ? theme.menuHover : "transparent"
+                color: opt.lit || optHover.hovered ? root.th.menuHover : "transparent"
                 // Fluent's StrokeFocus2 around the highlighted one.
                 border.width: opt.lit && field.activeFocus ? 2 : 0
-                border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+                border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
                 readonly property bool phone: opt.modelData.kind === "phone"
                 Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: opt.modelData.name || ""; photoId: opt.phone ? "" : (opt.modelData.mri || ""); phone: opt.phone }
                 Text {
@@ -616,14 +617,14 @@ Rectangle {
                     x: 60; y: 6; width: parent.width - 72; elide: Text.ElideRight
                     textFormat: Text.StyledText
                     text: root.boldedPrefix(opt.modelData.name || "", root.query)
-                    font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong
                 }
                 Text {
                     visible: !opt.phone
                     x: 60; y: 27; width: parent.width - 72; elide: Text.ElideRight
                     textFormat: Text.StyledText
                     text: root.boldedPrefix(opt.modelData.detail || "", root.query)
-                    font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
                 }
                 // The number row (measured in Teams on the web as ost-test1,
                 // 2026-12-06): the phone picture, the number (14, #424242,
@@ -638,13 +639,13 @@ Rectangle {
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: opt.modelData.name || ""
-                    font.family: theme.font; font.pixelSize: 14; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
                 }
                 ExternalBadge { id: numberBadge; visible: opt.phone; x: numberText.x + numberText.width + 4; y: 9.5 }
                 HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: picker.choose(opt.modelData) }
                 Accessible.role: Accessible.ListItem
-                // (Teams: "+1 805-697-1662 External unfamiliar".)
+                // (Teams: "+1 805-555-0100 External unfamiliar".)
                 Accessible.name: opt.phone ? (opt.modelData.name || "") + " " + qsTr("External unfamiliar", "people:kgtydtx")
                                            : (opt.modelData.name || "") + ", " + (opt.modelData.detail || "")
             }
@@ -654,7 +655,7 @@ Rectangle {
     // the suggestions.
     function typeForTest(t) { picker.forTest = true; field.forceActiveFocus(); field.text = t }
     function inviteOptionsForTest() { return picker.options.map(o => o.name) }
-    /// The suggestions with their ids ("phone 4:+18056971662 +1 805-697-1662").
+    /// The suggestions with their ids ("phone 4:+18055550100 +1 805-555-0100").
     function inviteRowsForTest() { return picker.options.map(o => (o.kind || "person") + " " + o.mri + " " + o.name) }
     function placeholderForTest() { return root.invitePlaceholder }
     function pickForTest(i) { picker.choose(picker.options[i]) }
@@ -662,7 +663,7 @@ Rectangle {
     /// The typed text in bold where the line starts with all of it (Teams:
     /// "OST Test 2" marks "OST Test 2", not "OST Test Room").
     function boldedPrefix(t, q) {
-        const esc = s => theme.esc(String(s))
+        const esc = s => root.th.esc(String(s))
         const k = String(q || "").trim()
         return k && String(t).toLowerCase().indexOf(k.toLowerCase()) === 0 ? "<b>" + esc(String(t).slice(0, k.length)) + "</b>" + esc(String(t).slice(k.length)) : esc(t)
     }
@@ -677,54 +678,54 @@ Rectangle {
             height: 38
             readonly property real indent: 16 * (entry.level || 0)
             FluentIcon {
-                x: 2.7 + indent + 6; y: 13
-                name: "chevron-right-12"; size: 12; color: theme.textSecondary
-                rotation: root.collapsed[entry.key] ? 0 : 90
+                x: 2.7 + sectionItem.indent + 6; y: 13
+                name: "chevron-right-12"; size: 12; color: root.th.textSecondary
+                rotation: root.collapsed[sectionItem.entry.key] ? 0 : 90
             }
             Text {
-                x: 2.7 + indent + 26; anchors.verticalCenter: parent.verticalCenter
+                x: 2.7 + sectionItem.indent + 26; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
-                text: entry.title || ""
-                font.family: theme.font; font.pixelSize: 12
-                color: theme.textStrong
+                text: sectionItem.entry.title || ""
+                font.family: root.th.font; font.pixelSize: 12
+                color: root.th.textStrong
             }
-            TapHandler { onTapped: root.toggle(entry.key) }
+            TapHandler { onTapped: root.toggle(sectionItem.entry.key) }
             Accessible.role: Accessible.Button
             Accessible.name: sectionItem.entry.aria || sectionItem.entry.title || ""
             Rectangle {
                 id: hcFill2
-                visible: !!entry.action
+                visible: !!sectionItem.entry.action
                 anchors.right: parent.right; anchors.rightMargin: 22
                 y: 7; height: 24; radius: 4
                 width: Math.max(72, actionRow.implicitWidth + 21.3)
-                color: actionHover.hovered ? theme.menuHover : theme.surface
-                border.color: theme.stroke; border.width: 0.67
+                color: actionHover.hovered ? root.th.menuHover : root.th.surface
+                border.color: root.th.stroke; border.width: 0.67
                 Row {
                     id: actionRow
                     anchors.centerIn: parent
                     spacing: 4
-                    FluentIcon { visible: !!entry.actionIcon; name: entry.actionIcon || "chat-20"; size: 20; color: theme.onFill(hcFill2, theme.text); anchors.verticalCenter: parent.verticalCenter }
+                    FluentIcon { visible: !!sectionItem.entry.actionIcon; name: sectionItem.entry.actionIcon || "chat-20"; size: 20; color: root.th.onFill(hcFill2, root.th.text); anchors.verticalCenter: parent.verticalCenter }
                     Text {
                         id: actionText
                         anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
-                        text: entry.action || ""
-                        font.family: theme.font; font.pixelSize: 12
-                        color: theme.onFill(hcFill2, theme.text)
+                        text: sectionItem.entry.action || ""
+                        font.family: root.th.font; font.pixelSize: 12
+                        color: root.th.onFill(hcFill2, root.th.text)
                     }
                 }
                 HoverHandler { id: actionHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler {
                     onTapped: {
                         if (sectionItem.entry.key === "here" || sectionItem.entry.key === "presenters") root.muteAll()
-                        else if (entry.key === "lobby" && entry.action === qsTr("Chat")) root.chatLobby()
-                        else if (entry.key === "lobby") root.admitAll()
-                        else if (entry.key === "waiting") root.admitEach(entry.list.map(p => ({ id: p.id, name: p.name })))
-                        else if (entry.key === "threats") root.denyEach(entry.list.map(p => ({ id: p.id, name: p.name })))
+                        else if (sectionItem.entry.key === "lobby" && sectionItem.entry.action === qsTr("Chat")) root.chatLobby()
+                        else if (sectionItem.entry.key === "lobby") root.admitAll()
+                        else if (sectionItem.entry.key === "waiting") root.admitEach(sectionItem.entry.list.map(p => ({ id: p.id, name: p.name })))
+                        else if (sectionItem.entry.key === "threats") root.denyEach(sectionItem.entry.list.map(p => ({ id: p.id, name: p.name })))
                     }
                 }
                 Accessible.role: Accessible.Button
-                Accessible.name: entry.action || ""
+                Accessible.name: sectionItem.entry.action || ""
             }
         }
     }
@@ -738,31 +739,31 @@ Rectangle {
             readonly property var p: entry.p || ({})
             height: 48
             readonly property real avatarX: 2.7 + 19 + 17 * ((entry.level || 1) - 1)
-            GuestAvatar { visible: !!p.suspected; x: avatarX; y: 8; personId: p.id || "" }
-            Avatar { visible: !p.suspected; x: avatarX; y: 8; size: 32; name: p.name || ""; photoId: "" }
+            GuestAvatar { visible: !!lobbyItem.p.suspected; x: lobbyItem.avatarX; y: 8; personId: lobbyItem.p.id || "" }
+            Avatar { visible: !lobbyItem.p.suspected; x: lobbyItem.avatarX; y: 8; size: 32; name: lobbyItem.p.name || ""; photoId: "" }
             Row {
-                x: avatarX + 44; anchors.verticalCenter: parent.verticalCenter
+                x: lobbyItem.avatarX + 44; anchors.verticalCenter: parent.verticalCenter
                 spacing: 4
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.min(implicitWidth, (parent.parent.width - 82) - parent.x - 4 - (unv.visible ? unv.width + 4 : 0))
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
-                    text: p.name || ""
-                    font.family: theme.font; font.pixelSize: 14
-                    color: theme.text
+                    text: lobbyItem.p.name || ""
+                    font.family: root.th.font; font.pixelSize: 14
+                    color: root.th.text
                 }
-                UnverifiedBadge { id: unv; visible: !!p.suspected; anchors.verticalCenter: parent.verticalCenter }
+                UnverifiedBadge { id: unv; visible: !!lobbyItem.p.suspected; anchors.verticalCenter: parent.verticalCenter }
             }
             LobbyButton {
                 x: parent.width - 82; y: 12
-                icon: "checkmark-20"; tint: theme.pick("#107C10", "#54B054"); label: qsTr("Admit participant in lobby")
-                onClicked: p.suspected ? root.admitSuspected(p.id, p.name) : root.admit(p.id, p.name)
+                icon: "checkmark-20"; tint: root.th.pick("#107C10", "#54B054"); label: qsTr("Admit participant in lobby")
+                onClicked: lobbyItem.p.suspected ? root.admitSuspected(lobbyItem.p.id, lobbyItem.p.name) : root.admit(lobbyItem.p.id, lobbyItem.p.name)
             }
             LobbyButton {
                 x: parent.width - 50; y: 12
-                icon: "dismiss-20"; tint: theme.redForeground3; label: qsTr("Deny participant in lobby")
-                onClicked: root.deny(p.id, p.name)
+                icon: "dismiss-20"; tint: root.th.redForeground3; label: qsTr("Deny participant in lobby")
+                onClicked: root.deny(lobbyItem.p.id, lobbyItem.p.name)
             }
             Accessible.role: Accessible.ListItem
             Accessible.name: (p.name || "") + (p.suspected ? " " + qsTr("Unverified") : "")
@@ -783,21 +784,21 @@ Rectangle {
             // brand circle beside the last one in the room.
             readonly property real indent: entry.sub ? 36.3 : 0
             Rectangle {
-                visible: !!entry.parentWithSub
+                visible: !!personItem.entry.parentWithSub
                 x: 18.7; y: 5; width: 38; height: 38; radius: 19
-                color: "transparent"; border.width: 2; border.color: theme.brand
+                color: "transparent"; border.width: 2; border.color: root.th.brand
             }
-            Rectangle { visible: !!entry.parentWithSub; x: 36.7; y: 43; width: 2; height: 5; color: theme.brand }
-            Rectangle { visible: !!entry.sub; x: 36.7; y: 0; width: 2; height: entry.lastSub ? 23 : 48; color: theme.brand }
+            Rectangle { visible: !!personItem.entry.parentWithSub; x: 36.7; y: 43; width: 2; height: 5; color: root.th.brand }
+            Rectangle { visible: !!personItem.entry.sub; x: 36.7; y: 0; width: 2; height: personItem.entry.lastSub ? 23 : 48; color: root.th.brand }
             Rectangle {
-                visible: !!entry.lastSub
+                visible: !!personItem.entry.lastSub
                 x: 32.7; y: 23; width: 10; height: 10; radius: 5
-                color: "transparent"; border.width: 2; border.color: theme.brand
+                color: "transparent"; border.width: 2; border.color: root.th.brand
             }
             // (A phone number, `4:`, has Teams' phone picture, TASK-0347.)
-            Avatar { visible: !p.suspected; x: 21.7 + indent; y: 8; size: 32; name: p.name || ""; phone: (p.id || "").indexOf("4:") === 0
-                     photoId: phone ? "" : (p.id || ""); presence: p.presence || "" }
-            GuestAvatar { visible: !!p.suspected; x: 21.7 + indent; y: 8; personId: p.id || "" }
+            Avatar { visible: !personItem.p.suspected; x: 21.7 + personItem.indent; y: 8; size: 32; name: personItem.p.name || ""; phone: (personItem.p.id || "").indexOf("4:") === 0
+                     photoId: phone ? "" : (personItem.p.id || ""); presence: personItem.p.presence || "" }
+            GuestAvatar { visible: !!personItem.p.suspected; x: 21.7 + personItem.indent; y: 8; personId: personItem.p.id || "" }
             // A raised hand rings their picture: Teams' 2 px marigold
             // (#EAA300) ring 2 out from it (measured on testpc2 2026-12-09).
             Rectangle {
@@ -817,11 +818,11 @@ Rectangle {
                         width: Math.min(implicitWidth, personRowColumn.width - (trust.visible ? 20 : 0))
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
-                        text: p.name || ""
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.text
+                        text: personItem.p.name || ""
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.th.text
                     }
-                    FluentIcon { id: trust; visible: !!p.guest; anchors.verticalCenter: parent.verticalCenter; name: "person-unverified-16"; size: 16; color: theme.text }
+                    FluentIcon { id: trust; visible: !!personItem.p.guest; anchors.verticalCenter: parent.verticalCenter; name: "person-unverified-16"; size: 16; color: root.th.text }
                 }
                 // Teams names only the organizer here, and in Sign language
                 // mode the interpreters ("{{rosterItemMessage}}, …").
@@ -837,13 +838,13 @@ Rectangle {
                     color: root.th.textStrong
                 }
                 Text {
-                    readonly property bool organizer: (p.role || "").toLowerCase() === "organizer"
-                    visible: organizer || !!p.signLine
+                    readonly property bool organizer: (personItem.p.role || "").toLowerCase() === "organizer"
+                    visible: organizer || !!personItem.p.signLine
                     height: 16; verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
-                    text: organizer && p.signLine ? qsTr("Organizer") + ", " + p.signLine : organizer ? qsTr("Organizer") : (p.signLine || "")
-                    font.family: theme.font; font.pixelSize: 12
-                    color: theme.textStrong
+                    text: organizer && personItem.p.signLine ? qsTr("Organizer") + ", " + personItem.p.signLine : organizer ? qsTr("Organizer") : (personItem.p.signLine || "")
+                    font.family: root.th.font; font.pixelSize: 12
+                    color: root.th.textStrong
                 }
                 id: personRowColumn
             }
@@ -870,18 +871,18 @@ Rectangle {
             }
             Text {
                 id: handRankText
-                visible: !!p.hand && handRank > 0
+                visible: !!personItem.p.hand && personItem.handRank > 0
                 x: parent.width - 77 - parent.shift - width; y: 14; height: 20
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
-                text: handRank
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                text: personItem.handRank
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.text
             }
             Image {
-                visible: !!p.hand
+                visible: !!personItem.p.hand
                 x: parent.width - 80 - parent.shift; y: 8; width: 32; height: 32
-                source: { backend.emoticonsVersion; return visible ? backend.cardImage("https://statics.teams.cdn.office.net/evergreen-assets/skype/v2/raisehandV3-3D/64.png") : "" }
+                source: { Backends.core.emoticonsVersion; return visible ? Backends.core.cardImage("https://statics.teams.cdn.office.net/evergreen-assets/skype/v2/raisehandV3-3D/64.png") : "" }
                 sourceSize: Qt.size(64, 64)
                 smooth: true
                 Accessible.role: Accessible.Graphic
@@ -948,8 +949,8 @@ Rectangle {
                 anchors.right: parent.right; anchors.rightMargin: 22
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Calling...")
-                font.family: theme.font; font.pixelSize: 12
-                color: theme.textSecondary
+                font.family: root.th.font; font.pixelSize: 12
+                color: root.th.textSecondary
             }
             Rectangle {
                 id: cancelRing
@@ -978,7 +979,7 @@ Rectangle {
                 visible: !personItem.p.chatOnly && !personItem.p.calling && !personItem.p.failed && !(moreButton.visible)
                 x: parent.width - 40; anchors.verticalCenter: parent.verticalCenter
                 name: parent.audioRestricted && personItem.p.mutedNow ? "mic-prohibited-20" : personItem.p.mutedNow ? "mic-off-20" : "roster-mic-20"; size: 20
-                color: theme.text
+                color: root.th.text
                 Accessible.role: Accessible.Graphic
                 Accessible.name: parent.audioRestricted && personItem.p.mutedNow ? qsTr("Cannot unmute") : personItem.p.mutedNow ? qsTr("Muted", "calling:k2e8rkx1e") : qsTr("Unmuted", "calling:k8xcnn501")
             }
@@ -990,9 +991,9 @@ Rectangle {
                 x: parent.width - 42; anchors.verticalCenter: parent.verticalCenter
                 width: 24; height: 23.33; radius: 4
                 color: rowMoreHover.hovered ? root.th.hover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(moreButton, participantMenu.forId === (p.id || "") ? theme.brand : theme.textStrong) }
+                FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(moreButton, participantMenu.forId === (personItem.p.id || "") ? root.th.brand : root.th.textStrong) }
                 HoverHandler { id: rowMoreHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: participantMenu.openFor(moreButton, p) }
+                TapHandler { onTapped: participantMenu.openFor(moreButton, personItem.p) }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("More options")
             }
@@ -1061,7 +1062,7 @@ Rectangle {
         property var who: ({})
         property string forId: ""
         width: 187.21; padding: 4.67
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         onClosed: forId = ""
         function openFor(button, person) {
             who = person; forId = person.id || ""
@@ -1145,19 +1146,19 @@ Rectangle {
                     readonly property bool sep: !!modelData.sep
                     readonly property bool off: !!modelData.off
                     width: 177.88; height: sep ? 8.67 : 32
-                    Rectangle { visible: mi.sep; y: 4; width: parent.width; height: 0.67; color: theme.divider }
+                    Rectangle { visible: mi.sep; y: 4; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                     Rectangle {
                         id: hcFill3
                         visible: !mi.sep
                         anchors.fill: parent; radius: 4
-                        color: pmHover.hovered && !mi.off ? theme.menuHover : "transparent"
-                        FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: mi.modelData.icon || ""; size: 20; color: theme.onFill(hcFill3, mi.off ? theme.disabled : theme.textStrong) }
+                        color: pmHover.hovered && !mi.off ? root.th.menuHover : "transparent"
+                        FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: mi.modelData.icon || ""; size: 20; color: root.th.onFill(hcFill3, mi.off ? root.th.disabled : root.th.textStrong) }
                         Text {
                             x: 30; anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText
                             text: mi.modelData.t || ""
-                            font.family: theme.font; font.pixelSize: 14
-                            color: theme.onFill(hcFill3, mi.off ? theme.disabled : pmHover.hovered ? theme.text : theme.textStrong)
+                            font.family: root.th.font; font.pixelSize: 14
+                            color: root.th.onFill(hcFill3, mi.off ? root.th.disabled : pmHover.hovered ? root.th.text : root.th.textStrong)
                         }
                         HoverHandler { id: pmHover; cursorShape: mi.off ? Qt.ArrowCursor : Qt.PointingHandCursor }
                         // Teams' title on a disabled item (why it is).
@@ -1188,7 +1189,7 @@ Rectangle {
     Popup {
         id: moreMenu
         topPadding: 8.67; bottomPadding: 8.67; leftPadding: 4.67; rightPadding: 4.67
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         // The button's bottom-right corner; the menu's right edge follows
         // it as the menu's width settles.
         property point corner: Qt.point(0, 0)
@@ -1199,7 +1200,7 @@ Rectangle {
         }
         // Measured without writing to anything the binding reads (a
         // TextMetrics' text would loop the binding).
-        FontMetrics { id: moreMetrics; font.family: theme.font; font.pixelSize: 14 }
+        FontMetrics { id: moreMetrics; font.family: root.th.font; font.pixelSize: 14 }
         readonly property real itemWidth: {
             let w = 0
             for (const it of root.moreItems) w = Math.max(w, moreMetrics.advanceWidth(it.t))
@@ -1213,14 +1214,14 @@ Rectangle {
                     id: mm
                     required property var modelData
                     width: moreMenu.itemWidth; height: 32; radius: 4
-                    color: mmHover.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { x: 6; y: 6; size: 20; name: mm.modelData.icon; color: theme.onFill(mm, mmHover.hovered ? theme.text : theme.textStrong) }
+                    color: mmHover.hovered ? root.th.menuHover : "transparent"
+                    FluentIcon { x: 6; y: 6; size: 20; name: mm.modelData.icon; color: root.th.onFill(mm, mmHover.hovered ? root.th.text : root.th.textStrong) }
                     Text {
                         x: 32; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: mm.modelData.t
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.onFill(mm, mmHover.hovered ? theme.text : theme.textStrong)
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.th.onFill(mm, mmHover.hovered ? root.th.text : root.th.textStrong)
                     }
                     HoverHandler { id: mmHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { moreMenu.close(); root.moreAction(mm.modelData.k) } }
@@ -1234,14 +1235,16 @@ Rectangle {
     // Teams' lobby row buttons: 24 px, white, 0.67 #D1D1D1 edge, radius 4.
     component LobbyButton: Rectangle {
         id: lb
+        /// The window's theme, typed: read it as lb.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string icon
         property color tint
         property string label
         signal clicked()
         width: 24; height: 24; radius: 4
-        color: lbHover.hovered ? theme.menuHover : theme.surface
-        border.color: theme.stroke; border.width: 0.67
-        FluentIcon { anchors.centerIn: parent; name: lb.icon; size: 20; color: theme.onFill(lb, lb.tint) }
+        color: lbHover.hovered ? lb.th.menuHover : lb.th.surface
+        border.color: lb.th.stroke; border.width: 0.67
+        FluentIcon { anchors.centerIn: parent; name: lb.icon; size: 20; color: lb.th.onFill(lb, lb.tint) }
         HoverHandler { id: lbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: lb.clicked() }
         Accessible.role: Accessible.Button

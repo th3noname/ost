@@ -3,10 +3,10 @@ id: TASK-0864
 title: >-
   OST quits through its teardown on SIGTERM, SIGINT and SIGHUP (logout,
   systemctl stop, kill)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-17T06:36:00Z'
-updated_date: '2026-12-17T10:06:00Z'
+updated_date: '2026-12-24T03:09:00Z'
 labels:
   - desktop
   - reliability
@@ -35,4 +35,16 @@ OST has no handler for SIGTERM, SIGINT or SIGHUP, so a session logging out, syst
 - 2026-12-17 winpc (Qt 6.10.2, test-harness debug build): the script passed (views=1 left=0, exit 0, zygote and renderer ended); clippy -p ost-desktop --all-targets --features test-harness clean.
 
 Built so far: SIGTERM, SIGINT and SIGHUP quit OST through its teardown (native.cpp ost_quit_on_signals, a self-pipe to QGuiApplication::exit(0); a second signal ends it at once), --quit-signal-test (test-harness only), and tools/ci/quit-signal-test.sh in CI (SIGTERM to a page-open OST: exit 0, the teardown line, its Chromium processes ended; unreaped zombies in CI's container count as ended). Still open: a live check that a desktop logout (systemd stopping OST's scope) runs the teardown, on linuxlt.
+
+- 2026-12-24 (test-infra, closing check on main c086318e5): ost_quit_on_signals, the teardown line and the CI step (ci.yml, quit-signal-test.sh) are on main. The live logout check named above is not one of the criteria.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+SIGTERM, SIGINT and SIGHUP quit OST through its teardown, as the tray's Quit does.
+
+- native.cpp ost_quit_on_signals(): sigaction handlers write a byte to a pipe2(O_CLOEXEC|O_NONBLOCK); a QSocketNotifier on the GUI thread calls QGuiApplication::exit(0). A second signal ends OST at once.
+- CI: tools/ci/quit-signal-test.sh SIGTERMs a test-harness OST with a web page open and requires exit 0, the "quit: web views and profiles closed" line and no QtWebEngineProcess left.
+- Not part of the criteria: a live desktop logout (systemd stopping OST's scope) on linuxlt.
+<!-- SECTION:FINAL_SUMMARY:END -->

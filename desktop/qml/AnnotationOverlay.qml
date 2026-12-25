@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 
 // Teams' annotation window while you annotate your shared screen
@@ -24,11 +25,11 @@ Window {
     signal boardReported(string url, var passThrough)
     property bool layered: false
     Component.onCompleted: {
-        const s = screen || Qt.application.screens[0]
+        const s = screen || Application.screens[0]
         x = s.virtualX; y = s.virtualY; width = s.width; height = s.height
-        layered = backend.prepareAnnotationOverlay(title)
+        layered = Backends.core.prepareAnnotationOverlay(title)
     }
-    onVisibleChanged: if (visible) { backend.excludeWindowFromCapture(title); backend.setWindowInputRegion(title, 0, 0, 0, 0) }
+    onVisibleChanged: if (visible) { Backends.core.excludeWindowFromCapture(title); Backends.core.setWindowInputRegion(title, 0, 0, 0, 0) }
     WebApp {
         id: board
         anchors.fill: parent
@@ -50,8 +51,8 @@ Window {
             // Whiteboard's click-through: only its toolbar keeps the pointer.
             else if (name === "startClickThroughMode") {
                 const t = r.toolbar || {}
-                backend.setWindowInputRegion(win.title, Math.round(t.x || 0), Math.round(t.y || 0), Math.round(t.width || 0), Math.round(t.height || 0))
-            } else if (name === "stopClickThroughMode") backend.setWindowInputRegion(win.title, 0, 0, 0, 0)
+                Backends.core.setWindowInputRegion(win.title, Math.round(t.x || 0), Math.round(t.y || 0), Math.round(t.width || 0), Math.round(t.height || 0))
+            } else if (name === "stopClickThroughMode") Backends.core.setWindowInputRegion(win.title, 0, 0, 0, 0)
         }
     }
 }

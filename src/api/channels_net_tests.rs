@@ -258,6 +258,31 @@ async fn hiding_and_showing_a_channel_write_favorite_and_interest() {
 }
 
 #[tokio::test]
+async fn hiding_a_topic_that_rejects_membership_interest_still_saves_favorite() {
+    let (server, client) = start();
+    let member = format!("{}/members/", thread(CH));
+    server.on("PUT", &conv(CH), |_| Reply::status(200));
+    let code = "InvalidMemberUpdateRequest-NotInterested";
+    for (status, hide, msg) in [
+        (400, true, format!("{code}-Other")),
+        (400, true, format!("Other_{code}")),
+        (400, false, code.to_owned()),
+        (403, true, code.to_owned()),
+    ] {
+        server.json("PUT", &member, status, json!({"errorDescription": msg}));
+        assert!(set_hidden(&client, CH, false, hide).await.is_err(), "{msg}");
+    }
+    server.json(
+        "PUT",
+        &member,
+        400,
+        json!({"errorDescription": format!("Rejected ({code})")}),
+    );
+    set_hidden(&client, CH, false, true).await.unwrap();
+    assert_eq!(sent(&server)[5].json(), json!({"favorite": "false"}));
+}
+
+#[tokio::test]
 async fn hiding_needs_a_signed_in_account() {
     let server = MockServer::start();
     let client = server.sign_in_with(crate::config::Config::default());

@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' suggested-reply feedback (79624 `Cs` / `$n`, read from its code
@@ -41,7 +42,7 @@ Popup {
     }
     property var picked: []
     // (Read once the form is made.)
-    readonly property var categories: inside.active ? JSON.parse(backend.smartReplyFeedbackCategories(JSON.stringify(kinds))) : []
+    readonly property var categories: inside.active ? JSON.parse(Backends.core.smartReplyFeedbackCategories(JSON.stringify(kinds))) : []
     // Its comment box and attach checkbox, once the form is made.
     property var commentRef: null
     property var attachRef: null
@@ -163,7 +164,7 @@ Popup {
                 Text {
                     width: parent.width
                     textFormat: Text.PlainText
-                    text: qsTr("Send opens a public issue form on GitHub (%1) in your browser with what you picked and typed. GitHub receives it as soon as the page opens, even if you never select Create.").arg(backend.feedbackRepo())
+                    text: qsTr("Send opens a public issue form on GitHub (%1) in your browser with what you picked and typed. GitHub receives it as soon as the page opens, even if you never select Create.").arg(Backends.core.feedbackRepo())
                     wrapMode: Text.Wrap
                     font.family: pop.th.font; font.pixelSize: 12
                     lineHeight: 16; lineHeightMode: Text.FixedHeight

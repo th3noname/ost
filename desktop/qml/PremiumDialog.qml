@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
+import com.ost.desktop
 
 // Teams Premium's dialog (Settings and more ▸ Unlock Teams Premium / Teams
 // Premium benefits / Get Teams Premium; every page measured on winpc
@@ -49,7 +50,7 @@ Popup {
     height: page === "active" ? 605.33 : page === "licensed" ? 580 : 600
     anchors.centerIn: Overlay.overlay
     closePolicy: root.page === "pending" ? Popup.NoAutoClose : Popup.CloseOnEscape
-    readonly property var st: backend.premiumJson ? JSON.parse(backend.premiumJson) : ({})
+    readonly property var st: Backends.core.premiumJson ? JSON.parse(Backends.core.premiumJson) : ({})
     property string page: "offer"
     property string backTo: "home"
     /// Buy now's page (ECS teamsPremiumCenterSelfPurchaseLink).
@@ -69,7 +70,7 @@ Popup {
     }
     // Start trial's wait and outcome.
     Connections {
-        target: backend
+        target: Backends.core
         function onPremiumJsonChanged() {
             if (!root.opened) return
             if (root.st.starting) root.page = "pending"
@@ -200,8 +201,8 @@ Popup {
         DialogButton { x: 24; kind: "subtle"; size: 12; label: qsTr("Cancel trial"); onClicked: { root.backTo = root.page; root.page = "cancel" } }
         Row {
             x: 576 - width; spacing: 10
-            DialogButton { label: qsTr("Buy now"); icon: "open-20"; onClicked: backend.openExternal(root.buyNowLink) }
-            DialogButton { kind: "primary"; label: qsTr("Request a license"); onClicked: backend.openExternal("https://admin.microsoft.com/centrohost?appname=LicenseRequest&feature=host-license-request-app") }
+            DialogButton { label: qsTr("Buy now"); icon: "open-20"; onClicked: Backends.core.openExternal(root.buyNowLink) }
+            DialogButton { kind: "primary"; label: qsTr("Request a license"); onClicked: Backends.core.openExternal("https://admin.microsoft.com/centrohost?appname=LicenseRequest&feature=host-license-request-app") }
         }
     }
 
@@ -240,12 +241,12 @@ Popup {
             color: root.th.brandLink
             font.underline: termsHover.hovered
             HoverHandler { id: termsHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: backend.openExternal("https://go.microsoft.com/fwlink/?linkid=2194722") }
+            TapHandler { onTapped: Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2194722") }
             Accessible.role: Accessible.Link
             Accessible.name: text
         }
-        DialogButton { x: 24; y: 544.67; kind: "subtle"; label: qsTr("View all benefits"); onClicked: backend.openExternal("https://go.microsoft.com/fwlink/?linkid=2227979") }
-        DialogButton { x: 480; y: 544.67; kind: "primary"; label: root.st.error ? qsTr("Try again") : qsTr("Start trial"); onClicked: backend.startPremiumTrial() }
+        DialogButton { x: 24; y: 544.67; kind: "subtle"; label: qsTr("View all benefits"); onClicked: Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2227979") }
+        DialogButton { x: 480; y: 544.67; kind: "primary"; label: root.st.error ? qsTr("Try again") : qsTr("Start trial"); onClicked: Backends.core.startPremiumTrial() }
     }
 
     // ---- ended ----
@@ -293,8 +294,8 @@ Popup {
     // benefits).
     component EndedButtons: Row {
         x: 552 - width; spacing: 10
-        DialogButton { visible: !!root.st.selfPurchase; label: qsTr("Buy now", "premiumBenefits:k2kmwurg3"); icon: "open-20"; onClicked: backend.openExternal(root.buyNowLink) }
-        DialogButton { visible: root.st.licenseRequest !== false; kind: "primary"; label: qsTr("Request a license", "premiumBenefits:k4ks7frn5"); onClicked: backend.openExternal("https://admin.microsoft.com/centrohost?appname=LicenseRequest&feature=host-license-request-app") }
+        DialogButton { visible: !!root.st.selfPurchase; label: qsTr("Buy now", "premiumBenefits:k2kmwurg3"); icon: "open-20"; onClicked: Backends.core.openExternal(root.buyNowLink) }
+        DialogButton { visible: root.st.licenseRequest !== false; kind: "primary"; label: qsTr("Request a license", "premiumBenefits:k4ks7frn5"); onClicked: Backends.core.openExternal("https://admin.microsoft.com/centrohost?appname=LicenseRequest&feature=host-license-request-app") }
     }
 
     // ---- pending ----
@@ -469,7 +470,7 @@ Popup {
                         }
                     }
                     Item { width: 1; height: 24 }
-                    DialogButton { label: qsTr("Learn more"); icon: "open-20"; width: 123.4; onClicked: backend.openExternal(sec.url) }
+                    DialogButton { label: qsTr("Learn more"); icon: "open-20"; width: 123.4; onClicked: Backends.core.openExternal(sec.url) }
                 }
             }
             Section {
@@ -523,7 +524,7 @@ Popup {
         DialogButton {
             x: 482; y: 546.7; kind: "primary"; label: root.st.cancelError ? qsTr("Try again") : qsTr("Cancel trial")
             opacity: root.st.canceling ? 0.6 : 1
-            onClicked: if (!root.st.canceling) backend.cancelPremiumTrial()
+            onClicked: if (!root.st.canceling) Backends.core.cancelPremiumTrial()
         }
     }
 }

@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
+import com.ost.desktop
 // Teams' post-call "How was the call quality?" (its CQF questionnaire in
 // the ThumbsCombined style; docs/spec/feedback-and-help.md §5), shown in
 // the call window once a sampled call ends, for those who opted in
@@ -70,9 +71,9 @@ Rectangle {
     function rate(r) { rating = r; if (r === 5) thank() }
 
     // Teams' emoticons, as the chat shows them.
-    property int emoticonsVersion: backend.emoticonsVersion
-    readonly property string noUrl: { emoticonsVersion; return backend.emoticonUrl("no", 100) }
-    readonly property string yesUrl: { emoticonsVersion; return backend.emoticonUrl("yes", 100) }
+    property int emoticonsVersion: Backends.core.emoticonsVersion
+    readonly property string noUrl: { emoticonsVersion; return Backends.core.emoticonUrl("no", 100) }
+    readonly property string yesUrl: { emoticonsVersion; return Backends.core.emoticonUrl("yes", 100) }
 
     Item {
         id: page1
@@ -281,12 +282,12 @@ Rectangle {
             width: parent.width
             textFormat: Text.StyledText
             wrapMode: Text.Wrap
-            text: qsTr("By pressing \"Send feedback\", Report a problem opens with your answers and the call's technical details, to post as a public issue on GitHub (%1). Nothing is sent before you do.").arg(backend.feedbackRepo())
+            text: qsTr("By pressing \"Send feedback\", Report a problem opens with your answers and the call's technical details, to post as a public issue on GitHub (%1). Nothing is sent before you do.").arg(Backends.core.feedbackRepo())
                   + " <a href=\"privacy\">" + qsTr("Privacy statement") + "</a>"
             linkColor: root.th.brandForeground1
             font.family: root.th.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
             color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
-            onLinkActivated: backend.openExternal(backend.feedbackLink("privacy-feedback"))
+            onLinkActivated: Backends.core.openExternal(Backends.core.feedbackLink("privacy-feedback"))
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
         Row {

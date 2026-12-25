@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' hero and thumbnail cards (944311 `me` / `he`), measured from a
@@ -43,7 +44,7 @@ Rectangle {
 
     function act(b) {
         const t = String(b.type || "").toLowerCase()
-        if (t === "openurl" || t === "signin") backend.openExternal(b.value)
+        if (t === "openurl" || t === "signin") Backends.core.openExternal(b.value)
         else if (t === "imback") card.imBack(b)
         else if (t === "messageback") card.messageBack(b)
     }
@@ -56,7 +57,7 @@ Rectangle {
         Image {
             visible: card.thumbnail && !card.stacked && !!card.image
             width: 100; height: 100
-            source: { backend.emoticonsVersion; return card.image ? backend.cardImage(card.image.url) : "" }
+            source: { Backends.core.emoticonsVersion; return card.image ? Backends.core.cardImage(card.image.url) : "" }
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
         }
@@ -67,7 +68,7 @@ Rectangle {
             Image {
                 visible: card.thumbnail && card.stacked && !!card.image
                 width: 100; height: 100
-                source: { backend.emoticonsVersion; return card.image ? backend.cardImage(card.image.url) : "" }
+                source: { Backends.core.emoticonsVersion; return card.image ? Backends.core.cardImage(card.image.url) : "" }
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
             }
@@ -90,7 +91,7 @@ Rectangle {
             Image {
                 visible: !card.thumbnail && !!card.image
                 width: parent.width; height: width * 0.5625
-                source: { backend.emoticonsVersion; return card.image ? backend.cardImage(card.image.url) : "" }
+                source: { Backends.core.emoticonsVersion; return card.image ? Backends.core.cardImage(card.image.url) : "" }
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 clip: true

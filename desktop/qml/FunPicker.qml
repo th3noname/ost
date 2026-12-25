@@ -3,8 +3,8 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
-import QtCore
 
 // Teams' unified fun picker (sendMessageCommands-UnifiedFunPicker-content,
 // measured on winpc; Teams 26304 on testpc2 2026-12-12, TASK-0700):
@@ -49,7 +49,7 @@ Popup {
     /// Teams drops GIPHY: no GIFs tab or section and no credit; All then
     /// shows two rows of emoji and 84 px stickers (measured on winpc
     /// 2026-11-14).
-    readonly property bool gifsOn: { const s = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}; return (s.props || {}).controllerConnectedServicesEnabled !== "false" }
+    readonly property bool gifsOn: { const s = Backends.settings.settingsJson ? JSON.parse(Backends.settings.settingsJson) : {}; return (s.props || {}).controllerConnectedServicesEnabled !== "false" }
     onGifsOnChanged: if (!gifsOn && tab === "gifs") tab = "all"
     width: 316; height: 485; padding: 0
     modal: false; focus: true
@@ -95,7 +95,7 @@ Popup {
     function chooseSticker(s) {
         const ids = [s.id].concat((recentIds.length ? recentIds : catalog.defaultRecent).filter(i => i !== s.id)).slice(0, 8)
         recentIds = ids
-        settingsBackend.setSetting("recent_stickers", JSON.stringify(ids))
+        Backends.settings.setSetting("recent_stickers", JSON.stringify(ids))
         // Editable stickers (the pencil) open Teams' caption editor first.
         if (editable(s)) { root.tab = "stickers"; editor.start(s); return }
         root.pickedSticker({ id: s.id, url: stickerSendUrl(s), preview: stickerPreview(s), title: s.title })
@@ -108,7 +108,7 @@ Popup {
     }
     function chooseGif(g) { root.pickedGif(g); root.close() }
     // Test hooks.
-    function gifCategoryForTest(i) { const c = gifCategories[i]; gifQuery = c[1]; gifResultsOpen = true; chatBackend.searchGifs(c[1]) }
+    function gifCategoryForTest(i) { const c = gifCategories[i]; gifQuery = c[1]; gifResultsOpen = true; Backends.chat.searchGifs(c[1]) }
     function editForTest(id, caption) { tab = "stickers"; editor.start(stickerById[id]); cap1.text = caption }
     function finishEditForTest() { editor.finish() }
 
@@ -120,25 +120,25 @@ Popup {
     ]
     property string gifQuery: ""
     property bool gifResultsOpen: false
-    readonly property var gifResults: { const r = chatBackend.funResultsJson ? JSON.parse(chatBackend.funResultsJson) : null; return r && r.query === gifQuery ? r.items : [] }
+    readonly property var gifResults: { const j = Backends.chat.funResultsJson; const r = j ? JSON.parse(j) : null; return r && r.query === gifQuery ? r.items : [] }
     property var trending: []
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onFunResultsJsonChanged() {
-            const r = chatBackend.funResultsJson ? JSON.parse(chatBackend.funResultsJson) : null
+            const r = Backends.chat.funResultsJson ? JSON.parse(Backends.chat.funResultsJson) : null
             if (r && r.query === "" && r.items.length) root.trending = r.items
         }
     }
     property string query: ""
     onQueryChanged: if (gifsOn && (tab === "gifs" || tab === "all")) searchTimer.restart()
-    Timer { id: searchTimer; interval: 300; onTriggered: { root.gifQuery = root.query.trim(); root.gifResultsOpen = root.gifQuery.length > 0 || root.gifResultsOpen; chatBackend.searchGifs(root.gifQuery) } }
+    Timer { id: searchTimer; interval: 300; onTriggered: { root.gifQuery = root.query.trim(); root.gifResultsOpen = root.gifQuery.length > 0 || root.gifResultsOpen; Backends.chat.searchGifs(root.gifQuery) } }
     property string openPack: ""
 
     onOpened: {
         tab = "all"; query = ""; search.text = ""; gifResultsOpen = false; openPack = ""; editor.sticker = null
-        const saved = settingsBackend.setting("recent_stickers")
+        const saved = Backends.settings.setting("recent_stickers")
         recentIds = saved ? JSON.parse(saved) : []
-        gifQuery = ""; if (gifsOn) chatBackend.searchGifs("")
+        gifQuery = ""; if (gifsOn) Backends.chat.searchGifs("")
         search.forceActiveFocus()
     }
     onTabChanged: { if (tab === "emoji") emojiPanel.reset(); else search.forceActiveFocus() }
@@ -250,7 +250,7 @@ Popup {
         color: stHover.hovered ? root.th.pick("#EBEBEB", "#333333", "#1AEBFF") : root.th.pick("#F5F5F5", "#292929", "#000000")
         Image {
             x: 4.7; y: 4.7; width: st.size - 9.4; height: st.size - 9.4
-            source: { backend.emoticonsVersion; return backend.picture(st.sticker ? root.stickerPreview(st.sticker) : "") }
+            source: { Backends.core.emoticonsVersion; return Backends.core.picture(st.sticker ? root.stickerPreview(st.sticker) : "") }
             fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true
         }
         Rectangle {
@@ -308,7 +308,7 @@ Popup {
             x: 15; y: 35.3; columns: 6
             Repeater {
                 model: {
-                    const ids = backend.recentReactionsJson ? JSON.parse(backend.recentReactionsJson) : []
+                    const ids = Backends.core.recentReactionsJson ? JSON.parse(Backends.core.recentReactionsJson) : []
                     return ids.slice(0, root.gifsOn ? 6 : 12)
                 }
                 Rectangle {
@@ -319,7 +319,7 @@ Popup {
                     HoverHandler { id: emHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { root.pickedEmoji(parent.modelData); root.close() } }
                     Accessible.role: Accessible.Button
-                    Accessible.name: backend.emoticonName(modelData)
+                    Accessible.name: Backends.core.emoticonName(modelData)
                 }
             }
         }
@@ -386,7 +386,7 @@ Popup {
                     RoundedCorners { anchors.fill: parent; radius: 6; background: root.th.surface }
                     Text { x: 15.7; y: 28; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: cat.modelData[0]; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "white" }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { root.gifQuery = cat.modelData[1]; root.gifResultsOpen = true; chatBackend.searchGifs(cat.modelData[1]) } }
+                    TapHandler { onTapped: { root.gifQuery = cat.modelData[1]; root.gifResultsOpen = true; Backends.chat.searchGifs(cat.modelData[1]) } }
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData[0]
                 }
@@ -421,7 +421,7 @@ Popup {
             }
         }
         Text {
-            visible: root.gifResultsOpen && root.gifResults.length === 0 && chatBackend.funResultsJson.indexOf("\"query\":" + JSON.stringify(root.gifQuery)) >= 0
+            visible: root.gifResultsOpen && root.gifResults.length === 0 && Backends.chat.funResultsJson.indexOf("\"query\":" + JSON.stringify(root.gifQuery)) >= 0
             anchors.centerIn: parent
             text: qsTr("We didn't find any matches.")
             font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.textSecondary
@@ -465,7 +465,7 @@ Popup {
                         width: 138; height: 46; radius: 6
                         color: packHover.hovered ? root.th.pick("#EBEBEB", "#333333", "#1AEBFF") : root.th.pick("#F5F5F5", "#292929", "#000000")
                         Text { x: 10; y: 13; width: 88; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pack.modelData.title; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(pack, root.th.text) }
-                        Image { x: 102; y: 10; width: 26; height: 26; source: { backend.emoticonsVersion; return backend.picture(root.packIcon(pack.modelData)) }
+                        Image { x: 102; y: 10; width: 26; height: 26; source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.packIcon(pack.modelData)) }
                             fillMode: Image.PreserveAspectFit; asynchronous: true }
                         FluentIcon { visible: pack.modelData.customizable; x: 116; y: 24; name: "edit-20-filled"; size: 12; color: root.th.onFill(pack, root.th.textStrong) }
                         HoverHandler { id: packHover; cursorShape: Qt.PointingHandCursor }
@@ -525,7 +525,7 @@ Popup {
             x: (root.width - 195.3) / 2; y: 130
             width: editor.nativeW; height: editor.nativeH
             scale: 195.3 / editor.nativeW; transformOrigin: Item.TopLeft
-            Image { id: tpl; source: { backend.emoticonsVersion; return backend.picture(editor.sticker ? root.templateUrl(editor.sticker) : "") }
+            Image { id: tpl; source: { Backends.core.emoticonsVersion; return Backends.core.picture(editor.sticker ? root.templateUrl(editor.sticker) : "") }
                 asynchronous: true; cache: true }
             component Caption: Text {
                 property var region
@@ -588,8 +588,10 @@ Popup {
         }
         function finish() {
             const caption = [cap1.text.trim(), editor.meme ? cap2.text.trim() : ""].filter(t => t).join(" ")
-            const dir = String(StandardPaths.writableLocation(StandardPaths.CacheLocation)).replace(/^file:\/\//, "")
-            const path = dir + "/sticker-" + Date.now() + ".png"
+            // (In this profile's own folder, owner-only: the shared cache
+            // is cleaned at another profile's sign-out.)
+            const path = Backends.chat.newPicturePath()
+            if (!path) { console.warn("sticker not saved"); return }
             const w = editor.nativeW, h = editor.nativeH
             drawing.grabToImage(r => {
                 if (!r.saveToFile(path)) { console.warn("sticker not saved", path); return }
@@ -623,7 +625,7 @@ Popup {
                 text: qsTr("When you search for images, your search terms are sent to GIPHY. To learn more, see GIPHY's <0>Privacy Policy</0> and <1>Terms of Service</1>.").replace("<0>", "<a href=\"https://support.giphy.com/hc/en-us/articles/360032872931-GIPHY-Privacy-Policy\">").replace("<1>", "<a href=\"https://support.giphy.com/hc/en-us/articles/360020027752-GIPHY-User-Terms-of-Service\">").replace(/<\/[01]>/g, "</a>")
                 linkColor: root.th.link
                 font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text
-                onLinkActivated: link => backend.openExternal(link)
+                onLinkActivated: link => Backends.core.openExternal(link)
             }
         }
     }

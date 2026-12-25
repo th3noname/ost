@@ -26,6 +26,7 @@ fn a_sharer_with_control_off_turns_everyone_away() {
     let now = Instant::now();
     let mut sharer = Session::new();
     sharer.start_sharing(false);
+    sharer.set_known((0..100).collect());
     let out = sharer.receive(20, &msg(action::AVAILABLE, reason::NONE), now);
     assert_eq!(
         sends(&out),
@@ -43,6 +44,7 @@ fn a_sharer_ignores_cancels_and_acks_from_others() {
     let now = Instant::now();
     let mut sharer = Session::new();
     sharer.start_sharing(true);
+    sharer.set_known((0..100).collect());
     sharer.receive(20, &msg(action::CONTROL_REQUEST, reason::NONE), now);
     // Someone else cancelling isn't the request's viewer.
     assert!(

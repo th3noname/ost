@@ -51,7 +51,7 @@ Item {
         anchors.fill: parent; radius: 4
         color: root.th.surface
         border.color: !root.enabled ? root.th.pick("#E0E0E0", "#424242", "#FFFFFF") : hover.hovered ? root.th.strokeHover : root.th.stroke; border.width: 0.67
-        Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: list.opened || field.activeFocus ? 2 : 0.67; color: list.opened || field.activeFocus ? root.th.brand : root.enabled ? root.th.textSecondary : root.th.pick("#E0E0E0", "#424242", "#000000") }
+        Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: list.opened || field.activeFocus ? 2 : root.th.tableBorder; color: list.opened || field.activeFocus ? root.th.brand : root.enabled ? root.th.textSecondary : root.th.pick("#E0E0E0", "#424242", "#000000") }
         FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: "search-16"; size: 16; color: root.enabled ? root.th.text : root.th.disabled }
         TextInput {
             id: field

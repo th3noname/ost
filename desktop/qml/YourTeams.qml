@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Your teams and channels (the chat list's "See all your teams"), in the
 // conversation's place as Teams shows it (measured on winpc 2026-11-09 and
@@ -43,7 +44,7 @@ Rectangle {
     signal openChannel(string channelId, string name)
     signal createTeam()
     signal joinTeam()
-    readonly property var allTeams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+    readonly property var allTeams: Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
     onVisibleChanged: if (visible) { filter = ""; sort = "az"; search.text = ""; query = "" }
 
     readonly property var tabs: [["teams", qsTr("Teams")], ["pending", qsTr("Pending invites")], ["analytics", qsTr("Analytics")]]
@@ -250,7 +251,7 @@ Rectangle {
             x: parent.width - 48 - width; y: 24; width: 280; height: 32; radius: 4
             color: page.th.surface
             border.color: page.th.stroke; border.width: 0.67
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: search.activeFocus ? 2 : 0.67; color: search.activeFocus ? page.th.brand : page.th.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: search.activeFocus ? 2 : page.th.tableBorder; color: search.activeFocus ? page.th.brand : page.th.textSecondary }
             TextInput {
                 id: search
                 x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
@@ -298,7 +299,7 @@ Rectangle {
                 readonly property bool hidden: !page.anyShown(row.modelData)
                 width: teamList.width; height: 60.7
                 color: hot ? page.th.pick("#F5F5F5", "#2E2E2E", "#000000") : "transparent"
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.pick("#F0F0F0", "#333333", "#000000") }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: page.th.tableBorder; color: page.th.pick("#F0F0F0", "#333333", "#000000") }
                 HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: page.manageTeam(row.modelData.id) }
                 Accessible.role: Accessible.Row
@@ -330,7 +331,7 @@ Rectangle {
                         font.family: page.th.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
                         color: page.th.onFill(row, page.th.text)
                     }
-                    component Bar: Rectangle { width: 0.67; height: 20; color: page.th.divider }
+                    component Bar: Rectangle { width: page.th.tableBorder; height: 20; color: page.th.divider }
                     Fact { text: row.modelData["public"] ? qsTr("Public") : qsTr("Private") }
                     Bar {}
                     Fact { textFormat: Text.PlainText; text: qsTr("%1 people").arg(row.modelData.people || 0) }
@@ -350,7 +351,7 @@ Rectangle {
                     visible: row.hidden && !row.hot
                     x: role.x - 8 - width; y: 20; spacing: 8
                     FluentIcon { name: "eye-off-20"; size: 20; color: page.th.onFill(row, page.th.text) }
-                    Rectangle { width: 0.67; height: 20; color: page.th.divider }
+                    Rectangle { width: page.th.tableBorder; height: 20; color: page.th.divider }
                     Accessible.role: Accessible.StaticText
                     Accessible.name: qsTr("All channels are hidden")
                 }
@@ -391,18 +392,18 @@ Rectangle {
 
     // ---- Pending invites ----
     property var invitations: []
-    readonly property var peopleNames: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
+    readonly property var peopleNames: Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({})
     property bool invitationsLoaded: false
-    onTabChanged: if (tab === "pending") chatBackend.channelAction("invitations", "", "", "")
+    onTabChanged: if (tab === "pending") Backends.chat.channelAction("invitations", "", "", "")
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op !== "invitations") return
             page.invitationsLoaded = true
             page.invitations = r.ok ? r.data || [] : []
             const who = page.invitations.map(i => i.inviter_mri).filter(m => !!m)
-            if (who.length) backend.resolveNames(JSON.stringify(who))
+            if (who.length) Backends.core.resolveNames(JSON.stringify(who))
         }
     }
     Item {
@@ -456,7 +457,7 @@ Rectangle {
                         }
                         Item {
                             width: sectionCol.width; height: 32
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.divider }
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: page.th.tableBorder; color: page.th.divider }
                             Row {
                                 x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 16
                                 Repeater {
@@ -471,10 +472,10 @@ Rectangle {
                                 id: inv
                                 required property var modelData
                                 width: sectionCol.width; height: 44
-                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.divider }
+                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: page.th.tableBorder; color: page.th.divider }
                                 Row {
                                     x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 16
-                                    Text { width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: inv.modelData.channel + (inv.modelData.channel_tenant && inv.modelData.channel_tenant !== backend.tenantId() ? qsTr(" (External)") : ""); font.family: page.th.font; font.pixelSize: 14; color: page.th.text }
+                                    Text { width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: inv.modelData.channel + (inv.modelData.channel_tenant && inv.modelData.channel_tenant !== Backends.core.tenantId() ? qsTr(" (External)") : ""); font.family: page.th.font; font.pixelSize: 14; color: page.th.text }
                                     Text { width: 180; elide: Text.ElideRight; textFormat: Text.PlainText; text: inv.modelData.inviter || page.peopleNames[inv.modelData.inviter_mri] || ""; font.family: page.th.font; font.pixelSize: 14; color: page.th.text }
                                     Text { width: 160; elide: Text.ElideRight; textFormat: Text.PlainText; text: inv.modelData.organization; font.family: page.th.font; font.pixelSize: 14; color: page.th.text }
                                     Text { width: 120; textFormat: Text.PlainText; text: page.expiresIn(inv.modelData.expires); font.family: page.th.font; font.pixelSize: 14; color: page.th.text }
@@ -485,7 +486,7 @@ Rectangle {
                                     visible: ["Validating", "Sent", "Revoked"].indexOf(inv.modelData.state) >= 0
                                     anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
                                     spacing: 8
-                                    InviteButton { text: qsTr("Decline"); onClicked: chatBackend.channelAction("invitation-answer", "", "", JSON.stringify({ id: inv.modelData.id })) }
+                                    InviteButton { text: qsTr("Decline"); onClicked: Backends.chat.channelAction("invitation-answer", "", "", JSON.stringify({ id: inv.modelData.id })) }
                                     InviteButton { text: qsTr("Accept"); primary: true; onClicked: acceptDialog.start(inv.modelData) }
                                 }
                             }
@@ -497,12 +498,12 @@ Rectangle {
     }
     // An invite's answer: the list read again.
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op !== "invitation-answer") return
             acceptDialog.close()
-            if (r.ok) chatBackend.channelAction("invitations", "", "", "")
+            if (r.ok) Backends.chat.channelAction("invitations", "", "", "")
             else page.inviteError = r.error || ""
         }
     }
@@ -555,7 +556,7 @@ Rectangle {
                 InviteButton { text: qsTr("Cancel"); onClicked: acceptDialog.close() }
                 InviteButton {
                     text: qsTr("Accept"); primary: true; enabled: acceptDialog.team.length > 0
-                    onClicked: chatBackend.channelAction("invitation-answer", "", "", JSON.stringify({ id: acceptDialog.invitation.id, thread: acceptDialog.team }))
+                    onClicked: Backends.chat.channelAction("invitation-answer", "", "", JSON.stringify({ id: acceptDialog.invitation.id, thread: acceptDialog.team }))
                 }
             }
         }

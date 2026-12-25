@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-10T07:01:00Z'
+updated_date: '2026-12-24T10:51:00Z'
 labels:
   - parity
   - desktop
@@ -36,7 +36,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [x] #4 Whiteboard bar button opens the meeting whiteboard as Teams
 - [x] #5 Speaker Coach appears under Language and speech ▸ exactly when Teams shows it and gives its private feedback as Teams
 - [x] #6 A meeting with app tabs pinned shows one bar button per tab in PlatformTabSection (Teams' order, icon, name); clicking opens the app's meeting side panel; the buttons overflow into More in bar order (unit test in ubar.rs)
-- [ ] #7 Live comparison with Teams desktop on testpc in a test meeting
+- [x] #7 Live comparison with Teams desktop on testpc in a test meeting
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -50,4 +50,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - Live 2026-12-10 (testpc1 WSL, a Meet now): OST Test 2: empty grid with Teams' picture, as Teams web; the list rows show "Privacy | Terms of use | Permissions" and "(1 rating)". ost-test1: Polls, as Teams desktop, plus Polly (an unconsented recently used app OST merges, enableUnconsentedMRUApps on) that Teams desktop didn't show: the one known difference, to match in a follow-up (which unconsented MRU apps Teams merges).
 
 - Unconsented recent apps (follow-up PR): Teams merges them into a chat's apps only on a cache hit (chatentitlements with entitlements of its own); a new Meet now shows Polls, then Polly the next time; a chat with no apps of its own never. Checked on testpc1 Teams desktop (cached "OST group test" offers Polly; "OST perf chat 18" never). OST: tab_add::chat_apps_cached, kept across runs.
+
+Live 2026-12-24 10:29-10:40 UTC (mta slot): Teams desktop 26334.1708.5530.6563 on testpc2 (ost-test2, joined with "Add this device") against OST harness build eb8dd835 on linuxlt (ost-test2) in the same Meet now. ost-test2 had no meeting apps: Teams' flyout showed only Get more apps; Polls was added from Teams' Store (Add Polls; no consent page came up) and picked in both. AC #7: the comparison was made, and its two differences are filed as tasks of their own. High: the Polls tab Teams added is missing in OST (the chat's thread-property tabs come back empty), so OST has no Polls bar button, and picking Polls in OST opens the tab setup dialog where Teams opens the side panel; this keeps #2 open. Low: the add-a-new-app list order (Teams sorts by name with capitals first: "AI ...", "AMN", "ASC" before "Acc"; OST without case); this keeps #1 open. Recent apps matched (Polls in both). Cleanup: the Polls meeting tab removed in Teams and read back; Polls stays installed for ost-test2 (Teams' Manage your apps offered only View details and Copy link), to be removed in a later Teams slot.
 <!-- SECTION:NOTES:END -->

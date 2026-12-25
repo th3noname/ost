@@ -3,11 +3,12 @@
 # SPDX-License-Identifier: MIT
 # OST's linters for everything but Rust (CONTRIBUTING.md "Code style"); CI
 # runs each part in ci.yml's "Lint" job, and `just lint` runs them all with
-# Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|cov|spdx|tasks|changelog|all]...
+# Clippy. Usage: tools/lint/lint.sh [qml|cpp|js|sh|py|cov|spdx|tasks|qmltext|changelog|apt|all]...
 #
 #   qml  the harness's modes in files of their own (tools/harness/harness_modes.py
 #        check), the typed theme (tools/qml/type_theme.py --check), then qmllint
-#        over desktop/qml, against tools/lint/qmllint-baseline.json
+#        over desktop/qml, against tools/lint/qmllint-baseline.json, then the
+#        keyboard and sub-pixel line baselines (qml_keyboard.py, qml_hairlines.py)
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
 #        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h;
 #        TIDY_FILES narrows clang-tidy to some of the .cpp files, or "none"
@@ -26,6 +27,9 @@
 #   changelog  changelog.d's fragments are well formed, and the change adds
 #        no entry to CHANGELOG.md's Unreleased section (tools/ci/changelog.py,
 #        against the PR's base or origin/main)
+#   apt  the workflows and CI scripts install packages only through
+#        tools/ci/apt-install.sh (tools/lint/apt_installs.sh; its tests and
+#        the wrapper's are tools/ci/test_apt_install.sh)
 #
 # Every part fails on any finding. Tools are found on PATH, or set
 # QMLLINT, CLANG_FORMAT, CLANG_TIDY, SHELLCHECK or RUFF.
@@ -46,6 +50,9 @@ lint_qml() {
   # HarnessTimers.qml, and HarnessModes.qml lists them all (TASK-0866;
   # tools/harness/harness_modes.py, its tests first).
   python3 -m unittest tools/harness/test_harness_modes.py || return 1
+  # A mode that takes its own pictures over a longer run is left out of the
+  # harness's picture timer, or the timer cuts it short (TASK-0671).
+  python3 -m unittest tools/harness/test_picture_timer.py || return 1
   python3 tools/harness/harness_modes.py check || return 1
   # The theme read through the root's typed alias (`root.th.<token>`), not a
   # bare `theme.` qmlcachegen can't compile: only the files
@@ -69,7 +76,20 @@ lint_qml() {
   # must work by keyboard too; the count per file may only shrink (TASK-0857).
   echo "== keyboard access of pointer-only buttons"
   python3 -m unittest tools/lint/test_qml_keyboard.py || return 1
-  python3 tools/lint/qml_keyboard.py
+  python3 tools/lint/qml_keyboard.py || return 1
+  # Lines thinner than a device pixel (a size literal under 1, not a border)
+  # vanish at 100 %: lines read the theme's tableBorder; the count per file
+  # may only shrink (TASK-0731).
+  echo "== sub-pixel lines"
+  python3 -m unittest tools/lint/test_qml_hairlines.py || return 1
+  python3 tools/lint/qml_hairlines.py || return 1
+  # A line starting with "(", "[" or a backtick joins the line before it:
+  # `copilotSent = true` then `(host.item as WebApp).send(...)` calls
+  # true(...), with no qmllint finding (Codex on #929; TASK-1106; tools/lint/asi_paren.py,
+  # its tests first).
+  echo "== no line joins the one before it"
+  python3 -m unittest tools/lint/test_asi_paren.py || return 1
+  python3 tools/lint/asi_paren.py desktop/qml
 }
 
 # The .cpp files clang-tidy checks: all of desktop/src/*.cpp, or those
@@ -180,11 +200,32 @@ lint_spdx() {
   python3 tools/ci/spdx_headers.py
 }
 
+lint_apt() {
+  echo "== apt installs"
+  sh tools/lint/apt_installs.sh
+}
+
 lint_changelog() {
   echo "== Changelog entries are fragments in changelog.d"
   # The assembler's own tests first (tools/ci/test_changelog.py).
   python3 -m unittest tools/ci/test_changelog.py || return 1
   python3 tools/ci/changelog.py check
+}
+
+lint_apt() {
+  echo "== apt installs"
+  sh tools/lint/apt_installs.sh
+}
+
+lint_qmltext() {
+  echo "== QML strings the tests read"
+  # Rust and node tests read QML files as text; a rename that changes no
+  # behaviour fails them late, in harness-tests or the node tests (#929,
+  # lint round 3c; TASK-1106). Every string a test reads that a QML file it names had
+  # at the base and no longer has (tools/lint/qml_text_strings.py, its tests
+  # first). Needs the base's history: CI runs it in Changed files.
+  python3 -m unittest tools/lint/test_qml_text_strings.py || return 1
+  python3 tools/lint/qml_text_strings.py
 }
 
 lint_tasks() {
@@ -199,9 +240,9 @@ mkdir -p target
 status=0
 for part in "$@"; do
   case $part in
-    all) for p in qml cpp js sh py cov spdx tasks changelog; do "lint_$p" || status=1; done ;;
-    qml|cpp|js|sh|py|cov|spdx|tasks|changelog) "lint_$part" || status=1 ;;
-    *) echo "unknown part: $part (qml, cpp, js, sh, py, cov, spdx, tasks, changelog or all)" >&2; exit 2 ;;
+    all) for p in qml cpp js sh py cov spdx tasks qmltext changelog apt; do "lint_$p" || status=1; done ;;
+    qml|cpp|js|sh|py|cov|spdx|tasks|qmltext|changelog|apt) "lint_$part" || status=1 ;;
+    *) echo "unknown part: $part (qml, cpp, js, sh, py, cov, spdx, tasks, qmltext, changelog, apt or all)" >&2; exit 2 ;;
   esac
 done
 exit $status

@@ -91,7 +91,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
     }
 
     // Reaching the room: Fluent's spinner (32), centred in the panel.

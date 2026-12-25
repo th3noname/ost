@@ -12,10 +12,12 @@
 //! user once, and the user may change them) and reports each activation.
 //! Where the portal is missing (or refuses) the keys stay what they always
 //! were: application shortcuts, working while an OST window has the
-//! keyboard.
+//! keyboard. When the portal goes away while OST runs (the desktop session
+//! restarts it), [`serve`] says so and binds the keys again once it's back.
 
 use anyhow::{Context, Result};
 use ashpd::desktop::global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, NewShortcut};
+use ashpd::zbus;
 use futures::StreamExt;
 
 /// A call key Teams makes global: the id OST acts on, the portal's
@@ -79,6 +81,30 @@ pub const APP_ID: &str = "io.github.RandyNorthrup.ost";
 /// How long start-up waits for the portal's host registry to answer.
 const REGISTER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// The desktop portal's bus name.
+const PORTAL_NAME: &str = "org.freedesktop.portal.Desktop";
+
+/// How long [`serve`] waits for a portal that went away to come back before
+/// it asks for it anyway (a portal started on demand only comes back when
+/// asked).
+pub const PORTAL_BACK: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How [`serve`] paces binding again: at least `first` after the portal
+/// went away, doubling (up to `most`) each time a portal goes away again
+/// within `most` of its bind, so a portal that keeps going away and coming
+/// back can't make OST bind in a tight loop; a run that lasted `most` or
+/// longer starts the pace again.
+#[derive(Debug, Clone, Copy)]
+struct Pace {
+    first: std::time::Duration,
+    most: std::time::Duration,
+}
+
+const REBIND_PACE: Pace = Pace {
+    first: std::time::Duration::from_secs(1),
+    most: std::time::Duration::from_secs(60),
+};
+
 /// Name OST to xdg-desktop-portal as [`APP_ID`] (the host app registry).
 /// Unsandboxed (the .deb, the tarball) the portal otherwise guesses the app
 /// from the process's systemd scope, and a desktop that keys permissions by
@@ -112,20 +138,103 @@ pub async fn register_host_app() {
 }
 
 /// Bind [`CALL_KEYS`] with the portal and call `activated` with a key's id
-/// each time the desktop reports it, until the session ends. `bound` gets
+/// each time the desktop reports it, for as long as OST runs. `bound` gets
 /// the ids the desktop actually bound (the user may have refused some, or
-/// given them other keys) once binding is done. Fails when there is no
-/// GlobalShortcuts portal.
-pub async fn listen(
-    bound: impl FnOnce(Vec<String>) + Send,
-    activated: impl Fn(String) + Send,
+/// given them other keys) once binding is done. When the portal goes away
+/// (its bus name loses its owner, as when the desktop session restarts it),
+/// `lost` is told, and once a portal is back OST names itself to it again
+/// and binds the keys anew (`bound` again). Fails when there is no
+/// GlobalShortcuts portal, or the desktop refuses (or the person cancels)
+/// the binding: the keys stay application shortcuts.
+pub async fn serve(
+    bound: impl Fn(Vec<String>) + Send + Sync,
+    activated: impl Fn(String) + Send + Sync,
+    lost: impl Fn() + Send + Sync,
 ) -> Result<()> {
+    serve_on(None, PORTAL_BACK, REBIND_PACE, &bound, &activated, &lost).await
+}
+
+/// [`serve`] on `connection` (ashpd's shared session-bus connection when
+/// None), waiting at most `back` for a portal that went away, binding again
+/// at `pace`.
+async fn serve_on(
+    connection: Option<zbus::Connection>,
+    back: std::time::Duration,
+    pace: Pace,
+    bound: &(impl Fn(Vec<String>) + Send + Sync),
+    activated: &(impl Fn(String) + Send + Sync),
+    lost: &(impl Fn() + Send + Sync),
+) -> Result<()> {
+    let mut first = true;
+    let mut gap = pace.first;
+    loop {
+        let began = std::time::Instant::now();
+        let connection = listen(connection.clone(), first, bound, activated).await?;
+        lost();
+        if began.elapsed() >= pace.most {
+            gap = pace.first;
+        }
+        tokio::time::sleep(gap).await;
+        gap = (gap * 2).min(pace.most);
+        portal_back(&connection, back).await;
+        first = false;
+    }
+}
+
+/// Name OST to the portal on `connection`: the first time through
+/// [`register_host_app`] (once per process, shared with the other portal
+/// paths), again to a portal that came back after it went away (a new
+/// portal knows no connection).
+async fn name_to_portal(connection: Option<&zbus::Connection>, first: bool) {
+    if first && connection.is_none() {
+        return register_host_app().await;
+    }
+    if ashpd::is_sandboxed() {
+        return;
+    }
+    let Ok(id) = ashpd::AppID::try_from(APP_ID) else {
+        return;
+    };
+    let register = async {
+        match connection {
+            Some(c) => ashpd::register_host_app_with_connection(c.clone(), id).await,
+            None => ashpd::register_host_app(id).await,
+        }
+    };
+    match tokio::time::timeout(REGISTER_TIMEOUT, register).await {
+        Ok(Ok(())) => tracing::info!("named to the desktop portal as {APP_ID} again"),
+        Ok(Err(e)) => tracing::info!("the desktop portal's host registry: {e}"),
+        Err(_) => tracing::info!("the desktop portal's host registry didn't answer"),
+    }
+}
+
+/// One portal's run: bind the keys, report activations of this session's
+/// keys until the portal goes away, then give back the connection it ran
+/// on. Fails as [`serve`] does.
+async fn listen(
+    connection: Option<zbus::Connection>,
+    first: bool,
+    bound: &(impl Fn(Vec<String>) + Send + Sync),
+    activated: &(impl Fn(String) + Send + Sync),
+) -> Result<zbus::Connection> {
     // OST named to the portal first (TASK-0819); an older portal without
     // the registry still knows it from its .desktop file.
-    register_host_app().await;
-    let portal = GlobalShortcuts::new()
+    name_to_portal(connection.as_ref(), first).await;
+    let portal = match connection {
+        Some(c) => GlobalShortcuts::with_connection(c).await,
+        None => GlobalShortcuts::new().await,
+    }
+    .context("No GlobalShortcuts portal")?;
+    let connection = portal.connection().clone();
+    let bus = zbus::fdo::DBusProxy::new(&connection)
         .await
-        .context("No GlobalShortcuts portal")?;
+        .context("the session bus")?;
+    // The portal's going away: its name's owner changes (from the one that
+    // binds the keys now).
+    let mut owner_changes = bus
+        .receive_name_owner_changed_with_args(&[(0, PORTAL_NAME)])
+        .await
+        .context("the portal's owner")?;
     let session = portal
         .create_session(Default::default())
         .await
@@ -140,6 +249,13 @@ pub async fn listen(
         .context("BindShortcuts")?
         .response()
         .context("BindShortcuts refused")?;
+    for s in reply.shortcuts() {
+        tracing::info!(
+            id = s.id(),
+            trigger = s.trigger_description(),
+            "global call key bound"
+        );
+    }
     bound(
         reply
             .shortcuts()
@@ -152,18 +268,81 @@ pub async fn listen(
         .await
         .context("GlobalShortcuts Activated")?;
     // The session lives as long as this loop; its activations are the only
-    // ones this connection gets.
-    while let Some(a) = stream.next().await {
-        activated(a.shortcut_id().to_string());
+    // ones this connection gets (the portal sends them to the session's
+    // owner).
+    loop {
+        tokio::select! {
+            a = stream.next() => match a {
+                Some(a) => activated(a.shortcut_id().to_string()),
+                None => break,
+            },
+            c = owner_changes.next() => match c {
+                Some(c) if c.args().ok().is_some_and(|a| {
+                    went_away(a.old_owner().is_some(), a.new_owner().is_some())
+                }) => {
+                    tracing::info!("the desktop portal went away: the global call keys are application shortcuts until it's back");
+                    break;
+                }
+                // The portal taking the name (a desktop that starts it when
+                // first asked, and it came after the subscription): nothing
+                // went away, the session bound stays.
+                Some(_) => {}
+                // The connection itself is gone.
+                None => break,
+            },
+        }
     }
     drop(session);
-    Ok(())
+    Ok(connection)
 }
+
+/// Whether a change of the portal's name owner means the portal went away:
+/// only when it had an owner (gone, or replaced by another process, whose
+/// sessions are new); a portal taking the free name hasn't gone anywhere.
+fn went_away(had_owner: bool, _has_owner: bool) -> bool {
+    had_owner
+}
+
+/// Wait (at most `back`) for the portal's name to have an owner again.
+async fn portal_back(connection: &zbus::Connection, back: std::time::Duration) {
+    let wait = async {
+        let bus = zbus::fdo::DBusProxy::new(connection).await.ok()?;
+        let mut changes = bus
+            .receive_name_owner_changed_with_args(&[(0, PORTAL_NAME)])
+            .await
+            .ok()?;
+        let name = zbus::names::BusName::try_from(PORTAL_NAME).ok()?;
+        if bus.name_has_owner(name).await.unwrap_or(false) {
+            return Some(());
+        }
+        while let Some(c) = changes.next().await {
+            if c.args().ok().is_some_and(|a| a.new_owner().is_some()) {
+                return Some(());
+            }
+        }
+        None
+    };
+    let _ = tokio::time::timeout(back, wait).await;
+}
+
+#[cfg(test)]
+#[path = "global_shortcuts_fixture_tests.rs"]
+mod fixture_tests;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// Only an owner that leaves (or is replaced) is the portal going away;
+    /// the portal taking the name after OST subscribed is not.
+    #[test]
+    fn the_portal_went_away_only_when_it_had_the_name() {
+        assert!(went_away(true, false), "gone");
+        assert!(went_away(true, true), "replaced by another process");
+        assert!(!went_away(false, true), "started after OST subscribed");
+        assert!(!went_away(false, false));
+    }
 
     /// Teams' keys, with unique ids and triggers in the XDG notation
     /// (upper-case modifiers joined by "+", then the key's keysym name).

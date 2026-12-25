@@ -31,3 +31,16 @@ test("an answer goes to the calendar that asked, whatever order answers come in"
     assert.equal(P.route(win, ""), "none");
     assert.equal(P.route(P.windowKey(2), win), "none");
 });
+
+// TASK-1091: a closed Calendar window's new meeting whose options weren't
+// set is still said (in the main window's calendar, Main.qml); its other
+// answers go nowhere.
+test("a new meeting's options not set outlive its window", () => {
+    const failed = JSON.stringify({ id: "E", meetingOptions: { set: [], failed: ["AutoAdmittedUsers"], error: "500", subject: "Plan" } });
+    assert.equal(P.outlivesWindow("schedule", failed), true);
+    assert.equal(P.outlivesWindow("schedule", JSON.stringify({ id: "E", meetingOptions: { set: ["AutoAdmittedUsers"], failed: [] } })), false);
+    assert.equal(P.outlivesWindow("schedule", JSON.stringify({ id: "E" })), false);
+    assert.equal(P.outlivesWindow("update", failed), false);
+    assert.equal(P.outlivesWindow("schedule", "not json"), false);
+    assert.equal(P.outlivesWindow("schedule", ""), false);
+});

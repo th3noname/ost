@@ -520,7 +520,11 @@ impl qobject::FilesBackend {
                                 .as_str(),
                         ))
                     }
-                    Err(e) => core_status(QString::from(short_error(&e).as_str())),
+                    Err(e) => core_status(QString::from(
+                        crate::failed_actions::Refused::ChannelFiles(&op)
+                            .line(&e, &short_error)
+                            .as_str(),
+                    )),
                 }
             });
         });
@@ -834,7 +838,7 @@ impl qobject::FilesBackend {
             api::drive_speed::timing("download", started, usize::from(result.is_ok()));
             let msg = match result {
                 Ok(path) => {
-                    tracing::info!(path = %path.display(), "file downloaded");
+                    tracing::info!(kind = %path.extension().and_then(|e| e.to_str()).unwrap_or(""), "file downloaded");
                     file_downloaded(false)
                 }
                 Err(e) => short_error(&e),
@@ -946,8 +950,11 @@ impl qobject::FilesBackend {
     }
 
     /// Run a OneDrive change, then reload the view shown.
-    pub(super) fn drive_change<F, Fut>(mut self: Pin<&mut Self>, f: F)
-    where
+    pub(super) fn drive_change<F, Fut>(
+        mut self: Pin<&mut Self>,
+        refused: crate::failed_actions::Refused<'static>,
+        f: F,
+    ) where
         F: FnOnce(TeamsClient) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = anyhow::Result<()>> + Send,
     {
@@ -961,7 +968,7 @@ impl qobject::FilesBackend {
                 Ok(()) => this.as_mut().drive_reload(),
                 Err(e) => {
                     this.as_mut().set_drive_busy(false);
-                    core_status(QString::from(short_error(&e).as_str()));
+                    core_status(QString::from(refused.line(&e, &short_error).as_str()));
                 }
             });
         });
@@ -969,7 +976,10 @@ impl qobject::FilesBackend {
 
     pub fn drive_favorite(self: Pin<&mut Self>, drive_id: &QString, item_id: &QString, on: bool) {
         let (d, i) = (drive_id.to_string(), item_id.to_string());
-        self.drive_change(move |c| async move { api::drive::set_favorite(&c, &d, &i, on).await });
+        let refused = crate::failed_actions::Refused::DriveFavorite(on);
+        self.drive_change(refused, move |c| async move {
+            api::drive::set_favorite(&c, &d, &i, on).await
+        });
     }
 
     pub fn drive_restore(self: Pin<&mut Self>, ids: &QString) {
@@ -979,7 +989,10 @@ impl qobject::FilesBackend {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect();
-        self.drive_change(move |c| async move { api::drive::restore(&c, &ids).await });
+        let refused = crate::failed_actions::Refused::DriveRestore;
+        self.drive_change(refused, move |c| async move {
+            api::drive::restore(&c, &ids).await
+        });
     }
 
     pub fn drive_purge(self: Pin<&mut Self>, ids: &QString) {
@@ -989,7 +1002,10 @@ impl qobject::FilesBackend {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect();
-        self.drive_change(move |c| async move { api::drive::purge(&c, &ids).await });
+        let refused = crate::failed_actions::Refused::DrivePurge;
+        self.drive_change(refused, move |c| async move {
+            api::drive::purge(&c, &ids).await
+        });
     }
 
     pub fn drive_new_folder(
@@ -1015,7 +1031,8 @@ impl qobject::FilesBackend {
                 Ok(_) => this.as_mut().drive_reload(),
                 Err(e) => {
                     this.as_mut().set_drive_busy(false);
-                    core_status(QString::from(short_error(&e).as_str()));
+                    let refused = crate::failed_actions::Refused::DriveNewFolder;
+                    core_status(QString::from(refused.line(&e, &short_error).as_str()));
                 }
             });
         });
@@ -1035,7 +1052,8 @@ impl qobject::FilesBackend {
                 Ok(()) => this.as_mut().drive_reload(),
                 Err(e) => {
                     this.as_mut().set_drive_busy(false);
-                    core_status(QString::from(short_error(&e).as_str()));
+                    let refused = crate::failed_actions::Refused::DriveDelete;
+                    core_status(QString::from(refused.line(&e, &short_error).as_str()));
                 }
             });
         });
@@ -1857,6 +1875,11 @@ impl qobject::FilesBackend {
             match result {
                 Ok(path) => {
                     let _ = open_with("xdg-open", &path);
+                    // (Its app edits a copy on this device: TASK-0998.)
+                    let msg = tr("You're editing a copy. Changes you save don't go to Teams.");
+                    let _ = qt.queue(move |_| {
+                        with_core(|b| b.toast(&msg, "success"));
+                    });
                 }
                 Err(e) => {
                     let msg = tr("%1 didn't open: %2")
@@ -1912,7 +1935,7 @@ impl qobject::FilesBackend {
             .await;
             let msg = match result {
                 Ok(path) => {
-                    tracing::info!(path = %path.display(), "file downloaded");
+                    tracing::info!(kind = %path.extension().and_then(|e| e.to_str()).unwrap_or(""), "file downloaded");
                     file_downloaded(false)
                 }
                 Err(e) => short_error(&e),
@@ -1997,6 +2020,10 @@ impl qobject::FilesBackend {
                     "post" => {
                         let client = TeamsClient::new().await?;
                         let targets = args["targets"].as_array().cloned().unwrap_or_default();
+                        // (picked_conversation takes a chat over everyone else picked.)
+                        if files_logic::share_targets_refused(&targets) {
+                            anyhow::bail!(tr("A chat or channel can only be shared to by itself"));
+                        }
                         let chat = picked_conversation(&client, &targets, &group_chats).await?;
                         let f = &args["file"];
                         let fs = |k: &str| f[k].as_str().unwrap_or_default().to_string();

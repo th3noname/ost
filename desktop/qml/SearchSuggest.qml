@@ -1,8 +1,10 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // The title bar search's suggestions under the box, as Teams desktop draws
 // them (measured on winpc 2026-11-27, Teams 26304, from its DOM at 1x):
@@ -148,7 +150,8 @@ FluentSurface {
     onReplyChanged: {
         const q = String((reply || {}).query || "")
         if (q !== answered) current = pickFirst ? 0 : -1
-        else if (current >= options.length) current = options.length - 1
+        // (options isn't there yet as the reply is set at creation)
+        else if (current >= (options || []).length) current = (options || []).length - 1
         answered = q
     }
 
@@ -253,8 +256,20 @@ FluentSurface {
         }
         }
     }
+    // The pills' labels and where each sits in the popup, and whether it
+    // shows whole (TASK-0687).
+    function pillsForTest() {
+        const out = []
+        for (let i = 0; i < pillRow.children.length; i++) {
+            const c = pillRow.children[i]
+            if (!c.visible || c.width <= 0 || !c.modelData) continue
+            const x = pillRow.x + c.x - pillFlick.contentX
+            out.push({ t: String(c.modelData.label || ""), x: x, w: c.width, whole: x >= 0 && x + c.width <= pillFlick.width })
+        }
+        return out
+    }
     function scrollPills(step) { pillFlick.contentX = Math.max(0, Math.min(pillFlick.contentWidth - pillFlick.width, pillFlick.contentX + step * 88)) }
-    Rectangle { visible: root.showPills; x: 1.7; y: 50.6; width: parent.width - 3.4; height: 0.67; color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
+    Rectangle { visible: root.showPills; x: 1.7; y: 50.6; width: parent.width - 3.4; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
 
     Flickable {
         id: flick
@@ -313,15 +328,16 @@ FluentSurface {
     // A row's hover and keyboard fill (go-to mode's pick has Teams' focus
     // ring).
     component RowFill: Rectangle {
+        id: rf
         property var it
         anchors.fill: parent
-        readonly property bool on: rowHover.hovered || root.picked(it)
-        readonly property bool ringed: ["goto", "slash", "slashperson"].indexOf(root.mode) >= 0 && root.picked(it)
+        readonly property bool on: rowHover.hovered || root.picked(rf.it)
+        readonly property bool ringed: ["goto", "slash", "slashperson"].indexOf(root.mode) >= 0 && root.picked(rf.it)
         radius: ringed ? 4 : 0
         color: on ? root.th.menuHover : "transparent"
         border.width: ringed ? 2 : 0; border.color: root.th.text
         HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.activate(it) }
+        TapHandler { onTapped: root.activate(rf.it) }
     }
     // Teams' secondary actions for a row (see the top).
     function eventState(e) {
@@ -415,7 +431,7 @@ FluentSurface {
             Image {
                 visible: pr.kind === "community" && !!pr.it.avatar
                 x: 16; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32
-                source: { backend.emoticonsVersion; const a = pr.it.avatar; return pr.kind === "community" && a ? backend.cardImage(a.replace("{width}", "64").replace("{height}", "64")) : "" }
+                source: { Backends.core.emoticonsVersion; const a = pr.it.avatar; return pr.kind === "community" && a ? Backends.core.cardImage(a.replace("{width}", "64").replace("{height}", "64")) : "" }
                 fillMode: Image.PreserveAspectCrop
                 RoundedCorners { anchors.fill: parent; radius: 4; background: root.th.menu }
             }
@@ -459,7 +475,7 @@ FluentSurface {
         Item {
             id: sr
             property var it: ({})
-            readonly property Theme th: theme
+            readonly property Theme th: root.th
             width: parent ? parent.width : 0; height: 32
             RowFill { id: srf; it: sr.it }
             FluentIcon { visible: sr.it.kind === "moreapps"; x: 16; anchors.verticalCenter: parent.verticalCenter; name: "apps-20"; size: 16; color: sr.th.onFill(srf, sr.th.textStrong) }
@@ -483,7 +499,7 @@ FluentSurface {
                 color: sr.th.onFill(srf, sr.th.textStrong)
             }
             Accessible.role: Accessible.ListItem
-            Accessible.name: sr.it.kind === "moreapps" ? sr.it.title : "/" + sr.it.name + ", " + String(sr.it.desc || "").replace(/<[^>]*>/g, "")
+            Accessible.name: sr.it.kind === "moreapps" ? sr.it.title : "/" + sr.it.name + ", " + root.th.plain(sr.it.desc)
         }
     }
     // A meeting: its date box, subject, time line | who invited whom.
@@ -516,7 +532,7 @@ FluentSurface {
                 Row {
                     spacing: 6
                     Text { textFormat: Text.StyledText; text: root.eventTime(er.it); lineHeight: 17; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(erf, root.th.text) }
-                    Rectangle { visible: !!er.it.who; anchors.verticalCenter: parent.verticalCenter; width: 0.67; height: 14; color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF") }
+                    Rectangle { visible: !!er.it.who; anchors.verticalCenter: parent.verticalCenter; width: root.th.tableBorder; height: 14; color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF") }
                     Text { textFormat: Text.PlainText; text: er.it.who || ""; lineHeight: 17; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(erf, root.th.text) }
                 }
             }
@@ -560,7 +576,7 @@ FluentSurface {
                     group: !mr.it.channel
                 }
                 Text { visible: !!mr.it.topic; textFormat: Text.StyledText; text: root.bold(mr.it.topic || ""); font.family: root.th.font; font.pixelSize: 11; color: root.th.textSecondary }
-                Rectangle { visible: !!mr.it.topic && !!parent.place; anchors.verticalCenter: parent.verticalCenter; width: 0.67; height: 12; color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF") }
+                Rectangle { visible: !!mr.it.topic && !!parent.place; anchors.verticalCenter: parent.verticalCenter; width: root.th.tableBorder; height: 12; color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF") }
                 Text { textFormat: Text.StyledText; text: root.bold(parent.place); font.family: root.th.font; font.pixelSize: 11; color: root.th.textSecondary }
             }
             Column {
@@ -662,7 +678,7 @@ FluentSurface {
     Column {
         id: footer
         x: 1.7; y: root.height - height - 4; width: parent.width - 3.4
-        Rectangle { visible: root.showPills || root.showEnter; width: parent.width; height: 0.67; color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { visible: root.showPills || root.showEnter; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
         Item {
             id: tip
             visible: root.mode === "plain" && !root.typed

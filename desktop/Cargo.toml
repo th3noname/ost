@@ -1,6 +1,6 @@
 [package]
 name = "ost-desktop"
-version = "0.6.0"
+version = "0.6.6"
 edition = "2024"
 description = "Native desktop client for Microsoft Teams, built on the OST engine"
 license = "MIT"
@@ -80,4 +80,4 @@ zbus = { version = "6.2", features = ["tokio", "p2p"] }
 [lints.rust]
 # `ost_coverage`: set by the coverage workflow only (test code is left out
 # of the measurement with `coverage(off)`; docs/testing/coverage.md).
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(ost_coverage)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(ost_coverage)", "cfg(ost_bundled_qt)"] }

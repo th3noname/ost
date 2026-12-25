@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import "sign_in_sso.mjs" as SignInSso
 
 // Sign-in, as Teams: Microsoft's sign-in page (Teams on the web's sign-in,
@@ -21,7 +22,7 @@ Rectangle {
     color: root.theme.pane
     // Straight to Microsoft's page, as Teams: after signing out (at start-up
     // the backend begins it once it knows nobody is signed in).
-    onVisibleChanged: if (visible && !page && !busy && !backend.hasCredentials) Qt.callLater(root.signIn)
+    onVisibleChanged: if (visible && !page && !busy && !Backends.core.hasCredentials) Qt.callLater(root.signIn)
 
     // Microsoft's page (SignInWeb.qml), by its address: Qt WebEngine is
     // loaded once a web page is first shown (TASK-0492).
@@ -36,7 +37,7 @@ Rectangle {
         function show() {
             if (shown) return
             shown = true
-            setSource("SignInWeb.qml", { signIn: root, backend: backend, window_: window, theme: root.theme })
+            setSource("SignInWeb.qml", { signIn: root, backend: Backends.core, window_: window, theme: root.theme })
         }
         Component.onCompleted: SignInSso.whenLookedUp(root.webProfile ? root.webProfile.prepareSso() : null, show, ssoWait)
         Timer { id: ssoWait; interval: 3000 }

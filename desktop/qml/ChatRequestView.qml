@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' chat request (a 1:1 chat someone outside your org, on Teams free,
@@ -184,7 +185,7 @@ Rectangle {
                 + " <a href=\"" + root.learnMoreUrl + "\">" + qsTr("Learn more") + "</a>"
             font.family: root.th.font; font.pixelSize: 12; lineHeight: 17; lineHeightMode: Text.FixedHeight
             color: root.th.textStrong
-            onLinkActivated: link => backend.openExternal(link)
+            onLinkActivated: link => Backends.core.openExternal(link)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
 

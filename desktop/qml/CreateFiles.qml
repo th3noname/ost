@@ -189,7 +189,7 @@ Item {
                 x: 24; y: 24 + 31.33 + 33.67; width: 392 - extText.width; height: 32; radius: 4
                 color: root.ui.pick("#FFFFFF", "#292929", "#000000")
                 border.width: 0.67; border.color: root.line
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: nameInput.activeFocus ? 2 : 0.67; radius: 1; color: nameInput.activeFocus ? root.accent : root.strong }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: nameInput.activeFocus ? 2 : root.ui.tableBorder; radius: 1; color: nameInput.activeFocus ? root.accent : root.strong }
                 TextInput {
                     id: nameInput
                     x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
@@ -339,7 +339,7 @@ Item {
         width: 392; height: 32; radius: 4
         color: fld.owner.ui.pick("#FFFFFF", "#292929", "#000000")
         border.width: 0.67; border.color: fld.owner.line
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: parent.input && parent.input.activeFocus ? 2 : 0.67; radius: 1; color: parent.input && parent.input.activeFocus ? fld.owner.accent : fld.owner.strong }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: parent.input && parent.input.activeFocus ? 2 : fld.owner.ui.tableBorder; radius: 1; color: parent.input && parent.input.activeFocus ? fld.owner.accent : fld.owner.strong }
     }
     component CloseButton: Rectangle {
         id: cb

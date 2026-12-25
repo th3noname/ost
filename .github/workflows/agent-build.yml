@@ -17,10 +17,10 @@ on:
       kind:
         description: What to build
         type: choice
-        options: [harness, harness-tests, tests-bin, clippy, qmllint, example]
+        options: [harness, harness-tests, tests-bin, clippy, qmllint, qml-tests, example, app-steps]
         default: harness
       filter:
-        description: "harness-tests: test filter (CI's tests: teams-cli, ost-desktop, ost-vfx); tests-bin: packages, comma-separated (default CI's three); example: example name (letters, digits, _ : -)"
+        description: "harness-tests: test filter (CI's tests: teams-cli, ost-desktop, ost-vfx); tests-bin: packages, comma-separated (default CI's three); qml-tests: parts of tst_*.qml paths, comma-separated (default every one); example: example name (letters, digits, _ : -); app-steps: steps to run, numbers or parts of names, comma-separated (default all; letters, digits, _ , : -)"
         required: false
         default: ""
       release:
@@ -70,8 +70,12 @@ jobs:
     steps:
       - name: Check inputs
         run: |
-          if [ "$KIND" = tests-bin ]; then
+          if [ "$KIND" = app-steps ]; then
+            case "$FILTER" in *[!A-Za-z0-9_,:-]*) echo "app-steps' filter is steps: numbers or parts of names, comma-separated (letters, digits, _ , : -)"; exit 1;; esac
+          elif [ "$KIND" = tests-bin ]; then
             case "$FILTER" in *[!A-Za-z0-9_,-]*) echo "tests-bin's filter is package names: letters, digits, _ - and commas"; exit 1;; esac
+          elif [ "$KIND" = qml-tests ]; then
+            case "$FILTER" in *[!A-Za-z0-9_./,-]*|*..*) echo "qml-tests' filter is parts of file paths: letters, digits, _ . / - and commas (no ..)"; exit 1;; esac
           else
             case "$FILTER" in *[!A-Za-z0-9_:-]*) echo "filter may only hold letters, digits, _ : -"; exit 1;; esac
           fi
@@ -85,11 +89,15 @@ jobs:
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           if [ "$KIND" = clippy ]; then
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rust-clippy
+            sh tools/ci/apt-install.sh install -y -q --no-install-recommends rust-clippy
           fi
-      # (qmllint builds nothing: no Rust cache.)
+          # qml-tests: QtTest's QML module, as CI's Lint job installs it with its linters
+          if [ "$KIND" = qml-tests ]; then
+            sh tools/ci/apt-install.sh install -y -q --no-install-recommends qml6-module-qttest
+          fi
+      # (qmllint and qml-tests build nothing: no Rust cache.)
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: inputs.kind != 'qmllint'
+        if: inputs.kind != 'qmllint' && inputs.kind != 'qml-tests'
         with:
           # CI's Build and test cache (saved on main), so dependencies come prebuilt
           shared-key: build-test
@@ -118,16 +126,42 @@ jobs:
               # live in its binary (web_sso, identity_mask, picture,
               # prefetch...), hence --bins; without -p, cargo tested only
               # teams-cli's library, and a desktop filter passed on 0 tests.
-              cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "$TEST_FEATURES" --lib --bins -- "$FILTER" 2>&1 | tee out/tests.log
+              # The test binaries this run has (no build: the same as the
+              # tests' below), for the count after it.
+              cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "$TEST_FEATURES" --lib --bins --no-run 2>&1 | tee out/tests-norun.log
+              # --no-fail-fast: every binary runs, also after one with a
+              # failed test. Without it cargo stopped at the first such
+              # binary, and the next one's tests (teams-cli's, thousands)
+              # never ran while the log read as if only two had failed. The
+              # summary below runs either way; the step fails after it.
+              set +e
+              cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "$TEST_FEATURES" --lib --bins --no-fail-fast -- "$FILTER" 2>&1 | tee out/tests.log
+              status=${PIPESTATUS[0]}
+              set -e
               # A filter that matches no test is a failure, not a pass on 0
               # tests (passed and failed, over every test binary).
               ran=$(sed 's/\x1b\[[0-9;]*m//g' out/tests.log |
                 awk '/^test result:/ { for (i = 2; i <= NF; i++) if ($i ~ /^(passed|failed)[;.]?$/) n += $(i - 1) } END { print n + 0 }')
               echo "tests run: $ran${FILTER:+ (filter: $FILTER)}" | tee -a out/tests.log
+              # Every test binary reached its result ("test binaries: N of M
+              # ran"); one that never started or crashed first is named, red.
+              bins=0
+              sh tools/ci/test-binaries.sh out/tests-norun.log out/tests.log 2>&1 | tee -a out/tests.log || bins=1
               if [ -n "$FILTER" ] && [ "$ran" = 0 ]; then
                 echo "::error::no tests matched $FILTER (in teams-cli, ost-desktop or ost-vfx)" | tee -a out/tests.log
                 exit 1
-              fi ;;
+              fi
+              [ "$status" = 0 ] || { echo "::error::cargo test failed (exit $status); every failure is listed above" | tee -a out/tests.log; exit "$status"; }
+              [ "$bins" = 0 ] || exit 1 ;;
+            app-steps)
+              # CI's Build and test job, step by step from ci.yml itself
+              # (tools/ci/app-steps.sh), from its "Install build dependencies"
+              # on: the app's own runtime dependencies and the compiler cache
+              # (--setup), the build, then every app step, going on after a
+              # failed one and listing the failures at the end. filter: only
+              # those steps (after the set-up and the build).
+              [ -f tools/ci/app-steps.sh ] || { echo "::error::this tree has no tools/ci/app-steps.sh"; exit 1; }
+              sh tools/ci/app-steps.sh --setup ${FILTER:+--only "$FILTER"} 2>&1 | tee out/app-steps.log ;;
             tests-bin)
               # Release test executables, built here rather than on a box: GPU
               # and hardware tests must run on real boxes, but building them
@@ -176,6 +210,26 @@ jobs:
               if [ -f tools/lint/qml_keyboard.py ]; then
                 python3 tools/lint/qml_keyboard.py 2>&1 | tee out/keyboard.log
               fi ;;
+            qml-tests)
+              # CI's QML unit tests: the Lint job's step itself (tools/ci/qml-tests.sh, every
+              # tst_*.qml under qmltestrunner, offscreen), so the two can't drift apart. Agents ran
+              # them on the laptop at nice 19 (memory). The filter picks files: each comma-separated
+              # part must match at least one tst_*.qml path (found as the script finds them).
+              [ -f tools/ci/qml-tests.sh ] || { echo "::error::this tree has no tools/ci/qml-tests.sh (CI's QML test step)"; exit 1; }
+              files=()
+              if [ -n "$FILTER" ]; then
+                all=$(find . \( -path ./target -o -path ./vendor -o -path ./.git -o -name node_modules \) -prune \
+                        -o -type f -name 'tst_*.qml' -print | sed 's#^\./##' | LC_ALL=C sort)
+                IFS=, read -ra parts <<< "$FILTER"
+                for p in "${parts[@]}"; do
+                  [ -n "$p" ] || continue
+                  m=$(grep -F -- "$p" <<< "$all" || true)
+                  [ -n "$m" ] || { echo "::error::no tst_*.qml path contains $p" | tee -a out/qml-tests.log; exit 1; }
+                  while IFS= read -r f; do files+=("$f"); done <<< "$m"
+                done
+                mapfile -t files < <(printf '%s\n' "${files[@]}" | LC_ALL=C sort -u)
+              fi
+              sh tools/ci/qml-tests.sh "${files[@]}" 2>&1 | tee -a out/qml-tests.log ;;
             clippy)
               cargo clippy --locked --workspace --all-targets -- -D warnings 2>&1 | tee out/clippy.log
               cargo clippy --locked -p ost-desktop --all-targets --features test-harness -- -D warnings 2>&1 | tee -a out/clippy.log ;;

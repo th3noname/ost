@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Add or remove moderators (Manage channel ▸ Moderation ▸ Manage; Teams'
@@ -54,7 +55,7 @@ Popup {
         const add = after.filter(id => before.indexOf(id) < 0)
         const remove = before.filter(id => after.indexOf(id) < 0)
         if (add.length || remove.length)
-            chatBackend.channelAction("moderators", teamId, channelId, JSON.stringify({ add: add, remove: remove }))
+            Backends.chat.channelAction("moderators", teamId, channelId, JSON.stringify({ add: add, remove: remove }))
         close()
     }
     function pick(p) {
@@ -73,13 +74,13 @@ Popup {
             const q = search.text.trim()
             if (!q) { dlg.results = []; dlg.searched = ""; return }
             dlg.searching = true
-            chatBackend.channelAction("moderator-search", dlg.teamId, dlg.channelId, q)
+            Backends.chat.channelAction("moderator-search", dlg.teamId, dlg.channelId, q)
         }
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op !== "moderator-search" || r.channel !== dlg.channelId || !dlg.opened) return
             if (!r.ok || r.data.query.trim() !== search.text.trim()) { dlg.searching = false; return }
             dlg.searching = false
@@ -110,7 +111,7 @@ Popup {
             x: 0.7; y: 52.7; width: 546; height: 32; radius: 4
             color: dlg.th.surface
             border.color: dlg.th.stroke; border.width: 0.67
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 0.67; color: dlg.th.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: dlg.th.tableBorder; color: dlg.th.textSecondary }
             Rectangle {
                 visible: search.activeFocus
                 anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1
@@ -295,7 +296,7 @@ Popup {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Remove %1").arg(row.header)
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: dlg.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: dlg.th.tableBorder; color: dlg.th.divider }
     }
     component DialogButton: Rectangle {
         id: btn

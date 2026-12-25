@@ -7,6 +7,7 @@
 #include <QtCore/QThread>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
+#include <cstdint>
 #include <cstring>
 
 // Qt's GUI objects (the clipboard, windows, items) belong to the GUI
@@ -406,6 +407,8 @@ extern "C" bool ost_quit_on_signals() noexcept
 
 #include <QtCore/QMargins>
 #include <QtCore/QPointer>
+#include <QtCore/QTimer>
+#include <QtGui/QMouseEvent>
 #include <QtGui/QScreen>
 #include <QtGui/QSurfaceFormat>
 #include <QtGui/qguiapplication_platform.h>
@@ -618,6 +621,15 @@ QString kde_primary_output()
         return {};
     g->dispatch_queue_pending(g->display, g->queue);
     return g->order.isEmpty() ? QString() : g->order.first();
+}
+
+// KWin (it alone offers kde_output_order_v1, whatever the session says it
+// is) gives an on-demand layer surface the keyboard when it asks to be
+// activated, as Teams' toast takes it on Ctrl+Alt+T.
+bool compositor_is_kwin()
+{
+    const WaylandGlobals *g = wayland_globals();
+    return g && g->output_order;
 }
 
 // Whether the desktop names a primary output, as Windows has the primary
@@ -889,6 +901,196 @@ extern "C" int ost_banner_support() noexcept
     return 0;
 }
 
+// The keyboard for OST's layer-shell windows (TASK-1085, TASK-0802): none as
+// they appear, on-demand only while the pointer is over them, for a moment
+// after a touch or pen press on them (they bring no pointer), and while one
+// holds the keyboard until the pointer leaves it. A compositor focuses an
+// on-demand layer surface as it maps (KWin; Hyprland, which kept it until a
+// click elsewhere: the sharing control bar took what you typed in another
+// window at every share start), and wlroots compositors give one the
+// keyboard for a click on it, so a click or tap in it still types there.
+// Known limit: Hyprland and sway also give it the keyboard as the pointer
+// moves over it, so letters typed elsewhere meanwhile go to it.
+//
+// The rule, as a function of its state (bits) and an event, so a unit test
+// can run it without a compositor (window_tool.rs).
+enum LayerKeysBit : std::uint8_t {
+    LayerKeysOver = 1,    // the pointer is over it
+    LayerKeysActive = 2,  // it holds the keyboard
+    LayerKeysPressed = 4, // a touch or pen press, until it is active or 1 s has passed
+};
+enum LayerKeysEvent : std::uint8_t {
+    LayerKeysEnter = 0,
+    LayerKeysLeave = 1,
+    LayerKeysActivated = 2,
+    LayerKeysDeactivated = 3,
+    LayerKeysHidden = 4, // hidden or prepared again: shows next time without the keyboard
+    LayerKeysTouchOrPen = 5,
+    LayerKeysPressOver = 6,
+    LayerKeysMousePress = 7, // a press of the person's own mouse in it
+};
+extern "C" unsigned ost_layer_keys_step(unsigned state, int event) noexcept
+{
+    switch (event) {
+    case LayerKeysEnter:
+        return state | LayerKeysOver;
+    case LayerKeysLeave:
+        // None as the pointer goes, also while it holds the keyboard: none
+        // gives the keyboard back to the window that had it (sway,
+        // Hyprland), where a click there may not (Hyprland with
+        // follow_mouse 2 keeps an on-demand layer surface's keyboard
+        // through clicks in other windows; 2026-12-24).
+        return 0;
+    case LayerKeysActivated:
+        return (state | LayerKeysActive) & ~unsigned(LayerKeysPressed);
+    case LayerKeysDeactivated:
+        return state & ~unsigned(LayerKeysActive);
+    case LayerKeysHidden:
+        return 0;
+    case LayerKeysTouchOrPen:
+        return state & LayerKeysActive ? state : state | LayerKeysPressed;
+    case LayerKeysPressOver:
+        return state & ~unsigned(LayerKeysPressed);
+    case LayerKeysMousePress:
+        // The pointer is over it, also when no Enter has said so since it
+        // let go of the keyboard under a resting pointer (a hold ended, or
+        // hidden and shown again there): a click in a banner's reply field
+        // isn't left at none until the pointer leaves and comes back.
+        return state | LayerKeysOver;
+    default:
+        return state;
+    }
+}
+// The event for a mouse press from Qt::MouseEventSource: only a real one.
+// A press Qt makes from a touch or pen press nobody took has no Leave to
+// follow it (the touch or pen rule's 1 s applies there); -1: none.
+extern "C" int ost_layer_keys_press_event(int source) noexcept
+{
+    return source == Qt::MouseEventNotSynthesized ? int(LayerKeysMousePress) : -1;
+}
+// Its keyboard interactivity: 2 on-demand, 0 none.
+extern "C" int ost_layer_keys_mode(unsigned state) noexcept
+{
+    return state & (LayerKeysOver | LayerKeysActive | LayerKeysPressed) ? 2 : 0;
+}
+
+namespace {
+struct LayerKeysWatch : QObject
+{
+    QObject *target;
+    void *surface;
+    unsigned state = 0;
+    int mode = 0;
+    // The press the 1 s timer is for: a hide or a later press makes an
+    // earlier timer stale (the timer dies with this watcher, which dies
+    // with the window).
+    unsigned press = 0;
+    LayerKeysWatch(QObject *t, void *s)
+        : QObject(t)
+        , target(t)
+        , surface(s)
+    {
+        setObjectName(QStringLiteral("ost-layer-keys"));
+    }
+    // The banner's hold (ost_banner_keys): 1 exclusive while Ctrl+Alt+T
+    // holds the keyboard on wlroots, 2 while it holds it on KWin; 0: the rule.
+    int hold = 0;
+    void step(int event)
+    {
+        state = ost_layer_keys_step(state, event);
+        apply();
+    }
+    void apply()
+    {
+        const int m = hold ? hold : ost_layer_keys_mode(state);
+        if (m == mode)
+            return;
+        mode = m;
+        const LayerShell *ls = surface ? layer_shell() : nullptr;
+        if (ls)
+            ls->setKeyboardInteractivity(surface, m); // 2 OnDemand, 0 None
+        if (auto *w = qobject_cast<QWindow *>(target))
+            w->requestUpdate();
+    }
+    bool eventFilter(QObject *o, QEvent *e) override
+    {
+        if (o != target)
+            return false;
+        switch (e->type()) {
+        case QEvent::Enter:
+            step(LayerKeysEnter);
+            break;
+        case QEvent::Leave:
+            step(LayerKeysLeave);
+            break;
+        case QEvent::FocusIn:
+            step(LayerKeysActivated);
+            break;
+        case QEvent::FocusOut:
+            step(LayerKeysDeactivated);
+            break;
+        case QEvent::Hide:
+            ++press;
+            hold = 0;
+            step(LayerKeysHidden);
+            break;
+        case QEvent::MouseButtonPress:
+            if (const int ev = ost_layer_keys_press_event(static_cast<QMouseEvent *>(e)->source()); ev >= 0)
+                step(ev);
+            break;
+        case QEvent::TouchBegin:
+        case QEvent::TabletPress:
+            step(LayerKeysTouchOrPen);
+            QTimer::singleShot(1000, this, [this, p = ++press] {
+                if (p == press)
+                    step(LayerKeysPressOver);
+            });
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+};
+
+// `w`'s watcher, made once (a window prepared again keeps its own, reset).
+// `w`'s watcher, or null.
+LayerKeysWatch *layer_keys_of(QObject *w)
+{
+    // (By name: the watcher has no Q_OBJECT, so no findChild<LayerKeysWatch *>;
+    // nothing else uses the name.)
+    return w ? static_cast<LayerKeysWatch *>(
+                       w->findChild<QObject *>(QStringLiteral("ost-layer-keys"), Qt::FindDirectChildrenOnly))
+             : nullptr;
+}
+
+LayerKeysWatch *layer_keys_watch(QObject *w, void *s)
+{
+    LayerKeysWatch *k = layer_keys_of(w);
+    if (k) {
+        k->surface = s;
+        k->state = 0;
+        k->mode = 0;
+        k->hold = 0;
+        ++k->press;
+        return k;
+    }
+    k = new LayerKeysWatch(w, s);
+    w->installEventFilter(k);
+    return k;
+}
+
+// Map `s` (`w`'s layer surface) without the keyboard; a window that takes
+// no input (Qt::WindowTransparentForInput: the share border) keeps none.
+void layer_keys_by_hover(QWindow *w, void *s)
+{
+    const LayerShell *ls = layer_shell();
+    ls->setKeyboardInteractivity(s, 0); // KeyboardInteractivityNone
+    if (!w->flags().testFlag(Qt::WindowTransparentForInput))
+        layer_keys_watch(w, s);
+}
+} // namespace
+
 // Ready the window titled `title` before it is first shown: it appears
 // without taking focus; on Wayland it becomes a layer-shell surface above
 // windows that takes the keyboard only when clicked (the quick reply).
@@ -911,21 +1113,23 @@ extern "C" bool ost_banner_prepare(const char *title) noexcept
     // full-screen window on the primary monitor (testpc2, 2026-12-12), and
     // KWin keeps the top layer under one.
     ls->setLayer(s, 3); // LayerOverlay
-    // No keyboard at all until you ask for it (ost_banner_keys): KWin
-    // focuses an on-demand layer surface as it maps, which took the
-    // keyboard from the window you type in.
-    ls->setKeyboardInteractivity(s, 0); // KeyboardInteractivityNone
+    // No keyboard as it appears (a compositor focuses an on-demand layer
+    // surface as it maps: KWin, Hyprland), on-demand while the pointer is
+    // over it, so a click in Send a quick reply takes the keyboard
+    // (layer_keys_by_hover); Ctrl+Alt+T holds it (ost_banner_keys).
+    layer_keys_by_hover(w, s);
     ls->setActivateOnShow(s, false);
     ls->setScope(s, QStringLiteral("ost-notifications"));
     return true;
 }
 
 // Let the banner window titled `title` take the keyboard (`on`: Ctrl+Alt+T,
-// a click in Send a quick reply) or refuse it again (Wayland layer shell).
+// a click in Send a quick reply) or refuse it again (Wayland layer shell);
+// `exclusive` when Ctrl+Alt+T asked (TASK-0802).
 // On X11, the window it took the keyboard from gets it back as it lets go,
 // unless the keyboard has gone elsewhere already (a click in another
 // window, a switch to another application).
-extern "C" void ost_banner_keys(const char *title, bool on) noexcept
+extern "C" void ost_banner_keys(const char *title, bool on, bool exclusive) noexcept
 {
     if (!onGuiThread())
         return;
@@ -946,9 +1150,60 @@ extern "C" void ost_banner_keys(const char *title, bool on) noexcept
     const LayerShell *ls = layer_shell();
     if (!ls || !QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
         return;
-    void *s = w ? ls->get(w) : nullptr;
-    if (s)
-        ls->setKeyboardInteractivity(s, on ? 2 : 0); // OnDemand : None
+    static QPointer<QObject> pressWatch;
+    delete pressWatch.data();
+    LayerKeysWatch *k = layer_keys_of(w);
+    if (!k)
+        return;
+    // Let go (Escape, dismissed, sent, 5 s without a key, its expiry: the
+    // banner's QML): no keyboard, even with the pointer still over it, so the
+    // window it came from gets it back.
+    if (!on) {
+        k->hold = 0;
+        k->step(LayerKeysHidden);
+        return;
+    }
+    // A click took it: the rule keeps it while the banner holds it.
+    if (!exclusive)
+        return;
+    // KWin gives an on-demand surface the keyboard when it asks to be
+    // activated, as Teams' toast takes it on Ctrl+Alt+T.
+    if (compositor_is_kwin()) {
+        k->hold = 2;
+        k->apply();
+        return;
+    }
+    // wlroots compositors give an on-demand surface the keyboard only for a
+    // click on it. Ctrl+Alt+T has no click: the banner is exclusive until it
+    // lets go or OST's main window is clicked (then none, and the compositor
+    // gives the keyboard back as it would after a click there; exclusive
+    // changed while it holds the keyboard gives it back at once: sway,
+    // Hyprland, 2026-12-24).
+    k->hold = 1;
+    k->apply();
+    struct PressWatch : QObject
+    {
+        QWindow *banner;
+        PressWatch(QWindow *b)
+            : QObject(qApp)
+            , banner(b)
+        { }
+        bool eventFilter(QObject *o, QEvent *e) override
+        {
+            if (e->type() == QEvent::MouseButtonPress && o != banner && o->isWindowType()) {
+                if (LayerKeysWatch *lk = layer_keys_of(banner)) {
+                    lk->hold = 0;
+                    lk->step(LayerKeysHidden);
+                }
+                deleteLater();
+            }
+            return false;
+        }
+    };
+    auto *watch = new PressWatch(w);
+    QObject::connect(w, &QObject::destroyed, watch, &QObject::deleteLater);
+    qApp->installEventFilter(watch);
+    pressWatch = watch;
 }
 
 // Put the window titled `title` in `corner` ("BR", "TR", "BL", "TL"),
@@ -1073,8 +1328,8 @@ extern "C" bool ost_toolbar_prepare(const char *title) noexcept
     void *s = ls->get(w);
     if (!s)
         return false;
-    ls->setLayer(s, 3);                 // LayerOverlay: over full-screen windows too
-    ls->setKeyboardInteractivity(s, 2); // OnDemand: its menus' search takes keys when clicked
+    ls->setLayer(s, 3);        // LayerOverlay: over full-screen windows too
+    layer_keys_by_hover(w, s); // its menus' search takes keys when clicked
     ls->setActivateOnShow(s, false);
     ls->setScope(s, QStringLiteral("ost-sharing-control-bar"));
     ls->setAnchors(s, 1); // top, centred
@@ -1247,8 +1502,8 @@ extern "C" bool ost_item_window_hover(void *item, double x, double y) noexcept
 }
 
 // Before the item's window first shows: a layer-shell surface on `layer`
-// (2 top, 3 overlay) that takes the keyboard only when clicked and doesn't
-// take focus when it appears. False without a layer shell (X11, GNOME):
+// (2 top, 3 overlay) that doesn't take the keyboard as it appears, only
+// for a click on it (layer_keys_by_hover). False without a layer shell (X11, GNOME):
 // the window is left as it is.
 extern "C" bool ost_item_layer_prepare(void *item, const char *scope, int layer) noexcept
 {
@@ -1266,7 +1521,7 @@ extern "C" bool ost_item_layer_prepare(void *item, const char *scope, int layer)
     if (!s)
         return false;
     ls->setLayer(s, layer == 3 ? 3 : 2);
-    ls->setKeyboardInteractivity(s, 2); // KeyboardInteractivityOnDemand
+    layer_keys_by_hover(w, s);
     ls->setActivateOnShow(s, false);
     ls->setScope(s, QString::fromUtf8(scope ? scope : "ost"));
     w->setProperty("_ost_layer", true);
@@ -1315,7 +1570,7 @@ extern "C" void ost_item_layer_overlay(void *item) noexcept
 // Annotate's window (Teams' annotation entity: transparent, frameless,
 // always on top, the whole screen): on Wayland a layer-shell surface on
 // the overlay layer anchored to every edge, which takes the keyboard only
-// when clicked.
+// for a click on it (layer_keys_by_hover).
 extern "C" bool ost_overlay_prepare(const char *title) noexcept
 {
     if (!onGuiThread())
@@ -1330,8 +1585,8 @@ extern "C" bool ost_overlay_prepare(const char *title) noexcept
     void *s = ls->get(w);
     if (!s)
         return false;
-    ls->setLayer(s, 3);                 // LayerOverlay
-    ls->setKeyboardInteractivity(s, 2); // KeyboardInteractivityOnDemand
+    ls->setLayer(s, 3); // LayerOverlay
+    layer_keys_by_hover(w, s);
     ls->setActivateOnShow(s, false);
     ls->setScope(s, QStringLiteral("ost-annotation"));
     ls->setAnchors(s, 1 | 2 | 4 | 8);

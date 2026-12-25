@@ -7,8 +7,8 @@
 //!
 //! ```text
 //! ffmpeg -i clip.y4m -c:v mjpeg -q:v 4 -f mjpeg clip.mjpeg
-//! cargo run --release --features video --example camera_bench -- clip.y4m [clip.mjpeg] [kbps]
-//! cargo run --release --features video --example camera_bench -- clip.y4m clip.mjpeg --live blur|pic.ppm [--secs 20] [--load N]
+//! cargo run --release --features video --example camera_bench -- clip.y4m [clip.mjpeg] [kbps] [--dump out.h264]
+//! cargo run --release --features video --example camera_bench -- clip.y4m clip.mjpeg --live blur|pic.ppm [--secs 20] [--load N] [--kbps N]
 //! ```
 //!
 //! `--live` runs the camera as a call does, in real time: a camera thread
@@ -34,7 +34,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let clip = args
         .first()
-        .expect("usage: camera_bench clip.y4m [clip.mjpeg] [kbps]");
+        .expect("usage: camera_bench clip.y4m [clip.mjpeg [kbps]] [--dump out.h264]");
     let kbps: u32 = args.get(2).and_then(|k| k.parse().ok()).unwrap_or(1500);
     let opt = |name: &str| {
         args.iter()
@@ -51,6 +51,7 @@ fn main() {
             secs,
             load,
             !args.iter().any(|a| a == "--no-adapt"),
+            opt("--kbps").and_then(|s| s.parse().ok()).unwrap_or(1500),
         );
         return;
     }
@@ -121,20 +122,37 @@ fn main() {
                 .fold(hash, |h, &b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
         }
         summary("MJPEG to I420", times);
+        let mut cpu = Vec::new();
+        for j in &jpegs {
+            let t = Instant::now();
+            std::hint::black_box(pixfmt::mjpg_to_i420_cpu(j, None));
+            cpu.push(t.elapsed().as_secs_f64() * 1000.0);
+        }
+        summary("  on the CPU", cpu);
         println!("  output fingerprint {hash:016x}");
     }
 
     // H.264 as a call sends it.
-    let mut enc = H264Encoder::new_realtime(w, h, 30.0, kbps, 60).expect("encoder");
+    let mut enc = H264Encoder::new_realtime(w, h, 30.0, kbps, 60, u32::MAX).expect("encoder");
     let (mut times, mut bytes) = (Vec::new(), 0usize);
+    // --dump: the stream (Annex B), to check with ffprobe or a player.
+    let mut dump = Vec::new();
     for f in &frames {
         let t = Instant::now();
         let nals = enc.encode(f).expect("encode");
         times.push(t.elapsed().as_secs_f64() * 1000.0);
         bytes += nals.iter().map(|n| n.len()).sum::<usize>();
+        for n in &nals {
+            dump.extend_from_slice(&[0, 0, 0, 1]);
+            dump.extend_from_slice(n);
+        }
+    }
+    if let Some(path) = opt("--dump") {
+        std::fs::write(path, dump).expect("write the stream");
     }
     let secs = frames.len() as f64 / 30.0;
-    summary("H.264 encode", times);
+    let on = if enc.is_hardware() { "GPU" } else { "OpenH264" };
+    summary(&format!("H.264 encode ({on})"), times);
     println!(
         "  at {kbps} kbit/s asked: {:.0} kbit/s made",
         bytes as f64 * 8.0 / secs / 1000.0
@@ -182,7 +200,7 @@ mod live {
         ost_vfx::Picture::from_rgba(w, h, &rgba)
     }
 
-    pub fn run(mjpeg: &str, bg: &str, secs: u64, load: usize, adapt: bool) {
+    pub fn run(mjpeg: &str, bg: &str, secs: u64, load: usize, adapt: bool, kbps: u32) {
         let bytes = std::fs::read(mjpeg).expect("read the MJPEG stream");
         let mut jpegs: Vec<Vec<u8>> = Vec::new();
         let mut start = None;
@@ -260,6 +278,7 @@ mod live {
         let mut fx = ost_vfx::Processor::new();
         let mut enc: Option<((u32, u32), H264Encoder)> = None;
         let mut overuse = webrtc_video::Overuse::new();
+        let mut scaler = webrtc_video::BitrateScaler::new();
         let mut sizes = Vec::new();
         let (mut sent, mut skipped) = (0u32, 0u32);
         let (mut latency, mut work) = (Vec::new(), Vec::new());
@@ -277,25 +296,36 @@ mod live {
             // Overloaded: a step smaller, as the app's sending thread does
             // (which tells it the camera's own size first).
             overuse.camera_size(w, h);
-            let (w, h, mut data) = match overuse.max_fs() {
-                0 => (w, h, data),
-                fs => {
-                    let (ow, oh) = webrtc_video::fit_to_fs(w, h, fs);
-                    (ow, oh, webrtc_video::scale_i420(&data, w, h, ow, oh))
-                }
-            };
+            let (w, h, mut data) =
+                match webrtc_video::smallest_fs([overuse.max_fs(), scaler.max_fs()]) {
+                    0 => (w, h, data),
+                    fs => {
+                        let (ow, oh) = webrtc_video::fit_to_fs(w, h, fs);
+                        (ow, oh, webrtc_video::scale_i420(&data, w, h, ow, oh))
+                    }
+                };
             fx.process(w, h, &mut data);
-            if enc.as_ref().is_none_or(|(s, _)| *s != (w, h)) {
+            // Making an encoder isn't a frame's work (the app's sending
+            // thread doesn't count it either).
+            let new_encoder = enc.as_ref().is_none_or(|(s, _)| *s != (w, h));
+            if new_encoder {
                 enc = Some((
                     (w, h),
-                    H264Encoder::new_realtime(w, h, 30.0, 1500, 60).unwrap(),
+                    H264Encoder::new_realtime(w, h, 30.0, kbps, 60, u32::MAX).unwrap(),
                 ));
             }
             let e = &mut enc.as_mut().unwrap().1;
             let nals = e.encode(&data).expect("encode");
             std::hint::black_box(nals);
             work.push(t.elapsed().as_secs_f64() * 1000.0);
+            if adapt && let Some(level) = scaler.note(kbps, 30) {
+                println!(
+                    "  {:5.1} s: bitrate level {level} ({w}x{h} before)",
+                    wall0.elapsed().as_secs_f64()
+                );
+            }
             if adapt
+                && !new_encoder
                 && let Some(level) = overuse.note(t.elapsed(), Duration::from_millis(33), (w, h))
             {
                 println!(
@@ -333,7 +363,7 @@ mod live {
                 v[v.len() - 1]
             );
         };
-        println!("live, {bg}, denoise, 720p, {secs} s, {load} busy threads");
+        println!("live, {bg}, denoise, 720p, {secs} s, {load} busy threads, {kbps} kbit/s");
         println!(
             "  frames: camera {made} (queue full: {dropped}), sent {sent} ({:.1} fps), skipped as stale {skipped}",
             (sent - sw) as f64 / wall

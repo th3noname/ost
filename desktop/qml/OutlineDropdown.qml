@@ -68,7 +68,7 @@ Item {
         // High contrast; Teams 26334's Notifications dropdowns, TASK-0670.)
         color: root.filled ? root.fluentTheme.pick("#F5F5F5", "#141414", "#000000") : root.fluentTheme.input
         border.color: root.filled ? "transparent" : !root.enabled ? root.fluentTheme.pick("#E0E0E0", "#424242", "#FFFFFF") : hover.hovered ? root.fluentTheme.strokeHover : root.fluentTheme.stroke; border.width: 0.67
-        Rectangle { visible: !root.filled || list.opened; anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: list.opened ? 2 : 0.67; color: list.opened ? root.fluentTheme.brand : root.enabled ? root.fluentTheme.textSecondary : root.fluentTheme.pick("#E0E0E0", "#424242", "#000000") }
+        Rectangle { visible: !root.filled || list.opened; anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: list.opened ? 2 : root.fluentTheme.tableBorder; color: list.opened ? root.fluentTheme.brand : root.enabled ? root.fluentTheme.textSecondary : root.fluentTheme.pick("#E0E0E0", "#424242", "#000000") }
         Text {
             x: 12; anchors.verticalCenter: parent.verticalCenter
             width: parent.width - 12 - root.labelRight; elide: Text.ElideRight

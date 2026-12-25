@@ -27,7 +27,7 @@ QtObject {
         onTriggered: {
             const arg = (Qt.application.arguments.find(a => a.startsWith("--search-page-test=")) || "").slice(19) || "OST test"
             const cap = tag => window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + tag + ".png")))
-            const log = tag => { var p = needSearch().page; console.warn("SEARCH", tag, JSON.stringify({ rows: needSearch().rowsForTest().map(r => r.t), loading: needSearch().result ? needSearch().result.loading : null, error: needSearch().result ? needSearch().result.error : null,
+            const log = tag => { var p = needSearch().page; console.warn("SEARCH", tag, JSON.stringify({ geo: needSearch().geometryForTest(), rows: needSearch().rowsForTest().map(r => r.t), loading: needSearch().result ? needSearch().result.loading : null, error: needSearch().result ? needSearch().result.error : null,
                                    order: p ? p.order : null, n: p ? { m: p.messages.hits.length, mt: p.messages.total, f: p.files.hits.length, c: p.chats.length, ch: p.channels.length, e: p.events.length, i: p.images.hits.length, pe: p.people.length } : null })) }
             const tabs = ["messages", "files", "people", "channels", "groupchats", "meetings", "images"]
             if (step === 0) window.openSearch(arg)

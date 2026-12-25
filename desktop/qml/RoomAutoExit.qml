@@ -22,6 +22,8 @@ import QtQuick
 // either side.
 Item {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     // Room mode, in a meeting.
     property bool active: false
     // Nobody else is in the meeting.
@@ -76,7 +78,7 @@ Item {
         objectName: "meeting-room-auto-exit-dialog-body"
         anchors.centerIn: parent
         width: Math.round(parent.width * 0.45); height: Math.round(parent.height * 0.27)
-        color: theme.surface
+        color: root.th.surface
         Column {
             id: col
             objectName: "meeting-room-auto-exit-dialog-content"
@@ -92,8 +94,8 @@ Item {
                     elide: Text.ElideRight
                     maximumLineCount: 1
                     text: qsTr("About to leave meeting ...")
-                    font.family: theme.font; font.pixelSize: 32; font.weight: Font.Bold
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 32; font.weight: Font.Bold
+                    color: root.th.text
                 }
             }
             Item {
@@ -101,8 +103,8 @@ Item {
                 Rectangle {
                     objectName: "progress-bar"
                     width: parent.width; height: 4; radius: 2
-                    color: theme.stroke
-                    Rectangle { width: parent.width * Math.min(1, root.progress / root.completion); height: parent.height; radius: 2; color: theme.brand }
+                    color: root.th.stroke
+                    Rectangle { width: parent.width * Math.min(1, root.progress / root.completion); height: parent.height; radius: 2; color: root.th.brand }
                 }
             }
             Item {
@@ -112,20 +114,22 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     component ExitButton: Rectangle {
                         id: eb
+                        /// The window's theme, typed: read it as eb.th.<token> (TASK-0666).
+                        readonly property Theme th: theme
                         property string label
                         property bool brandFill: false
                         signal clicked()
                         width: Math.max(96, ebText.implicitWidth + 32); height: 40; radius: 4
-                        color: brandFill ? (ebHover.hovered ? theme.brandHover : theme.brandFill)
-                                         : (ebHover.hovered ? theme.menuHover : theme.surface)
-                        border.color: brandFill ? "transparent" : theme.stroke; border.width: 1
+                        color: brandFill ? (ebHover.hovered ? eb.th.brandHover : eb.th.brandFill)
+                                         : (ebHover.hovered ? eb.th.menuHover : eb.th.surface)
+                        border.color: brandFill ? "transparent" : eb.th.stroke; border.width: 1
                         Text {
                             id: ebText
                             anchors.centerIn: parent
                             textFormat: Text.PlainText
                             text: eb.label
-                            font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
-                            color: theme.onFill(eb, theme.text)
+                            font.family: eb.th.font; font.pixelSize: 16; font.weight: Font.DemiBold
+                            color: eb.th.onFill(eb, eb.th.text)
                         }
                         HoverHandler { id: ebHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: eb.clicked() }

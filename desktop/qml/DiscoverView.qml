@@ -1,7 +1,9 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import "hover_bar.js" as HoverPlace
 import "discover_ids.js" as DiscoverIds
@@ -37,19 +39,21 @@ import "discover_ids.js" as DiscoverIds
 //   posts at the moment." On failure, show the error and Try again.
 Rectangle {
     id: root
-    readonly property var chatApi: chatBackend
-    readonly property var appApi: backend
-    color: theme.surface
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
+    readonly property var chatApi: Backends.chat
+    readonly property var appApi: Backends.core
+    color: root.th.surface
     // Colours measured on Teams web as OST Test 2 in light, dark and High
     // contrast (2026-11-28): the page and header on #FFFFFF / #1F1F1F /
     // #000000 with the header's line #E0E0E0 / #0A0A0A / white; a card on
     // NeutralBackground1 (#FFFFFF / #292929 / #000000; white outline in High
     // contrast), the line under its header #F0F0F0 / #141414 / #3FF23F and
     // over its replies and Reply in thread #F0F0F0 / #141414 / white.
-    readonly property color headerLine: theme.pick("#E0E0E0", "#0A0A0A", "#FFFFFF")
-    readonly property color cardFill: theme.pick("#FFFFFF", "#292929", "#000000")
-    readonly property color cardHeaderLine: theme.pick("#F0F0F0", "#141414", "#3FF23F")
-    readonly property color cardLine: theme.pick("#F0F0F0", "#141414", "#FFFFFF")
+    readonly property color headerLine: root.th.pick("#E0E0E0", "#0A0A0A", "#FFFFFF")
+    readonly property color cardFill: root.th.pick("#FFFFFF", "#292929", "#000000")
+    readonly property color cardHeaderLine: root.th.pick("#F0F0F0", "#141414", "#3FF23F")
+    readonly property color cardLine: root.th.pick("#F0F0F0", "#141414", "#FFFFFF")
     property string myName: ""
     /// Open a channel (the team › channel link).
     signal openChannel(string channelId, string name)
@@ -181,7 +185,7 @@ Rectangle {
                     const still = []
                     for (const k of root.opened) {
                         if (keep[k.channel + ";messageid=" + k.post]) still.push(k)
-                        else chatBackend.closeThreadWindow(k.channel, k.post)
+                        else Backends.chat.closeThreadWindow(k.channel, k.post)
                     }
                     root.opened = still
                     root.items = []; cardModel.clear(); root.continuation = ""; root.feedback = ({}); root.hidden = ({})
@@ -203,7 +207,7 @@ Rectangle {
                 // or the other Discover, whose closing then leaves it live.)
                 const o = root.opened.slice()
                 for (const i of fresh) {
-                    chatBackend.openThreadWindow(i.channel_id, i.post_id); o.push({ channel: i.channel_id, post: i.post_id })
+                    Backends.chat.openThreadWindow(i.channel_id, i.post_id); o.push({ channel: i.channel_id, post: i.post_id })
                 }
                 root.opened = o
             } else if (r.op === "discover-exclude" || r.op === "discover-include") {
@@ -213,7 +217,7 @@ Rectangle {
                 root.pendingPrefs = root.pendingPrefs.slice(1)
                 if (!r.ok) {
                     p.undo()
-                    backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
+                    Backends.core.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
                 }
                 root.sendHead()
             } else if (r.op === "discover-feedback") {
@@ -227,7 +231,7 @@ Rectangle {
     }
     function sendFeedback(item, useful) {
         const f = Object.assign({}, feedback); f[item.feedback_id] = useful ? "yes" : "no"; feedback = f
-        chatBackend.channelAction("discover-feedback", "", "", JSON.stringify({ item: item, trace_id: item.trace_id || traceId, logical_id: item.logical_id || logicalId, useful: useful, position: Math.max(0, items.findIndex(i => i.feedback_id === item.feedback_id)) }))
+        Backends.chat.channelAction("discover-feedback", "", "", JSON.stringify({ item: item, trace_id: item.trace_id || traceId, logical_id: item.logical_id || logicalId, useful: useful, position: Math.max(0, items.findIndex(i => i.feedback_id === item.feedback_id)) }))
     }
     /// Preference changes sent and not yet answered, oldest first, each
     /// with how to put the screen back if it fails.
@@ -242,7 +246,7 @@ Rectangle {
     }
     function sendHead() {
         const p = pendingPrefs[0]
-        if (p) chatBackend.channelAction(p.op, "", "", JSON.stringify(p.args))
+        if (p) Backends.chat.channelAction(p.op, "", "", JSON.stringify(p.args))
     }
     /// Why a card is hidden: its own "Don't show …", or another card's
     /// author or channel rule that covers it (Teams hides every post they
@@ -298,13 +302,13 @@ Rectangle {
     function scrollToTopForTest() { flick.contentY = 0 }
     function scrollToEndForTest() { flick.contentY = Math.max(0, flick.contentHeight - flick.height) }
     function openFirstMenuForTest() {
-        const c = cardsRepeater.itemAt(0)
+        const c = cardsRepeater.itemAt(0) as DiscoverCard
         if (c && c.post) c.openMenuForTest()
     }
-    function firstMenuForTest() { const c = cardsRepeater.itemAt(0); return c ? c.menuItemsForTest() : [] }
-    function closeMenusForTest() { const c = cardsRepeater.itemAt(0); if (c) c.closeMenuForTest() }
+    function firstMenuForTest() { const c = cardsRepeater.itemAt(0) as DiscoverCard; return c ? c.menuItemsForTest() : [] }
+    function closeMenusForTest() { const c = cardsRepeater.itemAt(0) as DiscoverCard; if (c) c.closeMenuForTest() }
     function settingsForTest() { return settings }
-    function replyFirstForTest(t) { const c = cardsRepeater.itemAt(0); if (c) c.replyForTest(t) }
+    function replyFirstForTest(t) { const c = cardsRepeater.itemAt(0) as DiscoverCard; if (c) c.replyForTest(t) }
     function newUpdatesForTest() { return { has: hasNewUpdates, shown: newUpdates.shown, x: newUpdates.x, y: newUpdates.y, w: newUpdates.width, h: newUpdates.height, top: topPostId } }
     function hoverNewUpdatesForTest() { return newUpdates }
 
@@ -320,16 +324,16 @@ Rectangle {
         Text {
             x: 32; y: 16
             text: qsTr("Discover")
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
+            font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold
             lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
             Accessible.role: Accessible.Heading
         }
         Rectangle {
             id: gear
             x: parent.width - 10 - 32; y: 14; width: 32; height: 32; radius: 4
-            color: gearHover.hovered ? theme.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: gearHover.hovered ? "settings-20-filled" : "settings-20"; size: 20; color: theme.onFill(gear, theme.textStrong) }
+            color: gearHover.hovered ? root.th.hover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: gearHover.hovered ? "settings-20-filled" : "settings-20"; size: 20; color: root.th.onFill(gear, root.th.textStrong) }
             HoverHandler { id: gearHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: settings.start() }
             ToolTip.visible: gearHover.hovered; ToolTip.delay: 600; ToolTip.text: qsTr("Settings")
@@ -376,8 +380,8 @@ Rectangle {
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter; y: 54 + 118 + 12
                     text: qsTr("You’re all caught up")
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    color: root.th.text
                 }
             }
         }
@@ -397,9 +401,9 @@ Rectangle {
         y: flick.y + 10; z: 3
         // (12 padding inside a 1 px transparent border.)
         width: Math.max(96, nuRow.implicitWidth + 26); height: 32; radius: 4
-        color: nuTap.pressed ? theme.brandPressed
-             : nuHover.hovered ? theme.pick("#4F52B2", "#5B5FC7", "#1AEBFF")
-             : theme.brandFill
+        color: nuTap.pressed ? root.th.brandPressed
+             : nuHover.hovered ? root.th.pick("#4F52B2", "#5B5FC7", "#1AEBFF")
+             : root.th.brandFill
         Row {
             id: nuRow
             anchors.centerIn: parent
@@ -407,14 +411,14 @@ Rectangle {
             FluentIcon {
                 anchors.verticalCenter: parent.verticalCenter
                 name: nuHover.hovered ? "arrow-sync-20-filled" : "arrow-sync-20"; size: 20
-                color: theme.onFill(newUpdates, theme.textOnBrand)
+                color: root.th.onFill(newUpdates, root.th.textOnBrand)
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("New updates")
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.onFill(newUpdates, theme.textOnBrand)
+                color: root.th.onFill(newUpdates, root.th.textOnBrand)
             }
         }
         HoverHandler { id: nuHover; cursorShape: Qt.PointingHandCursor }
@@ -430,17 +434,17 @@ Rectangle {
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: root.failed ? qsTr("We ran into a problem getting your suggested posts.") : qsTr("No suggested posts at the moment.")
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: root.th.text
         }
         Rectangle {
             id: retry
             visible: root.failed
             anchors.horizontalCenter: parent.horizontalCenter
             width: retryText.implicitWidth + 24; height: 32; radius: 4
-            color: retryHover.hovered ? theme.menuHover : root.cardFill
-            border.color: retryHover.hovered ? theme.strokeHover : theme.stroke; border.width: 1
-            Text { id: retryText; anchors.centerIn: parent; text: qsTr("Try again"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(retry, theme.text) }
+            color: retryHover.hovered ? root.th.menuHover : root.cardFill
+            border.color: retryHover.hovered ? root.th.strokeHover : root.th.stroke; border.width: 1
+            Text { id: retryText; anchors.centerIn: parent; text: qsTr("Try again"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(retry, root.th.text) }
             HoverHandler { id: retryHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.load(false) }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Try again")
@@ -451,6 +455,8 @@ Rectangle {
     // ---- A card ----
     component DiscoverCard: Item {
         id: card
+        /// The window's theme, typed: read it as card.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         BotCardActions { id: botCards; threadId: card.item.channel_id; chatApi: root.chatApi; appApi: root.appApi }
         property var item: ({})
         property int position: 0
@@ -492,8 +498,8 @@ Rectangle {
             discoverActions: true
             authorName: card.item.author_name || ""
             onDiscoverHide: kind => root.hide(card.item, kind)
-            onReactRequested: (id, key, on) => chatBackend.toggleReaction(id, key, on)
-            onDeleteRequested: id => chatBackend.deleteMessage(id)
+            onReactRequested: (id, key, on) => Backends.chat.toggleReaction(id, key, on)
+            onDeleteRequested: id => Backends.chat.deleteMessage(id)
             onQuoteRequested: m => { card.quote = { message_id: m.id, sender_mri: m.sender_mri || "", sender_name: m.sender || "", preview: m.quote_text || m.text || "" }; card.replying = true; replyInput.forceActiveFocus() }
         }
         // Hidden: Teams' blocked item (Teams web 2026-11-27): 57 tall,
@@ -509,29 +515,29 @@ Rectangle {
                 width: parent.width - 16 - undo.width - 24
                 Text {
                     text: qsTr("This post has been hidden")
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    font.family: card.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    color: card.th.text
                 }
                 Text {
                     width: parent.width; elide: Text.ElideRight
                     // (The author's or channel's name in bold, as Teams'.)
                     textFormat: Text.StyledText
-                    readonly property string who: card.hiddenAs ? "<b>" + theme.esc(card.hiddenAs.name || "") + "</b>" : ""
+                    readonly property string who: card.hiddenAs ? "<b>" + card.th.esc(card.hiddenAs.name || "") + "</b>" : ""
                     text: !card.hiddenAs ? ""
                         : card.hiddenAs.kind === "AUTHOR" ? qsTr("You won't see posts from the") + " " + who + " " + qsTr("again in Discover.")
                         : card.hiddenAs.kind === "CHANNEL" ? qsTr("You won't see posts from the") + " " + who + " " + qsTr("channel again in Discover.")
                         : qsTr("You won't see this post again in Discover.")
-                    font.family: theme.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight
+                    color: card.th.text
                 }
             }
             Rectangle {
                 id: undo
                 anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
                 width: 96; height: 32; radius: 4
-                color: undoHover.hovered ? theme.menuHover : root.cardFill
-                border.color: undoHover.hovered ? theme.strokeHover : theme.stroke; border.width: 1
-                Text { anchors.centerIn: parent; text: qsTr("Undo"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(undo, theme.text) }
+                color: undoHover.hovered ? card.th.menuHover : root.cardFill
+                border.color: undoHover.hovered ? card.th.strokeHover : card.th.stroke; border.width: 1
+                Text { anchors.centerIn: parent; text: qsTr("Undo"); font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: card.th.onFill(undo, card.th.text) }
                 HoverHandler { id: undoHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.undoHide(card.item) }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Undo")
@@ -553,8 +559,8 @@ Rectangle {
                         width: feedbackRow.x - x - 8; elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: root.reasonText(card.item.reason)
-                        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-                        color: theme.textSecondary
+                        font.family: card.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                        color: card.th.textSecondary
                     }
                     Row {
                         id: feedbackRow
@@ -562,8 +568,8 @@ Rectangle {
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: card.fb === "" ? qsTr("Is this useful?") : card.fb === "tell" ? qsTr("Thanks for helping us improve!") : qsTr("Thanks for your feedback.")
-                            font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-                            color: theme.text
+                            font.family: card.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                            color: card.th.text
                         }
                         Repeater {
                             model: card.fb === "" ? [{ key: "yes", label: qsTr("Yes") }, { key: "no", label: qsTr("No") }]
@@ -577,14 +583,14 @@ Rectangle {
                                 leftPadding: 4; rightPadding: 4
                                 textFormat: Text.PlainText
                                 text: modelData.label
-                                font.family: theme.font; font.pixelSize: 12; lineHeight: 18; lineHeightMode: Text.FixedHeight
-                                color: theme.highContrast && fbHover.hovered ? "#000000" : theme.pick("#5B5FC7", "#7F85F5", "#FFFF00")
-                                Rectangle { z: -1; anchors.fill: parent; visible: theme.highContrast && fbHover.hovered; color: theme.hcHighlight; radius: 2 }
+                                font.family: card.th.font; font.pixelSize: 12; lineHeight: 18; lineHeightMode: Text.FixedHeight
+                                color: card.th.highContrast && fbHover.hovered ? "#000000" : card.th.pick("#5B5FC7", "#7F85F5", "#FFFF00")
+                                Rectangle { z: -1; anchors.fill: parent; visible: card.th.highContrast && fbHover.hovered; color: card.th.hcHighlight; radius: 2 }
                                 HoverHandler { id: fbHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler {
                                     onTapped: {
-                                        if (modelData.key === "tell") { const f = Object.assign({}, root.feedback); f[card.item.feedback_id] = "tell"; root.feedback = f; root.tellUsWhy() }
-                                        else root.sendFeedback(card.item, modelData.key === "yes")
+                                        if (fbButton.modelData.key === "tell") { const f = Object.assign({}, root.feedback); f[card.item.feedback_id] = "tell"; root.feedback = f; root.tellUsWhy() }
+                                        else root.sendFeedback(card.item, fbButton.modelData.key === "yes")
                                     }
                                 }
                                 Accessible.role: Accessible.Button
@@ -613,23 +619,23 @@ Rectangle {
                         Text {
                             textFormat: Text.PlainText
                             text: postItem.m ? postItem.m.sender || card.item.author_name : (card.item.author_name || (card.thread.length ? "" : qsTr("Loading…")))
-                            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                            color: theme.text
+                            font.family: card.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                            color: card.th.text
                         }
                         Text {
                             visible: !!postItem.m
                             y: 2
                             textFormat: Text.PlainText
                             text: postItem.m ? cardHost.conversationStamp(postItem.m.time) : ""
-                            font.family: theme.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight
-                            color: theme.textSecondary
+                            font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight
+                            color: card.th.textSecondary
                         }
                         Text {
                             visible: !!postItem.m && postItem.m.edited === true
                             y: 2
                             text: qsTr("Edited")
-                            font.family: theme.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight
-                            color: theme.textSecondary
+                            font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight
+                            color: card.th.textSecondary
                         }
                     }
                     // The team › channel, which opens the channel.
@@ -640,18 +646,18 @@ Rectangle {
                             rightPadding: 6
                             textFormat: Text.PlainText
                             text: card.item.team_name || ""
-                            font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                            font.family: card.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                             font.underline: whereHover.hovered
-                            color: theme.textStrong
+                            color: card.th.textStrong
                         }
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 10; color: theme.textStrong }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 10; color: card.th.textStrong }
                         Text {
                             leftPadding: 6; rightPadding: 6
                             textFormat: Text.PlainText
                             text: root.channelName(card.item)
-                            font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                            font.family: card.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                             font.underline: whereHover.hovered
-                            color: theme.textStrong
+                            color: card.th.textStrong
                         }
                         HoverHandler { id: whereHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.openChannel(card.item.channel_id, root.channelName(card.item)) }
@@ -665,9 +671,9 @@ Rectangle {
                         wrapMode: Text.Wrap; bottomPadding: 16
                         textFormat: Text.PlainText
                         text: postItem.m ? postItem.m.subject || "" : ""
-                        font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
+                        font.family: card.th.font; font.pixelSize: 18; font.weight: Font.DemiBold
                         lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        color: card.th.text
                         Accessible.role: Accessible.Heading
                     }
                     PostBody {
@@ -735,9 +741,9 @@ Rectangle {
                                     visible: !rep.cont
                                     x: 50; y: 1.4
                                     spacing: 8
-                                    Text { textFormat: Text.PlainText; text: rep.modelData.sender || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: theme.text }
-                                    Text { textFormat: Text.PlainText; text: cardHost.conversationStamp(rep.modelData.time); font.family: theme.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
-                                    Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: theme.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                                    Text { textFormat: Text.PlainText; text: rep.modelData.sender || ""; font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: card.th.text }
+                                    Text { textFormat: Text.PlainText; text: cardHost.conversationStamp(rep.modelData.time); font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: card.th.textSecondary }
+                                    Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: card.th.textSecondary }
                                 }
                                 PostBody {
                                     id: repBody
@@ -748,16 +754,16 @@ Rectangle {
                                 }
                                 // Your reply deleted here: Undo 4 after the tombstone
                                 // (Teams: 14/20 semibold, underlined, #4F52B2).
-                                TextMetrics { id: tombMetrics; font.family: theme.font; font.pixelSize: theme.base; font.italic: true; text: qsTr("This message has been deleted.") }
+                                TextMetrics { id: tombMetrics; font.family: card.th.font; font.pixelSize: card.th.base; font.italic: true; text: qsTr("This message has been deleted.") }
                                 Text {
                                     visible: rep.modelData.deleted === true && rep.modelData.undoable === true
                                     x: repBody.x + tombMetrics.advanceWidth + 4; y: repBody.y
                                     text: qsTr("Undo")
-                                    font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; font.underline: true
+                                    font.family: card.th.font; font.pixelSize: card.th.base; font.weight: Font.DemiBold; font.underline: true
                                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                    color: theme.brandLink
+                                    color: card.th.brandLink
                                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: chatBackend.undoDeleteMessage(rep.modelData.id) }
+                                    TapHandler { onTapped: Backends.chat.undoDeleteMessage(rep.modelData.id) }
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Undo")
                                 }
@@ -794,16 +800,16 @@ Rectangle {
                     // (Hovered: brand; in High contrast its 22 px button
                     // across the card fills #1AEBFF under black text.)
                     Rectangle {
-                        visible: !card.replying && theme.highContrast && replyHover.hovered
+                        visible: !card.replying && card.th.highContrast && replyHover.hovered
                         x: 48; y: 15.6; width: card.width - 48 - 20; height: 22; radius: 2
-                        color: theme.hcHighlight
+                        color: card.th.hcHighlight
                     }
                     Text {
                         visible: !card.replying
                         x: 48; y: 16.6
                         text: qsTr("Reply in thread")
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: !replyHover.hovered ? theme.textSecondary : theme.highContrast ? "#000000" : theme.brand
+                        font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                        color: !replyHover.hovered ? card.th.textSecondary : card.th.highContrast ? "#000000" : card.th.brand
                     }
                     MouseArea {
                         id: replyHoverArea
@@ -822,21 +828,21 @@ Rectangle {
                         id: quoteStrip
                         visible: card.replying && !!card.quote
                         x: 48; y: 6; width: card.width - 48 - 18; height: 28; radius: 4
-                        color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
-                        Rectangle { width: 3; height: parent.height; radius: 1.5; color: theme.textTertiary }
+                        color: card.th.pick("#F5F5F5", "#1F1F1F", "#000000")
+                        Rectangle { width: 3; height: parent.height; radius: 1.5; color: card.th.textTertiary }
                         Text {
                             x: 12; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 12 - 32
                             elide: Text.ElideRight
                             textFormat: Text.PlainText
                             text: card.quote ? (card.quote.sender_name ? card.quote.sender_name + ": " : "") + String(card.quote.preview || "").replace(/\s+/g, " ") : ""
-                            font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+                            font.family: card.th.font; font.pixelSize: 12; color: card.th.textSecondary
                         }
                         Rectangle {
                             id: quoteClose
                             anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
                             width: 24; height: 24; radius: 4
-                            color: qch.hovered ? theme.hover : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(quoteClose, theme.textStrong) }
+                            color: qch.hovered ? card.th.hover : "transparent"
+                            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: card.th.onFill(quoteClose, card.th.textStrong) }
                             HoverHandler { id: qch; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: card.quote = null }
                             Accessible.role: Accessible.Button; Accessible.name: qsTr("Remove quote")
@@ -847,31 +853,33 @@ Rectangle {
                         x: 48; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: card.quote ? 16 : 0
                         width: card.width - 48 - 18; height: Math.max(46, replyInput.contentHeight + 22)
                         radius: 6
-                        color: theme.input
-                        border.color: theme.divider
+                        color: card.th.input
+                        border.color: card.th.divider
                         Rectangle {
                             anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 2; radius: 1
-                            color: replyInput.activeFocus ? theme.brand : "transparent"
+                            color: replyInput.activeFocus ? card.th.brand : "transparent"
                         }
                         TextArea {
                             id: replyInput
                             anchors { left: parent.left; right: sendReply.left; verticalCenter: parent.verticalCenter; leftMargin: 8 }
                             placeholderText: qsTr("Reply in thread")
-                            placeholderTextColor: theme.textSecondary
-                            font.family: theme.font; font.pixelSize: theme.base
-                            color: theme.text
+                            placeholderTextColor: card.th.textSecondary
+                            font.family: card.th.font; font.pixelSize: card.th.base
+                            color: card.th.text
                             wrapMode: TextArea.Wrap
                             background: Item {}
                             function submit() {
                                 const t = getText(0, length).trim()
                                 if (!t) return
-                                const esc = theme.esc(t).replace(/\n/g, "<br>")
+                                const esc = card.th.esc(t).replace(/\n/g, "<br>")
                                 // Nothing staged by another conversation's send (a link
                                 // preview, an app card, a Loop) goes with it.
-                                chatBackend.setNextUrlPreview(""); chatBackend.setNextAppCard(""); chatBackend.setNextLoop("")
-                                // Teams' size check (maxMessageContentSize): the reply stays.
-                                if (chatBackend.composeTooLarge("<p>" + esc + "</p>", "[]")) { backend.showToast(qsTr("Message is too large to send."), "error"); return }
-                                chatBackend.sendThreadReply(card.item.channel_id, card.item.post_id, "<p>" + esc + "</p>", "[]", card.quote ? JSON.stringify(card.quote) : "", false)
+                                Backends.chat.setNextUrlPreview(""); Backends.chat.setNextAppCard(""); Backends.chat.setNextLoop("")
+                                // The backend's check, the one the reply's send makes
+                                // (maxMessageContentSize): refused, the reply stays.
+                                const refused = Backends.chat.sendRefusal("reply", "<p>" + esc + "</p>", "[]", "", "", "")
+                                if (refused) { Backends.core.showToast(refused, "error"); return }
+                                Backends.chat.sendThreadReply(card.item.channel_id, card.item.post_id, "<p>" + esc + "</p>", "[]", card.quote ? JSON.stringify(card.quote) : "", false)
                                 text = ""
                                 card.replying = false
                                 // (Teams then focuses Reply in thread.)
@@ -884,12 +892,12 @@ Rectangle {
                         Rectangle {
                             id: sendReply
                             anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-                            width: 32; height: 32; radius: theme.radius
-                            color: srh.hovered ? theme.rowHover : "transparent"
+                            width: 32; height: 32; radius: card.th.radius
+                            color: srh.hovered ? card.th.rowHover : "transparent"
                             FluentIcon {
                                 anchors.centerIn: parent
                                 name: replyInput.length > 0 ? "send-20-filled" : "send-20"; size: 20
-                                color: theme.onFill(sendReply, replyInput.length > 0 ? theme.brand : theme.textStrong)
+                                color: card.th.onFill(sendReply, replyInput.length > 0 ? card.th.brand : card.th.textStrong)
                             }
                             HoverHandler { id: srh; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: replyInput.submit() }
@@ -915,14 +923,14 @@ Rectangle {
         function start() {
             list = []; removed = ({}); loading = true; failed = false
             open()
-            chatBackend.channelAction("discover-excluded", "", "", "")
+            Backends.chat.channelAction("discover-excluded", "", "", "")
         }
         // (Teams web 2026-11-27: 600 wide, padding 32, radius 8; "Don't show
         // post from" 20/28 semibold with Close at its end; the text 15
         // under it, 14/20.)
         anchors.centerIn: Overlay.overlay
         modal: true; width: 600; padding: 32
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         readonly property var channels: list.filter(e => e.kind === "CHANNEL")
         readonly property var people: list.filter(e => e.kind === "AUTHOR")
         /// An excluded channel's team and name ({team, teamId, channel}).
@@ -939,15 +947,15 @@ Rectangle {
                 Text {
                     y: 2
                     text: qsTr("Don't show post from")
-                    font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight
+                    color: root.th.text
                     Accessible.role: Accessible.Heading
                 }
                 Rectangle {
                     id: closeSettings
                     anchors.right: parent.right; width: 32; height: 32; radius: 4; y: 0
-                    color: closeHover.hovered ? theme.hover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(closeSettings, theme.textStrong) }
+                    color: closeHover.hovered ? root.th.hover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeSettings, root.th.textStrong) }
                     HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: settings.close() }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -958,13 +966,13 @@ Rectangle {
                 visible: settings.failed
                 width: parent.width; wrapMode: Text.Wrap
                 text: qsTr("We ran into a problem getting your settings.")
-                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
             }
             Text {
                 visible: !settings.loading && !settings.failed && settings.list.length === 0
                 width: parent.width; wrapMode: Text.Wrap
                 text: qsTr("You haven't specified anything. Go to post options to specify if you are not interested in a post.")
-                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
             }
             // The lists scroll inside the window's height.
             Flickable {
@@ -995,12 +1003,12 @@ Rectangle {
                             width: parent.width
                             Item {
                                 width: parent.width; height: 30
-                                FluentIcon { x: 0; anchors.verticalCenter: parent.verticalCenter; name: "caret-down-20-filled"; size: 20; color: theme.text; rotation: group.open ? 0 : -90 }
+                                FluentIcon { x: 0; anchors.verticalCenter: parent.verticalCenter; name: "caret-down-20-filled"; size: 20; color: root.th.text; rotation: group.open ? 0 : -90 }
                                 Text {
                                     x: 20; anchors.verticalCenter: parent.verticalCenter
                                     textFormat: Text.PlainText
                                     text: group.modelData.title
-                                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+                                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text
                                 }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: group.open = !group.open }
@@ -1030,23 +1038,23 @@ Rectangle {
                                             width: parent.width; elide: Text.ElideRight
                                             textFormat: Text.PlainText
                                             text: pref.where ? pref.where.team : ""
-                                            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                                            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                                         }
                                         Text {
                                             width: parent.width; elide: Text.ElideRight
                                             textFormat: Text.PlainText
                                             text: pref.label
-                                            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                                             font.weight: pref.channel ? Font.ExtraLight : Font.Normal
-                                            color: theme.text
+                                            color: root.th.text
                                         }
                                     }
                                     Rectangle {
                                         id: prefButton
                                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                         width: 32; height: 32; radius: 4
-                                        color: prefHover.hovered ? theme.hover : "transparent"
-                                        FluentIcon { anchors.centerIn: parent; name: prefHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: theme.onFill(prefButton, theme.textStrong) }
+                                        color: prefHover.hovered ? root.th.hover : "transparent"
+                                        FluentIcon { anchors.centerIn: parent; name: prefHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: root.th.onFill(prefButton, root.th.textStrong) }
                                         HoverHandler { id: prefHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler {
                                             onTapped: {

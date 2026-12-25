@@ -57,7 +57,9 @@ start() {
   export XDG_CONFIG_HOME="$dir/config" XDG_STATE_HOME="$dir/state"
   mkdir -p "$XDG_CONFIG_HOME" "$XDG_STATE_HOME"
 
-  dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --nofork --nopidfile \
+  # (private-bus.conf: no service directories, so nothing of the machine's
+  # own, such as a real desktop portal, can start on this bus.)
+  dbus-daemon --config-file="$here/private-bus.conf" --address="$DBUS_SESSION_BUS_ADDRESS" --nofork --nopidfile \
     >"$dir/dbus.log" 2>&1 &
   echo $! >"$dir/dbus.pid"
   wait_for 10 "the session bus" test -S "$dir/run/bus"

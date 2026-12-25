@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // A video's "Add to playlist" (TASK-0123), as Teams' Files app shows it:
@@ -59,7 +60,7 @@ Popup {
         place = p; picked = null; error = ""; lists = []; site = null
         if (p === "mine" || p === "recent") {
             loading = true
-            filesBackend.driveAction(actions.tag + "playlists", JSON.stringify(target), JSON.stringify({ place: p }))
+            Backends.files.driveAction(actions.tag + "playlists", JSON.stringify(target), JSON.stringify({ place: p }))
         } else loading = false
     }
     function done() {
@@ -67,13 +68,13 @@ Popup {
         const t = target, l = picked
         close()
         actions.notice("progress", qsTr("Adding to the playlist"))
-        filesBackend.driveAction(actions.tag + "playlist_add", JSON.stringify(t), JSON.stringify({ list: l }))
+        Backends.files.driveAction(actions.tag + "playlist_add", JSON.stringify(t), JSON.stringify({ list: l }))
     }
     function create(name, description) {
         const t = target
         close()
         actions.notice("progress", qsTr("Adding to the playlist"))
-        filesBackend.driveAction(actions.tag + "playlist_create", JSON.stringify(t), JSON.stringify({ name: name, description: description }))
+        Backends.files.driveAction(actions.tag + "playlist_create", JSON.stringify(t), JSON.stringify({ name: name, description: description }))
     }
     /// FileActions hands over the backend's answers.
     function reply(kind, v, err) {

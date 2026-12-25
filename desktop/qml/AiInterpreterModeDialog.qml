@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import com.ost.desktop
 
 // Teams' "Choose an Interpreter mode" (ai-interpretation-mode-selection-
 // dialog, measured on winpc 2026-11-20): a 490 x 525.33 alert dialog,
@@ -150,7 +151,7 @@ Popup {
         x: 24.67; y: 479.33; height: 20
         text: qsTr("Learn more"); font.family: root.th.font; font.pixelSize: 14; color: root.th.brandLink
         HoverHandler { cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: backend.openExternal("https://go.microsoft.com/fwlink/?linkid=2321802") }
+        TapHandler { onTapped: Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2321802") }
         Accessible.role: Accessible.Link; Accessible.name: text
     }
     Row {

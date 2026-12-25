@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
+import com.ost.desktop
 // Teams for personal use's Copilot app without a Microsoft 365 plan: its
 // upsell page (measured on teams.live.com and Teams desktop 26304,
 // 2026-11-28, OST Personal 1 and 2): a 600 wide column centred in the
@@ -50,7 +51,7 @@ Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 8
                     Text { id: heading; text: qsTr("Chat with"); font.family: root.th.font; font.pixelSize: 28; font.weight: Font.DemiBold; lineHeight: 36; lineHeightMode: Text.FixedHeight; color: root.th.text }
-                    Image { anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; sourceSize: Qt.size(64, 64); source: { backend.emoticonsVersion; return backend.picture(root.cdn + "fre/monetization/copilot.png") }
+                    Image { anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; sourceSize: Qt.size(64, 64); source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + "fre/monetization/copilot.png") }
                         asynchronous: true }
                     Text { text: qsTr("Copilot in Teams"); font.family: root.th.font; font.pixelSize: 28; font.weight: Font.DemiBold; lineHeight: 36; lineHeightMode: Text.FixedHeight; color: root.th.text }
                 }
@@ -67,7 +68,7 @@ Rectangle {
                         required property string modelData
                         required property int index
                         anchors.fill: parent
-                        source: { backend.emoticonsVersion; return backend.picture(modelData) }
+                        source: { Backends.core.emoticonsVersion; return Backends.core.picture(modelData) }
                         asynchronous: true
                         fillMode: Image.PreserveAspectCrop
                         opacity: root.shown === index ? 1 : 0

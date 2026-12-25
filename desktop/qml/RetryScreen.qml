@@ -39,6 +39,8 @@ import QtQuick
 //   gap.medium between them.
 Rectangle {
     id: rs
+    /// The window's theme, typed: read it as rs.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// "deniedFromLobby", "notAdmittedForLongTime", "removed",
     /// "notAllowedToJoinBreakoutRoom", ... (`spec`'s keys).
     property string reason: ""
@@ -46,7 +48,7 @@ Rectangle {
     property string answeredBy: ""
     signal retry()
     signal dismiss()
-    color: theme.pane
+    color: rs.th.pane
 
     readonly property var spec: ({
         deniedFromLobby: { icon: "prohibited-20", title: qsTr("Sorry, but you were denied access to the meeting."), description: "", retry: "" },
@@ -89,15 +91,15 @@ Rectangle {
                 FluentIcon {
                     visible: rs.spec.icon !== ""
                     anchors.verticalCenter: parent.verticalCenter
-                    name: rs.spec.icon; size: 24; color: theme.text
+                    name: rs.spec.icon; size: 24; color: rs.th.text
                 }
                 Text {
                     id: title
                     textFormat: Text.PlainText
                     text: rs.spec.title
-                    font.family: theme.font; font.pixelSize: rs.spec.titleSize || 18; font.weight: rs.spec.bold ? Font.Bold : Font.DemiBold
+                    font.family: rs.th.font; font.pixelSize: rs.spec.titleSize || 18; font.weight: rs.spec.bold ? Font.Bold : Font.DemiBold
                     lineHeight: rs.spec.titleLine || 25.7; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: rs.th.text
                     wrapMode: Text.Wrap
                     width: Math.min(implicitWidth, rs.width - 80)
                     Accessible.role: Accessible.Heading
@@ -109,9 +111,9 @@ Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
                 textFormat: Text.PlainText
                 text: rs.spec.description
-                font.family: theme.font; font.pixelSize: 14
+                font.family: rs.th.font; font.pixelSize: 14
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: rs.th.text
                 horizontalAlignment: Text.AlignHCenter
             }
         }
@@ -125,19 +127,21 @@ Rectangle {
 
     component RetryButton: Rectangle {
         id: btn
+        /// The window's theme, typed: read it as btn.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string text
         property bool primary: false
         signal clicked()
         width: Math.max(96, label.implicitWidth + 24); height: 31.3; radius: 4
-        color: primary ? (h.hovered ? theme.brandHover : theme.brandFill) : (h.hovered ? theme.menuHover : "transparent")
-        border.color: primary ? "transparent" : theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+        color: primary ? (h.hovered ? btn.th.brandHover : btn.th.brandFill) : (h.hovered ? btn.th.menuHover : "transparent")
+        border.color: primary ? "transparent" : btn.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
         Text {
             id: label
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: btn.text
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.onFill(btn, btn.primary ? theme.textOnBrand : theme.pick("#242424", "#FFFFFF", "#FFFFFF"))
+            font.family: btn.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: btn.th.onFill(btn, btn.primary ? btn.th.textOnBrand : btn.th.pick("#242424", "#FFFFFF", "#FFFFFF"))
         }
         HoverHandler { id: h; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: btn.clicked() }

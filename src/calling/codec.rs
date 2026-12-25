@@ -49,15 +49,40 @@ pub struct DecodedFrame {
     pub data: Vec<u8>,
 }
 
-/// H.264 encoder wrapper.
+/// H.264 encoder: on the GPU (VA-API) when a realtime encoder can be made
+/// there, OpenH264 otherwise.
 pub struct H264Encoder {
-    encoder: Encoder,
+    backend: Backend,
     width: u32,
     height: u32,
+    /// What a realtime encoder was made for, to make OpenH264 the same
+    /// when the GPU fails: (fps, kbps, keyframe_every).
+    realtime: Option<(f32, u32, u32)>,
+}
+
+enum Backend {
+    /// (Both boxed: OpenH264's encoder is some 7 KB, the GPU's 280 bytes.)
+    Soft(Box<Encoder>),
+    #[cfg(target_os = "linux")]
+    Gpu(Box<super::vaapi_h264::Encoder>),
+}
+
+/// OpenH264 for live calls: constrained baseline (what WebRTC peers
+/// decode everywhere), a keyframe every `keyframe_every` frames so a
+/// receiver that lost packets recovers, frame skipping off.
+fn soft_realtime(fps: f32, bitrate_kbps: u32, keyframe_every: u32) -> Result<Encoder> {
+    let api = OpenH264API::from_source();
+    let config = EncoderConfig::new()
+        .max_frame_rate(FrameRate::from_hz(fps))
+        .bitrate(BitRate::from_bps(bitrate_kbps * 1000))
+        .profile(Profile::Baseline)
+        .intra_frame_period(IntraFramePeriod::from_num_frames(keyframe_every))
+        .skip_frames(false);
+    Encoder::with_api_config(api, config).context("Failed to create openh264 encoder")
 }
 
 impl H264Encoder {
-    /// Create a new encoder for the given resolution.
+    /// Create a new (OpenH264) encoder for the given resolution.
     pub fn new(width: u32, height: u32, fps: f32, bitrate_kbps: u32) -> Result<Self> {
         let api = OpenH264API::from_source();
         let config = EncoderConfig::new()
@@ -68,41 +93,76 @@ impl H264Encoder {
             Encoder::with_api_config(api, config).context("Failed to create openh264 encoder")?;
 
         Ok(Self {
-            encoder,
+            backend: Backend::Soft(Box::new(encoder)),
             width,
             height,
+            realtime: None,
         })
     }
 
-    /// An encoder for live calls: constrained baseline (what WebRTC peers
-    /// decode everywhere), a keyframe every `keyframe_every` frames so a
-    /// receiver that lost packets recovers, frame skipping off.
+    /// An encoder for live calls: on the GPU where it has an H.264 encoder
+    /// and `OST_VAAPI_ENCODE=1` asks for it (OpenH264 otherwise; see
+    /// `vaapi_h264::enabled`), constrained baseline, a keyframe every
+    /// `keyframe_every` frames, every frame sent. `max_kbps` is the most
+    /// the peer takes (its level's bitrate; u32::MAX: no ceiling), which
+    /// the GPU encoder's level stays within.
     pub fn new_realtime(
         width: u32,
         height: u32,
         fps: f32,
         bitrate_kbps: u32,
         keyframe_every: u32,
+        max_kbps: u32,
     ) -> Result<Self> {
-        let api = OpenH264API::from_source();
-        let config = EncoderConfig::new()
-            .max_frame_rate(FrameRate::from_hz(fps))
-            .bitrate(BitRate::from_bps(bitrate_kbps * 1000))
-            .profile(Profile::Baseline)
-            .intra_frame_period(IntraFramePeriod::from_num_frames(keyframe_every))
-            .skip_frames(false);
-        let encoder =
-            Encoder::with_api_config(api, config).context("Failed to create openh264 encoder")?;
+        #[cfg(target_os = "linux")]
+        if super::vaapi_h264::enabled()
+            && let Some(e) = super::vaapi_h264::Encoder::new(
+                width,
+                height,
+                fps.round() as u32,
+                bitrate_kbps,
+                keyframe_every,
+                max_kbps,
+            )
+        {
+            return Ok(Self {
+                backend: Backend::Gpu(Box::new(e)),
+                width,
+                height,
+                realtime: Some((fps, bitrate_kbps, keyframe_every)),
+            });
+        }
         Ok(Self {
-            encoder,
+            backend: Backend::Soft(Box::new(soft_realtime(fps, bitrate_kbps, keyframe_every)?)),
             width,
             height,
+            realtime: Some((fps, bitrate_kbps, keyframe_every)),
         })
+    }
+
+    /// Whether the GPU encodes.
+    pub fn is_hardware(&self) -> bool {
+        match self.backend {
+            Backend::Soft(_) => false,
+            #[cfg(target_os = "linux")]
+            Backend::Gpu(_) => true,
+        }
     }
 
     /// Change the target bitrate without a new encoder (and so without a
     /// keyframe), as a meeting's processor retunes it every second or so.
     pub fn set_bitrate(&mut self, kbps: u32) {
+        if let Some(r) = self.realtime.as_mut() {
+            r.1 = kbps;
+        }
+        let encoder = match &mut self.backend {
+            Backend::Soft(e) => e,
+            #[cfg(target_os = "linux")]
+            Backend::Gpu(e) => {
+                e.set_bitrate(kbps);
+                return;
+            }
+        };
         let mut info = openh264_sys2::SBitrateInfo {
             iLayer: openh264_sys2::SPATIAL_LAYER_ALL,
             iBitrate: std::os::raw::c_int::try_from(u64::from(kbps) * 1000)
@@ -112,7 +172,7 @@ impl H264Encoder {
         // `new_realtime`), and SetOption(ENCODER_OPTION_BITRATE) takes a
         // pointer to an SBitrateInfo that lives across the call.
         let rc = unsafe {
-            self.encoder.raw_api().set_option(
+            encoder.raw_api().set_option(
                 openh264_sys2::ENCODER_OPTION_BITRATE,
                 (&raw mut info).cast(),
             )
@@ -124,7 +184,11 @@ impl H264Encoder {
 
     /// Make the next frame a keyframe (a receiver asked: RTCP PLI/FIR).
     pub fn force_keyframe(&mut self) {
-        self.encoder.force_intra_frame();
+        match &mut self.backend {
+            Backend::Soft(e) => e.force_intra_frame(),
+            #[cfg(target_os = "linux")]
+            Backend::Gpu(e) => e.force_keyframe(),
+        }
     }
 
     /// Encode a raw I420 YUV frame into H.264 NAL units.
@@ -141,16 +205,28 @@ impl H264Encoder {
             );
         }
 
+        #[cfg(target_os = "linux")]
+        if let Backend::Gpu(e) = &mut self.backend {
+            if let Some(nals) = e.encode(yuv_data) {
+                return Ok(nals);
+            }
+            // The GPU failed a frame: OpenH264 from here on (it starts
+            // with a keyframe).
+            let (fps, kbps, every) = self.realtime.unwrap_or((30.0, 1000, 60));
+            tracing::warn!("video: the GPU couldn't encode H.264, encoding on the CPU");
+            self.backend = Backend::Soft(Box::new(soft_realtime(fps, kbps, every)?));
+        }
+        let Backend::Soft(encoder) = &mut self.backend else {
+            anyhow::bail!("no encoder");
+        };
+
         let yuv = RawI420 {
             data: yuv_data,
             width: self.width as usize,
             height: self.height as usize,
         };
 
-        let bitstream = self
-            .encoder
-            .encode(&yuv)
-            .context("openh264 encode failed")?;
+        let bitstream = encoder.encode(&yuv).context("openh264 encode failed")?;
 
         // Extract NAL units from the encoded bitstream
         let mut nals = Vec::new();

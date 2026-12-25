@@ -369,6 +369,157 @@ pub async fn personal_set(
     Ok(saved)
 }
 
+/// What came of a new meeting's options as its form picked them
+/// (TASK-1091): the ones set, the ones not set, and why when any weren't.
+/// The meeting exists either way; nothing here makes it again.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct NewMeetingOptions {
+    pub set: Vec<String>,
+    pub failed: Vec<String>,
+    pub error: String,
+}
+
+impl NewMeetingOptions {
+    fn none_set(changes: &[(&str, Value)], why: impl std::fmt::Display) -> Self {
+        NewMeetingOptions {
+            set: Vec::new(),
+            failed: changes.iter().map(|(n, _)| n.to_string()).collect(),
+            error: why.to_string(),
+        }
+    }
+}
+
+/// Which of `changes` `options` don't confirm: an option counts as set
+/// only when it's listed with the value asked for and not refused
+/// (`success: false`).
+pub fn unconfirmed(changes: &[(&str, Value)], options: &[Value]) -> Vec<String> {
+    changes
+        .iter()
+        .filter(|(name, want)| {
+            !options.iter().any(|o| {
+                o["name"].as_str() == Some(*name)
+                    && o.get("success") != Some(&json!(false))
+                    && &o["currentValue"] == want
+            })
+        })
+        .map(|(name, _)| name.to_string())
+        .collect()
+}
+
+/// A new meeting's options, set on its join link once it's made (the
+/// scheduling form's Options pane; Teams' own form sets them on the
+/// meeting it made). Only the options picked are sent, each checked in
+/// the answer; one the meeting doesn't have, or that your organization
+/// locks (`isDisabled`), isn't sent and counts as not set. Never fails:
+/// what wasn't set is named in the answer.
+pub async fn set_for_new_meeting(
+    client: &TeamsClient,
+    join_url: &str,
+    changes: &[(&str, Value)],
+) -> NewMeetingOptions {
+    if changes.is_empty() {
+        return NewMeetingOptions::default();
+    }
+    let personal = personal_meeting_id(join_url);
+    let work = crate::calling::outgoing::MeetingLink::parse(join_url)
+        .filter(|l| l.tenant_id.is_some() && l.organizer_id.is_some() && !l.thread_id.is_empty());
+    let read = async || match (&personal, &work) {
+        (Some(id), _) => personal_get(client, id).await,
+        (None, Some(l)) => {
+            get(
+                client,
+                l.tenant_id.as_deref().unwrap_or_default(),
+                l.organizer_id.as_deref().unwrap_or_default(),
+                &l.thread_id,
+                &l.message_id,
+            )
+            .await
+        }
+        (None, None) => bail!("The new meeting has no Teams meeting link"),
+    };
+    let before = match read().await {
+        Ok(b) => b,
+        Err(e) => return NewMeetingOptions::none_set(changes, format!("{e:#}")),
+    };
+    type Changes<'a> = Vec<(&'a str, Value)>;
+    let (sent, locked): (Changes, Changes) = changes.iter().cloned().partition(|(name, _)| {
+        before
+            .options
+            .iter()
+            .any(|o| o["name"].as_str() == Some(*name) && o["isDisabled"] != json!(true))
+    });
+    let mut failed: Vec<String> = locked.iter().map(|(n, _)| n.to_string()).collect();
+    let mut error = if failed.is_empty() {
+        String::new()
+    } else {
+        "Your organization doesn't let this option be changed for this meeting".to_string()
+    };
+    if !sent.is_empty() {
+        let saved = match (&personal, &work) {
+            (Some(id), _) => personal_set(client, id, &sent).await,
+            (None, Some(l)) => {
+                set(
+                    client,
+                    l.tenant_id.as_deref().unwrap_or_default(),
+                    l.organizer_id.as_deref().unwrap_or_default(),
+                    &l.thread_id,
+                    &l.message_id,
+                    &sent,
+                )
+                .await
+            }
+            (None, None) => unreachable!("read above"),
+        };
+        match saved {
+            Err(e) => {
+                failed.extend(sent.iter().map(|(n, _)| n.to_string()));
+                error = [error, format!("{e:#}")]
+                    .iter()
+                    .filter(|x| !x.is_empty())
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("; ");
+            }
+            Ok(saved) => {
+                let mut not = unconfirmed(&sent, &saved.options);
+                // (An answer that doesn't list an option: read back.)
+                let unlisted = not
+                    .iter()
+                    .any(|n| !saved.options.iter().any(|o| o["name"].as_str() == Some(n)));
+                if unlisted {
+                    match read().await {
+                        Ok(after) => {
+                            let listed: Vec<Value> = saved
+                                .options
+                                .iter()
+                                .cloned()
+                                .chain(after.options.into_iter().filter(|o| {
+                                    !saved.options.iter().any(|s| s["name"] == o["name"])
+                                }))
+                                .collect();
+                            not = unconfirmed(&sent, &listed);
+                        }
+                        Err(e) => error = format!("{e:#}"),
+                    }
+                }
+                if !not.is_empty() && error.is_empty() {
+                    error = "Teams didn't confirm the option".to_string();
+                }
+                failed.extend(not);
+            }
+        }
+    }
+    let set = changes
+        .iter()
+        .map(|(n, _)| n.to_string())
+        .filter(|n| !failed.contains(n))
+        .collect();
+    if failed.is_empty() {
+        error.clear();
+    }
+    NewMeetingOptions { set, failed, error }
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {

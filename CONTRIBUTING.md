@@ -82,10 +82,10 @@ cargo llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
 ```
 
 Only app code is measured: the tests themselves aren't counted. On
-2026-12-11 it was 87.27% of the lines of app code with the device, portal
-and Qt-thread files left out, and 69.88% of all app code
+2026-12-21 it was 88.95% of the lines of app code with the device, portal
+and Qt-thread files left out, and 73.78% of all app code
 ([docs/testing/coverage.md](docs/testing/coverage.md) lists the files and
-why). The workflow fails below its floor (87.2%, on the first figure); a
+why). The workflow fails below its floor (88.9%, on the first figure); a
 change shouldn't lower the coverage of the files it touches.
 
 **When the tests run.** Every suite runs on GitHub Actions; the workflow
@@ -141,7 +141,12 @@ Tab focus (`activeFocusOnTab`), Enter and Space, and an `Accessible.role` and
 `Accessible.name` ([tools/lint/qml_keyboard.py](tools/lint/qml_keyboard.py);
 its [per-file baseline](tools/lint/qml-keyboard-baseline.json) may only
 shrink: a file above it fails, one below it gets a notice, and `--update`
-lowers it). A decorative or pointer-only one says so
+lowers it). Buttons in a toolbar, the app bar or a tab list take no Tab stop
+each: the Row or Column that holds them becomes a
+[RovingRow](desktop/qml/RovingRow.qml) or a
+[RovingColumn](desktop/qml/RovingColumn.qml), one Tab stop with the arrow
+keys moving through its items, as Teams' toolbars are (they keep their role
+and name). A decorative or pointer-only one says so
 with `// keyboard: <why>` on or above its handler. CI also starts the app (offscreen, with a
 fresh profile) and fails on any Qt or QML warning or error at start-up that
 main doesn't have ([tools/perf/startup-warnings.txt](tools/perf/startup-warnings.txt),

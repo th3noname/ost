@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import "settings_rows.mjs" as SettingsRows
 
+// (Not `pragma ComponentBehavior: Bound`: other files make these inline
+// components, which Qt refuses for a bound one, TASK-0782.)
 // The pieces Teams' Settings pages are built from (measured on winpc
 // 2026-11-10, Settings ▸ General / Chats and channels):
 // - Card: 0.67 #D1D1D1 border, radius 8, padding 20 x 12; its icon (20)
@@ -24,6 +27,8 @@ Item {
 
     component Card: Rectangle {
         id: card
+        /// The window's theme, typed: read it as card.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string icon
         property string image: ""
         property string title
@@ -91,11 +96,11 @@ Item {
                          trailingLoader.item && !isNaN(trailingTop) ? trailingTop + trailingLoader.height : 0) + bottomPad
         radius: 8
         color: "transparent"
-        border.color: theme.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
-        FluentIcon { visible: !card.image; x: card.iconX; y: card.pad + (card.headerHeight - 20) / 2; name: card.icon; size: 20; color: theme.text }
+        border.color: card.th.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
+        FluentIcon { visible: !card.image; x: card.iconX; y: card.pad + (card.headerHeight - 20) / 2; name: card.icon; size: 20; color: card.th.text }
         // A 32 px picture in the icon's place (Teams' Intelligent call
         // delegation card: 12.7 in, centred on the header row).
-        Image { visible: !!card.image; x: 12.7; y: card.pad + (card.headerHeight - 32) / 2; width: 32; height: 32; source: { backend.emoticonsVersion; return backend.picture(String(card.image)) }
+        Image { visible: !!card.image; x: 12.7; y: card.pad + (card.headerHeight - 32) / 2; width: 32; height: 32; source: { Backends.core.emoticonsVersion; return Backends.core.picture(String(card.image)) }
             sourceSize: Qt.size(64, 64) }
         Text {
             id: titleText
@@ -108,8 +113,8 @@ Item {
             textFormat: Text.PlainText
             text: card.title
             wrapMode: Text.Wrap
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            font.family: card.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: card.th.text
         }
         Text {
             id: subText
@@ -117,10 +122,10 @@ Item {
             x: card.titleX; y: titleText.y + titleText.height; width: titleText.width
             text: card.subtitle
             wrapMode: Text.Wrap
-            font.family: theme.font; font.pixelSize: card.subtitleSize; lineHeight: card.subtitleLineHeight; lineHeightMode: Text.FixedHeight
-            color: theme.textSecondary
+            font.family: card.th.font; font.pixelSize: card.subtitleSize; lineHeight: card.subtitleLineHeight; lineHeightMode: Text.FixedHeight
+            color: card.th.textSecondary
             textFormat: card.subtitleFormat
-            linkColor: theme.brandForeground1
+            linkColor: card.th.brandForeground1
             onLinkActivated: l => card.linkActivated(l)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
@@ -159,35 +164,42 @@ Item {
     // organization.").
     component Managed: Item {
         id: mg
+        /// The window's theme, typed: read it as mg.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property real trailingGap: 0
         /// Under a check box or radio, in line with its label (28).
         property real indent: 0
         width: parent ? parent.width : 0
         height: visible ? 24 : 0
-        FluentIcon { id: mgLock; x: mg.indent; y: 4; name: "lock-closed-16"; size: 16; color: theme.textSecondary }
+        FluentIcon { id: mgLock; x: mg.indent; y: 4; name: "lock-closed-16"; size: 16; color: mg.th.textSecondary }
         Text {
             x: mgLock.x + mgLock.width + 6; y: 4; width: mg.width - x
             text: qsTr("Managed by your organization")
             wrapMode: Text.Wrap
-            font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.textSecondary
+            font.family: mg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+            color: mg.th.textSecondary
         }
         Accessible.role: Accessible.StaticText
         Accessible.name: qsTr("This setting is managed by your organization.")
     }
 
     component SubHeading: Text {
+        id: subHeading
+        /// The window's theme, typed: read it as subHeading.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property real gapAbove: 0
         width: parent ? parent.width : 0
         topPadding: gapAbove
         wrapMode: Text.Wrap
-        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-        color: theme.text
+        font.family: subHeading.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+        color: subHeading.th.text
     }
 
     // Fluent's Switch with Teams' "On"/"Off" before it.
     component Toggle: Item {
         id: tg
+        /// The window's theme, typed: read it as tg.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property bool on
         property bool usable: true
         property string accessibleName
@@ -204,27 +216,27 @@ Item {
             visible: tg.activeFocus
             anchors.fill: parent; anchors.margins: -9
             radius: 4; color: "transparent"
-            border.width: 2; border.color: theme.dark || theme.highContrast ? "#FFFFFF" : "#000000"
+            border.width: 2; border.color: tg.th.dark || tg.th.highContrast ? "#FFFFFF" : "#000000"
         }
         Text {
             id: stateText
             visible: tg.stateLabel
             anchors.verticalCenter: parent.verticalCenter
             text: tg.on ? qsTr("On", "settings:kbps2mjy6") : qsTr("Off", "settings:k5gb53hl4")
-            font.family: theme.font; font.pixelSize: 14
-            color: tg.usable ? theme.text : theme.disabled
+            font.family: tg.th.font; font.pixelSize: 14
+            color: tg.usable ? tg.th.text : tg.th.disabled
         }
         Rectangle {
             anchors.right: parent.right
             width: 40; height: 20; radius: 10
-            color: !tg.on ? "transparent" : !tg.usable ? theme.bgDisabled : th.hovered ? theme.brandHover : theme.checkedFill
-            border.width: tg.on && !theme.highContrast ? 0 : 1
-            border.color: !tg.usable ? theme.disabled : th.hovered ? theme.text : theme.textSecondary
+            color: !tg.on ? "transparent" : !tg.usable ? tg.th.bgDisabled : th.hovered ? tg.th.brandHover : tg.th.checkedFill
+            border.width: tg.on && !tg.th.highContrast ? 0 : 1
+            border.color: !tg.usable ? tg.th.disabled : th.hovered ? tg.th.text : tg.th.textSecondary
             Rectangle {
                 width: 14; height: 14; radius: 7
                 anchors.verticalCenter: parent.verticalCenter
                 x: tg.on ? parent.width - width - 3 : 3
-                color: tg.on ? (tg.usable ? theme.hc("white", "#000000") : theme.disabled) : (!tg.usable ? theme.disabled : th.hovered ? theme.text : theme.textSecondary)
+                color: tg.on ? (tg.usable ? tg.th.hc("white", "#000000") : tg.th.disabled) : (!tg.usable ? tg.th.disabled : th.hovered ? tg.th.text : tg.th.textSecondary)
                 Behavior on x { NumberAnimation { duration: 100 } }
             }
             HoverHandler { id: th; cursorShape: tg.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
@@ -238,6 +250,8 @@ Item {
 
     component SwitchRow: Item {
         id: sr
+        /// The window's theme, typed: read it as sr.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string label
         property string sublabel
         property bool on
@@ -258,13 +272,13 @@ Item {
             id: labelCol
             // Teams' text column stops 10 short of the On/Off label.
             y: 8; width: parent.width - toggle.width - toggle.anchors.rightMargin - 15
-            Text { width: parent.width; textFormat: Text.PlainText; text: sr.label; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: sr.usable ? theme.text : theme.disabled }
+            Text { width: parent.width; textFormat: Text.PlainText; text: sr.label; wrapMode: Text.Wrap; font.family: sr.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: sr.usable ? sr.th.text : sr.th.disabled }
             Text {
                 visible: !!sr.sublabel; width: parent.width
                 textFormat: sr.link ? Text.StyledText : Text.PlainText
                 text: sr.link ? sr.sublabel + " <a href=\"link\">" + sr.link + "</a>" : sr.sublabel
-                linkColor: theme.brandForeground1
-                wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary
+                linkColor: sr.th.brandForeground1
+                wrapMode: Text.Wrap; font.family: sr.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: sr.th.textSecondary
                 onLinkActivated: sr.linkActivated()
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             }
@@ -282,18 +296,22 @@ Item {
     // Fluent's Checkbox, 16 px.
     component Box: Rectangle {
         id: bx
+        /// The window's theme, typed: read it as bx.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property bool checked
         property bool usable: true
         property bool hovered: false
         width: 16; height: 16; radius: 2
-        color: !checked ? "transparent" : !usable ? theme.bgDisabled : hovered ? theme.brandHover : theme.checkedFill
+        color: !checked ? "transparent" : !usable ? bx.th.bgDisabled : hovered ? bx.th.brandHover : bx.th.checkedFill
         border.width: checked ? 0 : 1
-        border.color: !usable ? theme.disabled : hovered ? theme.text : theme.textSecondary
-        FluentIcon { visible: bx.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.onFill(bx, bx.usable ? "white" : theme.disabled) }
+        border.color: !usable ? bx.th.disabled : hovered ? bx.th.text : bx.th.textSecondary
+        FluentIcon { visible: bx.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: bx.th.onFill(bx, bx.usable ? "white" : bx.th.disabled) }
     }
 
     component CheckRow: Item {
         id: cr
+        /// The window's theme, typed: read it as cr.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string label
         /// A second line under the label (12 px NeutralForeground2).
         property string sublabel
@@ -314,9 +332,9 @@ Item {
         // Fluent's Checkbox label (Teams 26304, testpc1 2026-12-11,
         // TASK-0676): NeutralForeground3 unchecked, Foreground2 under the
         // pointer, Foreground1 pressed or checked.
-        Text { id: labelText; x: 28; y: 6; width: isNaN(cr.labelWidth) ? parent.width - 28 : cr.labelWidth; textFormat: Text.PlainText; text: cr.label; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+        Text { id: labelText; x: 28; y: 6; width: isNaN(cr.labelWidth) ? parent.width - 28 : cr.labelWidth; textFormat: Text.PlainText; text: cr.label; wrapMode: Text.Wrap; font.family: cr.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: theme[cr.labelTone] }
-        Text { id: subText; visible: !!cr.sublabel; x: 28; y: labelText.y + labelText.height; width: parent.width - 28; textFormat: Text.PlainText; text: cr.sublabel; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+        Text { id: subText; visible: !!cr.sublabel; x: 28; y: labelText.y + labelText.height; width: parent.width - 28; textFormat: Text.PlainText; text: cr.sublabel; wrapMode: Text.Wrap; font.family: cr.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: cr.th.textSecondary }
         HoverHandler { id: ch; cursorShape: cr.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { id: ctap; enabled: cr.usable; onTapped: cr.toggled(!cr.checked) }
         // Keyboard: Tab reaches it, Space toggles; Fluent's 2 px focus
@@ -327,7 +345,7 @@ Item {
             visible: cr.activeFocus
             x: -4; y: 2; width: Math.min(cr.width + 4, 28 + labelText.contentWidth + 8); height: labelText.y + labelText.height + (subText.visible ? subText.height : 0) + 2
             radius: 4; color: "transparent"
-            border.width: 2; border.color: theme.dark || theme.highContrast ? "#FFFFFF" : "#000000"
+            border.width: 2; border.color: cr.th.dark || cr.th.highContrast ? "#FFFFFF" : "#000000"
         }
         Accessible.role: Accessible.CheckBox
         Accessible.name: label
@@ -336,17 +354,22 @@ Item {
 
     // Fluent's Radio, 16 px.
     component Dot: Rectangle {
+        id: dot
+        /// The window's theme, typed: read it as dot.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property bool checked
         property bool hovered: false
         width: 16; height: 16; radius: 8
         color: "transparent"
         border.width: 1
-        border.color: checked ? theme.checkedFill : hovered ? theme.text : theme.textSecondary
-        Rectangle { visible: parent.checked; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brandFill }
+        border.color: checked ? dot.th.checkedFill : hovered ? dot.th.text : dot.th.textSecondary
+        Rectangle { visible: parent.checked; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: dot.th.brandFill }
     }
 
     component RadioRow: Item {
         id: rr
+        /// The window's theme, typed: read it as rr.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string label
         property string sublabel
         property bool checked
@@ -358,8 +381,8 @@ Item {
         Dot { y: 8; checked: rr.checked; hovered: rh.hovered; opacity: rr.usable ? 1 : 0.4 }
         Column {
             x: 28; y: 6; width: parent.width - 28
-            Text { id: rrLabel; width: parent.width; textFormat: Text.PlainText; text: rr.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme[!rr.usable ? "disabled" : rr.checked || rtap.pressed ? "text" : rh.hovered ? "textStrong" : "textSecondary"] }
-            Text { visible: !!rr.sublabel; width: parent.width; textFormat: Text.PlainText; text: rr.sublabel; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: rr.usable ? theme.textSecondary : theme.disabled }
+            Text { id: rrLabel; width: parent.width; textFormat: Text.PlainText; text: rr.label; font.family: rr.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme[!rr.usable ? "disabled" : rr.checked || rtap.pressed ? "text" : rh.hovered ? "textStrong" : "textSecondary"] }
+            Text { visible: !!rr.sublabel; width: parent.width; textFormat: Text.PlainText; text: rr.sublabel; wrapMode: Text.Wrap; font.family: rr.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: rr.usable ? rr.th.textSecondary : rr.th.disabled }
         }
         HoverHandler { id: rh; enabled: rr.usable; cursorShape: Qt.PointingHandCursor }
         // (Fluent's Radio label: Foreground3, Foreground2 under the pointer,
@@ -373,7 +396,7 @@ Item {
             visible: rr.activeFocus
             x: -4; y: 2; width: Math.min(rr.width + 4, 28 + rrLabel.contentWidth + 8); height: rr.height - 4
             radius: 4; color: "transparent"
-            border.width: 2; border.color: theme.dark || theme.highContrast ? "#FFFFFF" : "#000000"
+            border.width: 2; border.color: rr.th.dark || rr.th.highContrast ? "#FFFFFF" : "#000000"
         }
         Accessible.role: Accessible.RadioButton
         Accessible.name: label
@@ -382,6 +405,8 @@ Item {
 
     component ImageRadio: Rectangle {
         id: ir
+        /// The window's theme, typed: read it as ir.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string label
         property string image
         property bool checked
@@ -389,18 +414,20 @@ Item {
         signal picked()
         width: 169.3; height: imageHeight + 53.3
         radius: 4
-        color: theme.surface
-        border.color: ih.hovered ? theme.pick("#C7C7C7", "#5C5C5C", "#1AEBFF") : theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: 0.67
-        FluentSurface { anchors.fill: parent; z: -1; depth: 2; radius: 4; color: theme.surface }
+        color: ir.th.surface
+        border.color: ih.hovered ? ir.th.pick("#C7C7C7", "#5C5C5C", "#1AEBFF") : ir.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: 0.67
+        FluentSurface { anchors.fill: parent; z: -1; depth: 2; radius: 4; color: ir.th.surface }
         Image {
             asynchronous: true
             x: 12.7; y: 14.7; width: 140; height: ir.imageHeight
-            source: { backend.emoticonsVersion; return backend.picture(String(ir.image)) }
+            source: { Backends.core.emoticonsVersion; return Backends.core.picture(String(ir.image)) }
             sourceSize: Qt.size(280, ir.imageHeight * 2)
             fillMode: Image.PreserveAspectFit
         }
-        Text { x: 12.7; y: ir.imageHeight + 18.7; textFormat: Text.PlainText; text: ir.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: ir.checked ? theme.text : theme.textSecondary }
-        FluentIcon { x: 132.7; y: ir.imageHeight + 18.7; name: ir.checked ? "radio-button-20-filled" : "circle-20"; size: 20; color: ir.checked ? theme.brand : theme.textSecondary }
+        Text { x: 12.7; y: ir.imageHeight + 18.7; textFormat: Text.PlainText; text: ir.label; font.family: ir.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: ir.checked ? ir.th.text : ir.th.textSecondary }
+        // (The chosen radio: Theme.radioChosen, white in High contrast as
+        // Teams 26334's General tiles; TASK-0675.)
+        FluentIcon { x: 132.7; y: ir.imageHeight + 18.7; name: ir.checked ? "radio-button-20-filled" : "circle-20"; size: 20; color: ir.checked ? ir.th.radioChosen : ir.th.textSecondary }
         HoverHandler { id: ih; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ir.picked() }
         // Keyboard: Tab reaches it, Space picks; Fluent's 2 px focus outline
@@ -411,7 +438,7 @@ Item {
             visible: ir.activeFocus
             anchors.fill: parent; anchors.margins: -2
             radius: 6; color: "transparent"
-            border.width: 2; border.color: theme.dark || theme.highContrast ? "#FFFFFF" : "#000000"
+            border.width: 2; border.color: ir.th.dark || ir.th.highContrast ? "#FFFFFF" : "#000000"
         }
         Accessible.role: Accessible.RadioButton
         Accessible.name: label
@@ -421,6 +448,8 @@ Item {
     // Fluent's secondary Button (96 x 31.3 at least).
     component Button: Rectangle {
         id: bt
+        /// The window's theme, typed: read it as bt.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string label
         /// Fluent's primary button (brand fill, white text).
         property bool primary: false
@@ -429,11 +458,11 @@ Item {
         property string icon: ""
         signal clicked()
         width: Math.max(96, btText.implicitWidth + 24 + (icon ? 26 : 0)); height: 31.3; radius: 4
-        FluentIcon { visible: !!bt.icon; x: 12.7; anchors.verticalCenter: parent.verticalCenter; name: bt.icon; size: 20; color: theme.onFill(bt, !bt.enabled ? theme.disabled : theme.text) }
-        color: primary && !enabled ? theme.pick("#F0F0F0", "#141414", "#000000") : primary ? (bh.pressed ? theme.brandPressed : bh2.hovered ? theme.brandHover : theme.brandFill)
-            : bh.pressed ? theme.menuHover : bh2.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
-        border.color: primary ? "transparent" : theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 0.67
-        Text { id: btText; anchors.centerIn: parent; anchors.horizontalCenterOffset: bt.icon ? 13 : 0; textFormat: Text.PlainText; text: bt.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(bt, !bt.enabled ? theme.disabled : bt.primary ? "#FFFFFF" : theme.text) }
+        FluentIcon { visible: !!bt.icon; x: 12.7; anchors.verticalCenter: parent.verticalCenter; name: bt.icon; size: 20; color: bt.th.onFill(bt, !bt.enabled ? bt.th.disabled : bt.th.text) }
+        color: primary && !enabled ? bt.th.pick("#F0F0F0", "#141414", "#000000") : primary ? (bh.pressed ? bt.th.brandPressed : bh2.hovered ? bt.th.brandHover : bt.th.brandFill)
+            : bh.pressed ? bt.th.menuHover : bh2.hovered ? bt.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : bt.th.surface
+        border.color: primary ? "transparent" : bt.th.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 0.67
+        Text { id: btText; anchors.centerIn: parent; anchors.horizontalCenterOffset: bt.icon ? 13 : 0; textFormat: Text.PlainText; text: bt.label; font.family: bt.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: bt.th.onFill(bt, !bt.enabled ? bt.th.disabled : bt.primary ? "#FFFFFF" : bt.th.text) }
         HoverHandler { id: bh2; cursorShape: Qt.PointingHandCursor }
         TapHandler { id: bh; onTapped: bt.clicked() }
         // Keyboard: Tab reaches it, Space or Enter presses it; Fluent's 2 px
@@ -446,7 +475,7 @@ Item {
             visible: bt.activeFocus
             anchors.fill: parent; radius: 4
             color: "transparent"
-            border.width: 2; border.color: theme.dark || theme.highContrast ? "#FFFFFF" : "#000000"
+            border.width: 2; border.color: bt.th.dark || bt.th.highContrast ? "#FFFFFF" : "#000000"
         }
         Accessible.role: Accessible.Button
         Accessible.name: label
@@ -456,9 +485,11 @@ Item {
     // A link-styled button (brand, 12 or 14 px).
     component Link: Text {
         id: lk
+        /// The window's theme, typed: read it as lk.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         signal clicked()
-        font.family: theme.font; font.pixelSize: 14
-        color: lh.hovered ? theme.brandHover : theme.brandForeground1
+        font.family: lk.th.font; font.pixelSize: 14
+        color: lh.hovered ? lk.th.brandHover : lk.th.brandForeground1
         font.underline: lh.hovered
         HoverHandler { id: lh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: lk.clicked() }
@@ -471,14 +502,19 @@ Item {
     /// Fluent's Divider between a card's rows (NeutralStroke2), as wide as
     /// Teams' (the card less 56.7 each side).
     component Divider: Item {
-        width: parent ? parent.width : 0; height: 0.67
-        Rectangle { width: parent.width - 27.3; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
+        id: divider
+        /// The window's theme, typed: read it as divider.th.<token> (TASK-0666).
+        readonly property Theme th: theme
+        width: parent ? parent.width : 0; height: divider.th.tableBorder
+        Rectangle { width: parent.width - 27.3; height: divider.th.tableBorder; color: divider.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
     }
 
     /// A row with a title (14/20), an optional subtitle (12/16) and a
     /// button at its end, centred on the text (Teams' button widget).
     component ButtonRow: Item {
         id: brw
+        /// The window's theme, typed: read it as brw.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string label
         property string sublabel
         property string buttonText
@@ -489,8 +525,8 @@ Item {
             id: brCol
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - brBtn.width - 27.3 - 24
-            Text { width: parent.width; textFormat: Text.PlainText; text: brw.label; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-            Text { visible: !!brw.sublabel; width: parent.width; textFormat: Text.PlainText; text: brw.sublabel; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+            Text { width: parent.width; textFormat: Text.PlainText; text: brw.label; wrapMode: Text.Wrap; font.family: brw.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: brw.th.text }
+            Text { visible: !!brw.sublabel; width: parent.width; textFormat: Text.PlainText; text: brw.sublabel; wrapMode: Text.Wrap; font.family: brw.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: brw.th.textSecondary }
         }
         Button {
             id: brBtn

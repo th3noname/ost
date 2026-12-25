@@ -21,6 +21,10 @@ pub mod qobject {
         #[qproperty(QString, settings_json)]
         /// The last setting that failed to save, or "".
         #[qproperty(QString, settings_error)]
+        /// Your RSVP flags as ECS last gave them (api::rsvp_settings_json),
+        /// set again as ECS loads: what the Meetings card's layout follows
+        /// (TASK-0931; Codex on #839).
+        #[qproperty(QString, rsvp_flags_json)]
         /// Your messaging policy turns link previews off (Teams'
         /// allowUrlPreviews false).
         #[qproperty(bool, url_previews_blocked)]
@@ -32,6 +36,11 @@ pub mod qobject {
         /// Settings > Chats and channels > Read receipts (Teams' own
         /// per-user setting).
         #[qproperty(bool, read_receipts)]
+        /// How many times Teams' live settings (ECS) loaded this run.
+        /// Bindings that read backend.ecsSetting read this too, so they
+        /// follow a load that lands after them (a first sign-in: Settings
+        /// > General's window cards, TASK-0675).
+        #[qproperty(i32, ecs_loads)]
         type SettingsBackend = super::SettingsRust;
     }
 
@@ -52,6 +61,13 @@ pub mod qobject {
         /// Manage spellcheck languages: the new list (JSON, preferred first).
         #[qinvokable]
         fn editor_set_languages(self: Pin<&mut SettingsBackend>, languages_json: &QString);
+        /// Settings ▸ Notifications and activity ▸ Meetings: the meeting-chat
+        /// controls Teams shows for your RSVP flags and what each shows
+        /// (api::meeting_chat_card_json; TASK-0931). `flags_json` ("" for
+        /// your own) overrides flags, for the harness: {chatNotifications,
+        /// rsvpDropdowns, v2, v2Declined, v2FollowFallback}.
+        #[qinvokable]
+        fn meeting_chat_card_json(self: &SettingsBackend, flags_json: &QString) -> QString;
         /// Settings ▸ Find in Settings: what `query` finds, as JSON
         /// [{id, category, section, focus, label, accessible, title,
         /// sectionTitle}] in Teams' order; `context` is the page's
@@ -156,6 +172,15 @@ pub(crate) fn setting(name: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Teams' live settings (ECS) loaded (from any thread): ecs_loads counts
+/// it, for the bindings that read them (TASK-0675).
+pub(crate) fn ecs_loaded() {
+    SETTINGS_BACKEND.queue(|mut s| {
+        let n = *s.as_ref().ecs_loads();
+        s.as_mut().set_ecs_loads(n.wrapping_add(1));
+    });
+}
+
 /// Save one of this device's settings, as QML's setSetting does.
 pub(crate) fn set_setting(name: &QString, value: &QString) {
     SETTINGS_BACKEND.with(|s| s.set_setting(name, value));
@@ -165,10 +190,16 @@ pub(crate) fn set_setting(name: &QString, value: &QString) {
 pub struct SettingsRust {
     settings_json: QString,
     settings_error: QString,
+    rsvp_flags_json: QString,
     url_previews_blocked: bool,
     update_json: QString,
     theme_mode: QString,
     read_receipts: bool,
+    /// Read receipts as the service last confirmed them (loaded or saved),
+    /// and the toggles since: a failed save puts the toggle back to that
+    /// (TASK-1013).
+    read_receipts_saved: crate::failed_actions::Confirmed<bool>,
+    ecs_loads: i32,
 }
 
 impl Drop for SettingsRust {
@@ -191,6 +222,10 @@ impl cxx_qt::Constructor<()> for qobject::SettingsBackend {
     }
 
     fn initialize(mut self: Pin<&mut Self>, _: ()) {
+        // The RSVP flags as ECS has them now (set again as it loads).
+        self.as_mut().set_rsvp_flags_json(QString::from(
+            api::rsvp_settings_json().to_string().as_str(),
+        ));
         // Your meeting-chat notification settings go to the chat list's
         // mute as they load or change (TASK-0924).
         self.as_mut()
@@ -200,6 +235,36 @@ impl cxx_qt::Constructor<()> for qobject::SettingsBackend {
             .release();
         SETTINGS_BACKEND.register(self);
     }
+}
+
+/// Your RSVP flags (api::rsvp_settings), each one `overrides` (JSON, for
+/// the harness) names replaced: chatNotifications, rsvpDropdowns, v2,
+/// v2Declined, v2FollowFallback.
+fn rsvp_flags(overrides: &str) -> api::RsvpSettings {
+    let mut s = api::rsvp_settings();
+    let o: serde_json::Value = serde_json::from_str(overrides).unwrap_or_default();
+    for (key, flag) in [
+        ("chatNotifications", &mut s.chat_notifications),
+        ("rsvpDropdowns", &mut s.rsvp_dropdowns),
+        ("v2", &mut s.v2),
+        ("v2Declined", &mut s.v2_declined),
+        ("v2FollowFallback", &mut s.v2_follow_fallback),
+    ] {
+        if let Some(b) = o[key].as_bool() {
+            *flag = b;
+        }
+    }
+    s
+}
+
+/// ECS loaded (or loaded again): Settings' RSVP flags as they now are, for
+/// the Meetings card (TASK-0931; Codex on #839).
+pub(crate) fn rsvp_flags_loaded() {
+    SETTINGS_BACKEND.queue(|s| {
+        s.set_rsvp_flags_json(QString::from(
+            api::rsvp_settings_json().to_string().as_str(),
+        ))
+    });
 }
 
 /// Hand your chatSettings (from the settings JSON's
@@ -213,6 +278,17 @@ fn hand_over_meeting_chat_settings(settings_json: &str) {
 }
 
 impl qobject::SettingsBackend {
+    pub fn meeting_chat_card_json(&self, flags_json: &QString) -> QString {
+        let all: serde_json::Value =
+            serde_json::from_str(&self.settings_json().to_string()).unwrap_or_default();
+        let card = api::meeting_chat_card(&rsvp_flags(&flags_json.to_string()));
+        let v = api::meeting_chat_card_json(
+            card,
+            &all["props"]["userPersonalSettings"]["chatSettings"],
+        );
+        QString::from(v.to_string().as_str())
+    }
+
     pub fn editor_settings_json(self: Pin<&mut Self>) -> QString {
         let s = proofing_settings().lock().unwrap().clone();
         let supported: Vec<_> = api::editor::supported_languages()
@@ -526,6 +602,12 @@ impl qobject::SettingsBackend {
                     // (a call reads them from here).
                     mt["callingPolicy"] = api::preferences::meeting_gates(&client, &cache).await;
                 }
+                // The video effects follow the meeting policy's video
+                // filters mode (TASK-0721).
+                crate::video_effects::set_filters_policy(mt["callingPolicy"]["videoFiltersMode"].as_str());
+                // And blur is mandatory with the branding policy's
+                // requireBackgroundEffect (TASK-0934).
+                crate::video_effects::set_require_background_effect(mt["callingPolicy"]["requireBackgroundEffect"].as_bool() == Some(true));
                 // Teams Phone lines (TASK-0631): the Calls app's line and
                 // delegator tabs and the numbers to call from, from your
                 // numbers (teamsUserPhoneNumbers) and the people you take
@@ -670,6 +752,7 @@ impl qobject::SettingsBackend {
                             api::ecs::refresh_license()
                                 .await
                                 .context("licence not refreshed")?;
+                            crate::video_effects::licence_refreshed();
                         }
                         _ => anyhow::bail!("Not a setting: {name}"),
                     }
@@ -910,7 +993,10 @@ impl qobject::SettingsBackend {
             .await;
             match result {
                 Ok(on) => {
-                    let _ = qt.queue(move |mut this| this.as_mut().set_read_receipts(on));
+                    let _ = qt.queue(move |mut this| {
+                        this.as_mut().rust_mut().read_receipts_saved.loaded(on);
+                        this.as_mut().set_read_receipts(on)
+                    });
                 }
                 Err(e) => tracing::warn!("read receipts setting: {}", short_error(&e)),
             }
@@ -919,15 +1005,31 @@ impl qobject::SettingsBackend {
 
     pub fn change_read_receipts(mut self: Pin<&mut Self>, on: bool) {
         self.as_mut().set_read_receipts(on);
+        let n = self.as_mut().rust_mut().read_receipts_saved.change();
+        let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
                 api::messages::set_read_receipts_enabled(&client, on).await
             }
             .await;
-            if let Err(e) = result {
-                tracing::warn!("saving read receipts failed: {}", short_error(&e));
+            if let Err(e) = &result {
+                tracing::warn!("saving read receipts failed: {}", short_error(e));
             }
+            // (Not saved: the toggle goes back to what the service has, as
+            // Teams' settings app does, and settings_error names it as for
+            // change_setting, TASK-1013.)
+            let saved = result.is_ok();
+            let _ = qt.queue(move |mut this| {
+                let show = (this.as_mut().rust_mut().read_receipts_saved).settled(n, on, saved);
+                if let Some(show) = show {
+                    this.as_mut().set_read_receipts(show);
+                }
+                if !saved {
+                    this.as_mut()
+                        .set_settings_error(QString::from("readReceiptsEnabled"));
+                }
+            });
         });
     }
 }

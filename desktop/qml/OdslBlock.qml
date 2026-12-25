@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
+import com.ost.desktop
 // An agent's Action.ODSL suggested actions as Teams' suggested-action-odsl
 // chunk draws them (Teams 26304, 50945 `Q` / `j`):
 // - only for agents Teams knows (Copilot apps such as the Facilitator, a
@@ -32,7 +33,7 @@ Column {
     property bool openReasoning: false
     spacing: 8
     function setting(ns, key, dflt) {
-        const v = backend.ecsSetting(ns, key)
+        const v = Backends.core.ecsSetting(ns, key)
         if (v === "") return dflt
         try { return JSON.parse(v) } catch (e) { return dflt }
     }

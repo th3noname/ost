@@ -12,7 +12,10 @@
 #
 # The test:
 #   1. Starts trouter listener in background
-#   2. Waits for "trouter.connected" event (verifies WS + registrations work)
+#   2. Waits for the listener to be registered and listening (verifies WS + registrations work): the CLI's
+#      "Trouter connected. Listening for events" line (both wires), or the socket.io path's "trouter.connected"
+#      frame. On v4/c that frame is the handshake's, read before registration and never printed (it carries
+#      connection parameters; TASK-0823).
 #   3. Sends a timestamped message to the self-chat (verifies chat API works)
 #   4. Optionally waits for the message to arrive via Trouter push
 #   5. Reports results
@@ -61,10 +64,11 @@ echo "[1/4] Starting Trouter listener..."
 "$CLI" trouter > "$TROUTER_LOG" 2>&1 &
 TROUTER_PID=$!
 
-# 2. Wait for trouter.connected
+# 2. Wait for the listener to be registered and listening
+READY='"name":"trouter.connected"|Trouter connected\. Listening for events'
 echo "[2/4] Waiting for Trouter connection..."
 for _ in $(seq 1 30); do
-    if grep -q '"name":"trouter.connected"' "$TROUTER_LOG" 2>/dev/null; then
+    if grep -qE "$READY" "$TROUTER_LOG" 2>/dev/null; then
         echo "       Trouter connected."
         break
     fi
@@ -76,7 +80,7 @@ for _ in $(seq 1 30); do
     sleep 1
 done
 
-if ! grep -q '"name":"trouter.connected"' "$TROUTER_LOG" 2>/dev/null; then
+if ! grep -qE "$READY" "$TROUTER_LOG" 2>/dev/null; then
     echo "ERROR: Trouter did not connect within 30s"
     cat "$TROUTER_LOG"
     exit 1

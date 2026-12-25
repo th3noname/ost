@@ -34,7 +34,7 @@ async fn an_unknown_phones_commands_change_nothing() {
         ),
         ("dance", serde_json::json!({})),
     ] {
-        on_command(msg(c, d)).await;
+        on_command(&Desktop, msg(c, d)).await;
     }
     assert_eq!(devices_json(), before);
     // Where an unpaired sender's commands come from isn't kept.
@@ -43,23 +43,30 @@ async fn an_unknown_phones_commands_change_nothing() {
     // A response goes to the command waiting for it.
     let (tx, rx) = tokio::sync::oneshot::channel();
     state().waiting.insert("cause-bt-1".into(), tx);
-    on_command(msg(
-        command::RESPONSE,
-        serde_json::json!({"requestCauseId": "cause-bt-1", "statusCode": 200}),
-    ))
+    on_command(
+        &Desktop,
+        msg(
+            command::RESPONSE,
+            serde_json::json!({"requestCauseId": "cause-bt-1", "statusCode": 200}),
+        ),
+    )
     .await;
     assert_eq!(rx.await.unwrap()["statusCode"], 200);
     // No one waits: nothing happens.
-    on_command(msg(
-        command::RESPONSE,
-        serde_json::json!({"requestCauseId": "nobody"}),
-    ))
+    on_command(
+        &Desktop,
+        msg(
+            command::RESPONSE,
+            serde_json::json!({"requestCauseId": "nobody"}),
+        ),
+    )
     .await;
 
     // Without this PC's push channel, nothing can be sent; an unknown
     // phone's Disconnect does nothing.
     assert_eq!(
         send(
+            &Desktop,
             "phone-unknown",
             command::KEEP_ALIVE,
             serde_json::json!({}),

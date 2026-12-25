@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
+import com.ost.desktop
 
 // Teams' "Share with all participants?" before Excel Live (calling-app's
 // meeting files consent dialog; measured on winpc 2026-11-18): 400 x 235,
@@ -58,7 +59,7 @@ Popup {
               + (root.learnMoreUrl ? "<a href=\"" + root.learnMoreUrl + "\">" + qsTr("Learn more") + "</a>" : qsTr("Learn more"))
         font.family: root.th.font; font.pixelSize: 14
         color: root.th.text
-        onLinkActivated: link => backend.openExternal(link)
+        onLinkActivated: link => Backends.core.openExternal(link)
         HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
     }
     FluentSurface {

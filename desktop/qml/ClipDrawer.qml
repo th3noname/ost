@@ -12,6 +12,8 @@ import QtQuick
 // centred, Close (32 x 40) at the right, an optional Back at the left.
 Item {
     id: dr
+    /// The window's theme, typed: read it as dr.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property string title
     property real drawerWidth: 608
     property bool showBack: false
@@ -31,8 +33,8 @@ Item {
     FluentSurface {
         anchors.fill: parent
         depth: 16; radius: 8
-        color: theme.pick(Qt.rgba(1, 1, 1, 0.95), Qt.rgba(0.16, 0.16, 0.16, 0.95), "#000000")
-        borderColor: theme.hc(Qt.rgba(1, 1, 1, 0.1), "#FFFFFF")
+        color: dr.th.pick(Qt.rgba(1, 1, 1, 0.95), Qt.rgba(0.16, 0.16, 0.16, 0.95), "#000000")
+        borderColor: dr.th.hc(Qt.rgba(1, 1, 1, 0.1), "#FFFFFF")
     }
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: w => w.accepted = true }
     Item {
@@ -42,8 +44,8 @@ Item {
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: dr.title
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
-            color: theme.text
+            font.family: dr.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
+            color: dr.th.text
             Accessible.role: Accessible.Heading
         }
         DrawerButton { visible: dr.showBack; x: 0; icon: "arrow-left-20"; label: qsTr("Back"); onClicked: dr.back() }
@@ -60,12 +62,14 @@ Item {
 
     component DrawerButton: Rectangle {
         id: b
+        /// The window's theme, typed: read it as b.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string icon
         property string label
         signal clicked()
         width: 32; height: 40; radius: 4
-        color: bHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: b.icon; size: 20; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
+        color: bHover.hovered ? b.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: b.icon; size: 20; color: b.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
         HoverHandler { id: bHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: b.clicked() }
         Accessible.role: Accessible.Button

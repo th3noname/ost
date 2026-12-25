@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T08:17:00Z'
-updated_date: '2026-12-17T02:08:00Z'
+updated_date: '2026-12-23T05:56:00Z'
 labels:
   - calendar
   - event-form
@@ -34,4 +34,7 @@ Teams 26334's New ▸ Channel meeting opens Teams' scheduling form in a window o
 Built (22b2640ce, 558a0bf8e): New ▸ Channel meeting opens Teams' New meeting form in a window of its own (1225 x 712, 'New meeting', Save only), its bar Show as ▾, 'Category: None ▾' and …; without Copilot no Facilitator row; the window closes once the meeting is saved, and its Category is saved with it. Checked in Light against Teams 2026-12-12 (see the PR). Left: a live run of this build (AC #1-#2) and the Dark and High contrast comparison (AC #3). Screenshots are kept by the calendar agent.
 
 Live (2026-12-15 23:26-23:28 UTC / 15:26-15:28 PT, this branch's build cal34, testpc2 WSL, OST Test 2, 1008 x 712): Channel meeting (here from More options) opens Teams' New meeting form in its own window (formPopout, titled 'New meeting', 1225 x 712 as Teams 26334's), and closing the window closes the form and clears it. AC #1 checked. Built so far: that window (AC #1). Open: AC #2 (the form's bar, rows and Options pane beside Teams') and AC #3 (Light, Dark and High contrast).
+
+Audit (calendar agent, 2026-12-23, against main 2b0b7cbe9): on main, New ▸ Channel meeting opens Teams' New meeting form in a window of its own (formPopout, 1225 x 712, 'New meeting', Save only). Its bar has Show as ▾, 'Category: None ▾' and …, with no Facilitator row without Copilot. AC #1 stays ticked (cal34).
+Left (live, Teams and OST, OST Test 2, nothing saved): the New meeting window opened in both and closed unsaved. Measure the bar, the rows and the Options pane beside Teams' (AC #2), in Light, Dark and High contrast (AC #3). Code only for what differs.
 <!-- SECTION:NOTES:END -->

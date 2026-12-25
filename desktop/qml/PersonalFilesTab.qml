@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 
@@ -46,7 +47,7 @@ Item {
     function load() {
         if (!chatId) return
         loading = true
-        filesBackend.driveAction(tag + "personal_files", "{}", JSON.stringify({ chat: chatId }))
+        Backends.files.driveAction(tag + "personal_files", "{}", JSON.stringify({ chat: chatId }))
     }
     onChatIdChanged: { files = []; selected = ({}); loaded = false; load() }
     Component.onCompleted: load()
@@ -54,7 +55,7 @@ Item {
     /// (Teams free's storage banner, here since the tab has no compose box).
     property bool storageFull: false
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, error) {
             if (op === "personal-storage-full") { if (JSON.parse(result || "{}").chat === root.chatId) root.storageFull = true; return }
             if (op === root.tag + "personal_tab_upload" || op === root.tag + "personal_tab_cloud") { root.uploadDone(op, result, error); return }
@@ -77,9 +78,9 @@ Item {
         return { name: f.name, file_type: f.file_type, object_url: f.object_url, share_url: f.share_url, item_id: "", location: "", site_url: f.site_url || "" }
     }
     function act(f, what) {
-        if (what === "open") backend.openExternal(f.share_url || f.object_url)
-        else if (what === "download") filesBackend.downloadFile(JSON.stringify(attachment(f)))
-        else if (what === "copy") { backend.copyText(f.share_url || f.object_url); root.toastRequested({ text: qsTr("Link copied"), intent: "success" }) }
+        if (what === "open") Backends.core.openExternal(f.share_url || f.object_url)
+        else if (what === "download") Backends.files.downloadFile(JSON.stringify(attachment(f)))
+        else if (what === "copy") { Backends.core.copyText(f.share_url || f.object_url); root.toastRequested({ text: qsTr("Link copied"), intent: "success" }) }
     }
     function toggle(f) { const m = Object.assign({}, selected); if (m[keyOf(f)]) delete m[keyOf(f)]; else m[keyOf(f)] = true; selected = m }
     function typeIcon(t) {
@@ -120,7 +121,7 @@ Item {
     function send(path, mode, chat) {
         root.uploading = path
         root.uploadChat = chat || root.uploadChat || root.chatId
-        filesBackend.driveAction(tag + "personal_tab_upload", "{}", JSON.stringify({ chat: root.uploadChat, path: path, mode: mode }))
+        Backends.files.driveAction(tag + "personal_tab_upload", "{}", JSON.stringify({ chat: root.uploadChat, path: path, mode: mode }))
     }
     function uploadDone(op, result, error) {
         const v = result ? JSON.parse(result) : {}
@@ -148,7 +149,7 @@ Item {
     }
     PersonalCloudPicker {
         id: cloudPicker
-        onAttached: files => filesBackend.driveAction(root.tag + "personal_tab_cloud", "{}", JSON.stringify({ chat: root.chatId, files: files.map(f => ({ id: f.id || "", drive_id: f.drive_id || "" })) }))
+        onAttached: files => Backends.files.driveAction(root.tag + "personal_tab_cloud", "{}", JSON.stringify({ chat: root.chatId, files: files.map(f => ({ id: f.id || "", drive_id: f.drive_id || "" })) }))
     }
     // "This file already exists" (teams.live.com, 2026-11-29): the title
     // with Close, "Looks like you recently shared this file in Teams", the
@@ -240,7 +241,7 @@ Item {
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
             width: 256; height: 256
-            source: { backend.emoticonsVersion; return backend.picture("https://tflteams.public.onecdn.static.microsoft/evergreen-assets/illustrations/v2/folder-files-" + (root.th.dark || root.th.highContrast ? "d" : "l") + "-standard.svg") }
+            source: { Backends.core.emoticonsVersion; return Backends.core.picture("https://tflteams.public.onecdn.static.microsoft/evergreen-assets/illustrations/v2/folder-files-" + (root.th.dark || root.th.highContrast ? "d" : "l") + "-standard.svg") }
             sourceSize: Qt.size(256, 256)
             asynchronous: true
         }
@@ -430,7 +431,7 @@ Item {
                     border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
                     Text { id: sbl; anchors.centerIn: parent; textFormat: Text.PlainText; text: sb.modelData.label; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
                     HoverHandler { id: sbh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.openExternal(sb.modelData.key === "manage" ? "https://onedrive.live.com/?gologin=true" : "https://aka.ms/GetMoreStorage") }
+                    TapHandler { onTapped: Backends.core.openExternal(sb.modelData.key === "manage" ? "https://onedrive.live.com/?gologin=true" : "https://aka.ms/GetMoreStorage") }
                     Accessible.role: Accessible.Button
                     Accessible.name: sb.modelData.label
                 }

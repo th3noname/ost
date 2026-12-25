@@ -2224,7 +2224,7 @@ pub async fn townhall_app_remove(client: &TeamsClient, thread: &str, app: &str) 
         .unwrap_or_default()
     {
         if t.app_id.eq_ignore_ascii_case(app) {
-            super::tab_add::remove_property(client, thread, &t.id).await?;
+            super::tab_add::remove_chat_tab(client, thread, &t.id).await?;
         }
     }
     super::store_content::remove_from_chat(client, thread, app).await?;

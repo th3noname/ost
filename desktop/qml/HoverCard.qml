@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import "profile_card.mjs" as ProfileCardJs
 
@@ -53,7 +54,7 @@ Popup {
     property Item pendingItem: null
     property string pendingWho: ""
     // Only the card loaded for `who` (profile_card.mjs, review H7a).
-    readonly property var card: cardForTest && Mri.work(cardForTest.id) === who ? cardForTest : ProfileCardJs.cardFor(backend.profileCardJson, who)
+    readonly property var card: cardForTest && Mri.work(cardForTest.id) === who ? cardForTest : ProfileCardJs.cardFor(Backends.core.profileCardJson, who)
     /// Test harness: a made-up card shown instead of a loaded one (showCardForTest).
     property var cardForTest: null
     readonly property string mri: card.id ? Mri.work(card.id) : who
@@ -115,7 +116,7 @@ Popup {
     function showFor(id, item) {
         inside.active = true
         who = id; quickRef.text = ""; fallbackName = pendingName; fallbackPresence = pendingPresence
-        backend.loadProfileCard(id)
+        Backends.core.loadProfileCard(id)
         const p = item.mapToItem(Overlay.overlay, 0, item.height)
         x = Math.max(8, Math.min(Overlay.overlay.width - width - 8, p.x))
         y = Math.max(8, Math.min(Overlay.overlay.height - 446 - 8, p.y + 8))
@@ -211,7 +212,7 @@ Popup {
                                         const n = root.displayName
                                         if (hcFill1.modelData.act === "chat") { root.close(); root.startChat(root.mri, n) }
                                         else if (hcFill1.modelData.act === "org") root.full("organization")
-                                        else if (hcFill1.modelData.act === "linkedin") backend.openExternal("https://www.linkedin.com/search/results/people/?keywords=" + encodeURIComponent(n))
+                                        else if (hcFill1.modelData.act === "linkedin") Backends.core.openExternal("https://www.linkedin.com/search/results/people/?keywords=" + encodeURIComponent(n))
                                         else { root.close(); root.startCall(root.mri, n, hcFill1.modelData.act === "video") }
                                     }
                                 }
@@ -272,14 +273,14 @@ Popup {
                         FluentIcon { x: 25; anchors.verticalCenter: parent.verticalCenter; name: "mail-20"; size: 16; color: root.th.onFill(hcFill2, root.th.textStrong) }
                         Text { x: 57; width: 290.7 - 57 - 8; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.mail; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill2, root.th.brand) }
                         HoverHandler { id: mh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: backend.openExternal("mailto:" + parent.mail) }
+                        TapHandler { onTapped: Backends.core.openExternal("mailto:" + parent.mail) }
                         Rectangle {
                             id: hcFill3
                             x: 290.7 - 5; anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; radius: 4
                             color: ch.hovered ? root.th.menuHover : "transparent"
                             FluentIcon { anchors.centerIn: parent; name: "copy-16"; size: 14; color: root.th.onFill(hcFill3, root.th.textSecondary) }
                             HoverHandler { id: ch; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: backend.copyText(hcFill2.mail) }
+                            TapHandler { onTapped: Backends.core.copyText(hcFill2.mail) }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Copy email")
                         }

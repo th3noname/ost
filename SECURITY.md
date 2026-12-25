@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | --- | --- |
-| 0.6.0 (the newest release) | Yes |
-| 0.5.0 and older | No |
+| 0.6.6 (the newest release) | Yes |
+| 0.6.5 and older | No |
 
 Security fixes go into the newest release only; older releases aren't
 patched. Update to the newest
@@ -145,15 +145,15 @@ runners from the tagged commit, and that it hasn't changed since. Check one
 with the [GitHub CLI](https://cli.github.com/) (2.49 or newer):
 
 ```sh
-gh attestation verify OST-0.6.0-x86_64.AppImage -R RandyNorthrup/ost
+gh attestation verify OST-0.6.6-x86_64.AppImage -R RandyNorthrup/ost
 ```
 
 To also pin the workflow, the tag and the kind of attestation:
 
 ```sh
-gh attestation verify OST-0.6.0-x86_64.AppImage -R RandyNorthrup/ost \
+gh attestation verify OST-0.6.6-x86_64.AppImage -R RandyNorthrup/ost \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.6.0 --deny-self-hosted-runners \
+  --source-ref refs/tags/v0.6.6 --deny-self-hosted-runners \
   --predicate-type https://slsa.dev/provenance/v1
 ```
 
@@ -164,7 +164,7 @@ damaged, so verify `SHA256SUMS` itself with `gh attestation verify` first:
 ```sh
 gh attestation verify SHA256SUMS -R RandyNorthrup/ost \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.6.0 --deny-self-hosted-runners
+  --source-ref refs/tags/v0.6.6 --deny-self-hosted-runners
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
@@ -181,10 +181,10 @@ provenance and the three SBOM attestations), so a machine without network
 access to GitHub's attestation API can verify against it:
 
 ```sh
-gh attestation verify OST-0.6.0-x86_64.AppImage -R RandyNorthrup/ost \
-  --bundle ost-0.6.0.intoto.jsonl \
+gh attestation verify OST-0.6.6-x86_64.AppImage -R RandyNorthrup/ost \
+  --bundle ost-0.6.6.intoto.jsonl \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.6.0
+  --source-ref refs/tags/v0.6.6
 ```
 
 For an older release, download the attestations once with
@@ -214,15 +214,6 @@ or Flatpak repository yet; the attestation and the ML-DSA-87 signature are
 the signatures to check.
 Releases before 0.3.0 have checksums only.
 
-The AUR packages are updated from the same release files. `ost-bin` takes
-the AppImage, and `ost` builds from the release's own source archive,
-`ost-<version>-source.tar.gz`: a `git archive` of the tagged commit that
-the release workflow makes, lists in `SHA256SUMS` and attests like every
-other release file. The release workflow checks the release's
-`SHA256SUMS` against its build-provenance attestation, and the update
-script refuses either package when its checksum differs from
-`SHA256SUMS`.
-
 ## Build provenance (SLSA)
 
 The build-provenance attestations are [SLSA](https://slsa.dev/spec/v1.0/)
@@ -234,7 +225,7 @@ started the run; `runDetails` names the run (its log is public on the
 Actions tab). To read one:
 
 ```sh
-gh attestation verify OST-0.6.0-x86_64.AppImage -R RandyNorthrup/ost --format json \
+gh attestation verify OST-0.6.6-x86_64.AppImage -R RandyNorthrup/ost --format json \
   | jq '.[0].verificationResult.statement.predicate'
 ```
 
@@ -265,39 +256,51 @@ Each release (from 0.5.0 on) has three [CycloneDX](https://cyclonedx.org/)
   ([cargo-cyclonedx](https://github.com/CycloneDX/cyclonedx-rust-cargo)).
 - `teams-cli-<version>.cdx.json`: the same for the terminal client.
 - `ost-<version>-bundled-libraries.cdx.json`: the Ubuntu 26.04 packages
-  (Qt and what it needs; not OpenSSL, which comes from the system) the
-  AppImage, the tarball and AUR `ost-bin` bundle, at
+  (Qt and what it needs, and OpenSSL 3 for systems without it, below) the
+  AppImage and the tarball bundle, at
   their exact versions with their source packages (`pkg:deb` Package URLs),
   and the AppImage runtime's components. The .deb, .rpm and Flatpak
   packages use the distribution's or Flathub's own libraries instead, which
   those publish.
+
+OpenSSL comes from the system wherever it has OpenSSL 3, with the
+system's fixes and configuration. Since 0.6.3 the AppImage and the
+tarball also carry Ubuntu 26.04's OpenSSL 3 (libssl3t64, its
+`libssl.so.3` and `libcrypto.so.3` only, in `usr/lib/openssl3`), which
+AppRun uses only on a system that has no OpenSSL 3 of its own, such as a
+fresh Fedora 45 or Ubuntu 26.10 (OpenSSL 4 by default); it says so in
+one line on stderr. That copy is the version each release was built
+with, listed in the bundled-libraries SBOM and covered by the VEX, so
+its security fixes come with OST's updates, not the system's. To use the
+system's instead, install its OpenSSL 3 package (`openssl3-libs` on
+Fedora, `libssl3t64` on Ubuntu).
 
 Each package also has SBOM attestations (`predicateType`
 `https://cyclonedx.org/bom`) that bind it to the SBOMs of what it contains,
 so a scanner can trust which SBOM describes which file:
 
 ```sh
-gh attestation verify OST-0.6.0-x86_64.AppImage -R RandyNorthrup/ost \
+gh attestation verify OST-0.6.6-x86_64.AppImage -R RandyNorthrup/ost \
   --predicate-type https://cyclonedx.org/bom \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.6.0
+  --source-ref refs/tags/v0.6.6
 ```
 
-Feed the SBOMs to a scanner such as `grype sbom:ost-desktop-0.6.0.cdx.json`
-or `osv-scanner --sbom ost-desktop-0.6.0.cdx.json` to check a release you
+Feed the SBOMs to a scanner such as `grype sbom:ost-desktop-0.6.6.cdx.json`
+or `osv-scanner --sbom ost-desktop-0.6.6.cdx.json` to check a release you
 run against today's advisories.
 
 ## Vulnerability exploitability (VEX)
 
 Releases after 0.5.0 also carry `ost-<version>.openvex.json`, an
 [OpenVEX](https://openvex.dev/) document that says, for each known
-vulnerability in a library the AppImage, the tarball or AUR `ost-bin`
+vulnerability in a library the AppImage or the tarball
 bundles (and in the Flatpak's QtWebEngine), whether it affects OST:
 `affected` with what we're doing about it, `not_affected` with the reason
 (for example, the code isn't built or OST never runs it), `fixed` or
 `under_investigation`. Scanners that read OpenVEX can use it to filter
-their findings, e.g. `grype sbom:ost-0.6.0-bundled-libraries.cdx.json
---vex ost-0.6.0.openvex.json`. How it is made and kept current:
+their findings, e.g. `grype sbom:ost-0.6.6-bundled-libraries.cdx.json
+--vex ost-0.6.6.openvex.json`. How it is made and kept current:
 [docs/security/vex](docs/security/vex/README.md).
 
 ## Embedded web content
@@ -310,9 +313,14 @@ say it for that release; the levels are from
 
 | Package | QtWebEngine | Chromium security fixes up to |
 |---|---|---|
-| AppImage, tarball, AUR `ost-bin` | OST's build of Qt's QtWebEngine source release (6.140.0) with proprietary codecs (H.264, AAC) and OST's patches, against The Qt Company's own Qt release, bundled (`desktop/packaging/fetch-qt.sh` pins its SHA-256; its recipe, inputs and source are in [RandyNorthrup/ost-deps](https://github.com/RandyNorthrup/ost-deps)) | Qt's level for that release (157.0.8103.50 for 6.140.0) |
-| Flatpak | Flathub's `io.qt.qtwebengine.BaseApp` for the KDE runtime the Flatpak uses (6.11, at 6.11.3 plus Flathub's backports on 2026-12-10), taken at build time | 155.0.8059.85 for 6.11.3, plus the CVE fixes Flathub backports |
-| .deb, .rpm, AUR `ost` | The distribution's own QtWebEngine package | Whatever the distribution ships and updates. Ubuntu 26.04 doesn't update `qt6-webengine` (6.10.2: 144.0.7559.96); Debian testing, Ubuntu 26.10, Fedora and openSUSE Tumbleweed move to Qt's newer releases on their own schedules. OST can't change it: install your distribution's updates, or use the AppImage or Flatpak for a newer Chromium. |
+| AppImage, tarball | OST's build of Qt's QtWebEngine source release (6.140.1) with proprietary codecs (H.264, AAC) and OST's patches, against The Qt Company's own Qt release, bundled (`desktop/packaging/fetch-qt.sh` pins its SHA-256; its recipe, inputs and source are in [RandyNorthrup/ost-deps](https://github.com/RandyNorthrup/ost-deps)) | Qt's level for that release (158.0.8127.89 for 6.140.1) |
+| Flatpak | Flathub's `io.qt.qtwebengine.BaseApp` for the KDE runtime the Flatpak uses (6.11, at 6.11.3 plus Flathub's backports on 2026-12-10), taken at build time | 155.0.8059.85 for 6.11.3, plus the CVE fixes Flathub backports. Not yet the fix for CVE-2026-125350 (a flaw in XML handling that Google reported as exploited in the wild, fixed in Chromium 157.0.8103.50): it is [proposed to Flathub](https://github.com/flathub/io.qt.qtwebengine.BaseApp/pull/413), and the Flatpak is rebuilt once Flathub publishes it. Use the AppImage meanwhile. |
+| .deb, .rpm | The distribution's own QtWebEngine package | Whatever the distribution ships and updates. Ubuntu 26.04 doesn't update `qt6-webengine` (6.10.2: 144.0.7559.96); Debian testing, Ubuntu 26.10, Fedora and openSUSE Tumbleweed move to Qt's newer releases on their own schedules. OST can't change it: install your distribution's updates, or use the AppImage for a current Chromium. |
+
+Where this table says to use the AppImage: on Fedora 45 and Ubuntu 26.10,
+which moved to OpenSSL 4, the AppImage and tarball use their own copy of
+OpenSSL 3 when the system has none (since 0.6.3; 0.6.2 needed
+`openssl3-libs` or `libssl3t64` installed first).
 
 A daily check (`tools/ci/upstream-releases.sh`, in the Advisories workflow)
 fails when Qt publishes a newer Qt or QtWebEngine release than the AppImage

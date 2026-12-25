@@ -7,6 +7,87 @@
 use std::collections::HashSet;
 
 use serde_json::{Value, json};
+use teams_cli::{api::messages::MessageView, calling::outgoing};
+
+use super::{
+    LOCALIZE_AT_ONCE, TeamsClient, api, in_conversation, localize_message, window_channel,
+};
+use teams_cli::api::scheduled::Scheduled;
+
+// A window-only refresh supersedes window downloads but not the open chat's.
+#[derive(Clone, Copy, Default)]
+pub(super) struct ScheduledLoads {
+    pub(super) chat: u64,
+    pub(super) windows: u64,
+}
+
+impl ScheduledLoads {
+    /// A load starts: it supersedes the earlier loads' window publications,
+    /// and the open chat's too when it loads the chat. Its revision.
+    pub(super) fn publish(&mut self, chat: bool) -> Self {
+        self.windows += 1;
+        if chat {
+            self.chat += 1;
+        }
+        *self
+    }
+
+    /// Whether the load that started at `revision` still publishes the
+    /// windows' list and the open chat's: (windows, chat).
+    pub(super) fn current(self, revision: Self) -> (bool, bool) {
+        (self.windows == revision.windows, self.chat == revision.chat)
+    }
+}
+
+pub(super) async fn scheduled_page() -> anyhow::Result<(TeamsClient, Value)> {
+    let client = TeamsClient::new().await?;
+    let page = api::drafts::page(&client).await?;
+    Ok((client, page))
+}
+
+/// The channels the thread windows show, each window classified once
+/// (`is_channel`: a `@thread.tacv2` channel, or a legacy `@thread.skype`
+/// one the teams list names, `is_channel_conversation`).
+pub(super) fn window_channels(
+    windows: &[String],
+    is_channel: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    windows
+        .iter()
+        .map(|key| window_channel(key))
+        .filter(|channel| is_channel(channel))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Whether a scheduled message in `conversation` is shown: in the open
+/// `chat`, or in one of the `channels` thread windows show
+/// ([`window_channels`]).
+pub(super) fn displayed(conversation: &str, chat: Option<&str>, channels: &[String]) -> bool {
+    chat.is_some_and(|id| in_conversation(conversation, id))
+        || channels.iter().any(|c| in_conversation(conversation, c))
+}
+
+pub(super) fn scheduled_json(
+    list: &[Scheduled],
+    chat: Option<&str>,
+    channels: &[String],
+) -> String {
+    let shown: Vec<_> = list
+        .iter()
+        .filter(|s| displayed(&s.conversation, chat, channels))
+        .collect();
+    serde_json::to_string(&shown).unwrap_or_else(|_| "[]".into())
+}
+
+pub(super) async fn localize_scheduled(client: &TeamsClient, list: &mut [Scheduled]) {
+    use futures::StreamExt;
+    futures::stream::iter(list.iter_mut())
+        .for_each_concurrent(LOCALIZE_AT_ONCE, |s| {
+            localize_message(client, &mut s.message)
+        })
+        .await;
+}
 
 /// The next message's delivery option as Teams sends it: "high" or
 /// "urgent", anything else none ("").
@@ -86,6 +167,78 @@ pub(crate) fn clear_channel_unread(teams: &mut Value, ids: &[String]) -> bool {
         }
     }
     changed
+}
+
+pub(super) fn call_chat_name(chats: &[Value], id: &str) -> Option<String> {
+    let row = chats.iter().find(|c| c["id"].as_str() == Some(id))?;
+    row.get("name")
+        .or_else(|| row.get("title"))?
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// The peer's most recent usable byline, not simply the last person to speak.
+/// Match the participant encoded in the direct chat ID before trusting a name.
+fn from_timeline(chat: &str, owner: &str, bot: bool, messages: &[MessageView]) -> Option<String> {
+    let oid = teams_cli::identity::work_object_id(owner)?;
+    let peer = outgoing::callee_mri_for_chat(chat, oid)?;
+    if peer.eq_ignore_ascii_case(owner) {
+        return None;
+    }
+    // The chat ID has only the GUID. A bot's byline uses 28:, not 8:orgid:.
+    let peer = if bot {
+        format!("28:{}", teams_cli::identity::work_object_id(&peer)?)
+    } else {
+        peer
+    };
+    messages.iter().rev().find_map(|m| {
+        let name = m.sender.trim();
+        (!m.deleted
+            && !m.mine
+            && m.kind == "message"
+            && m.sender_mri.eq_ignore_ascii_case(&peer)
+            && !name.is_empty())
+        .then(|| name.to_owned())
+    })
+}
+
+pub(super) fn fill_unresolved(
+    rows: &mut [Value],
+    chat: &str,
+    owner: &str,
+    messages: &[MessageView],
+) -> Option<String> {
+    let row = rows.iter_mut().find(|row| {
+        row["id"] == chat && row["isGroup"] == false && row["nameUnresolved"] == true
+    })?;
+    let title = from_timeline(chat, owner, row["bot"] == true, messages)?;
+    row["name"] = Value::String(title.clone());
+    row["nameUnresolved"] = Value::Bool(false);
+    Some(title)
+}
+
+fn fill_cached_title(chat: &mut api::ChatInfo, owner: &str, messages: &[MessageView]) {
+    if let Some(title) = from_timeline(&chat.id, owner, chat.bot, messages) {
+        chat.name = title;
+        chat.name_unresolved = false;
+    }
+}
+
+/// Read cached timelines in one blocking job, never on a Tokio worker.
+pub(super) async fn recover_cached_titles(
+    mut chats: Vec<teams_cli::api::ChatInfo>,
+    owner: Option<String>,
+) -> Result<Vec<teams_cli::api::ChatInfo>, tokio::task::JoinError> {
+    let Some(owner) = owner else { return Ok(chats) };
+    tokio::task::spawn_blocking(move || {
+        for chat in chats.iter_mut().filter(|c| c.name_unresolved) {
+            if let Some(timeline) = crate::timeline_cache::load(&chat.id, &owner) {
+                fill_cached_title(chat, &owner, &timeline);
+            }
+        }
+        chats
+    })
+    .await
 }
 
 /// When a message (as the chat service lists it) arrived: its arrival
@@ -251,9 +404,92 @@ pub(crate) fn settle_message_changes(
 }
 
 #[cfg(test)]
+mod direct_title_tests;
+
+#[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn localize_only_the_open_chat_and_channel_windows() {
+        let windows = [
+            "win:19:channel@thread.tacv2;messageid=1".into(),
+            "win:chat".into(),
+        ];
+        let channels = window_channels(&windows, |c| c.ends_with("@thread.tacv2"));
+        assert_eq!(channels, ["19:channel@thread.tacv2"]);
+        assert!(displayed("chat", Some("chat"), &channels));
+        assert!(displayed(
+            "19:channel@thread.tacv2;messageid=1",
+            None,
+            &channels
+        ));
+        assert!(!displayed("chat", None, &channels));
+        assert!(!displayed("chat2", Some("chat"), &channels));
+        // A legacy channel's window counts when the teams list names it
+        // (is_channel_conversation, #404); a group chat's never does. Each
+        // window is asked once, not once per draft (Codex on #504).
+        let legacy = [
+            "win:19:legacy@thread.skype".into(),
+            "win:19:group@thread.skype".into(),
+        ];
+        let asked = std::cell::Cell::new(0);
+        let channels = window_channels(&legacy, |c| {
+            asked.set(asked.get() + 1);
+            c == "19:legacy@thread.skype"
+        });
+        assert_eq!(asked.get(), 2);
+        assert!(displayed("19:legacy@thread.skype", None, &channels));
+        assert!(!displayed("19:group@thread.skype", None, &channels));
+    }
+
+    #[test]
+    fn window_refresh_keeps_the_chat_downloads_current() {
+        let mut loads = ScheduledLoads::default();
+        let first = loads.publish(true);
+        let windows = loads.publish(false);
+        assert_eq!(first.chat, windows.chat);
+        assert_ne!(first.windows, windows.windows);
+        // A load started later supersedes from its start, before its page
+        // arrives (Codex on #504): a window-only one the windows' part, a
+        // chat's one both.
+        assert_eq!(loads.current(first), (false, true));
+        assert_eq!(loads.current(windows), (true, true));
+        loads.publish(true);
+        assert_eq!(loads.current(first), (false, false));
+        assert_eq!(loads.current(windows), (false, false));
+    }
+
+    #[tokio::test]
+    async fn scheduled_inline_picture_gets_a_local_path() {
+        use teams_cli::test_support::{ME_OID, MockServer, Reply};
+
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let id = format!("0-wus-d1-{}", uuid::Uuid::new_v4().simple());
+        let url = format!("https://us-api.asm.skype.com/v1/objects/{id}/views/imgo");
+        let png = b"\x89PNG\r\n\x1a\n-scheduled";
+        server.on("GET", &url, move |_| {
+            Reply::bytes(200, "image/png", png.to_vec())
+        });
+        let me = format!("8:orgid:{ME_OID}");
+        let page = json!({"drafts": [{
+            "id": "1794321304556", "draftType": "ScheduledDraft",
+            "innerThreadId": "19:c@thread.v2", "draftDetails": {"sendAt": "1794326400000"},
+            "messagetype": "RichText/Html", "from": format!("https://x/contacts/{me}"),
+            "content": format!(r#"<p><img src="{url}" itemtype="http://schema.skype.com/AMSImage" width="320" height="180" alt="image" itemid="{id}"></p>"#)
+        }]});
+        let mut list = api::scheduled::scheduled_from(&page, &me, "Me");
+        assert!(list[0].message.images[0].local_path.is_empty());
+        localize_scheduled(&client, &mut list).await;
+        let local = &list[0].message.images[0].local_path;
+        let path = local.strip_prefix("file://").unwrap();
+        assert!(path.ends_with(&id));
+        let bytes = std::fs::read(path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(bytes.as_slice(), png);
+    }
 
     // TASK-0890: every RSVP word the app's QML and the harness's meeting
     // check send is one api::calendar::respond takes (the check sent

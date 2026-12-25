@@ -86,7 +86,7 @@ Popup {
         }
         Item {
             width: 290; height: 5
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: -5; width: 300; height: 0.67; color: chatNotifyFlyout.th.divider }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: -5; width: 300; height: chatNotifyFlyout.th.tableBorder; color: chatNotifyFlyout.th.divider }
         }
         Rectangle {
             id: nCustom

@@ -10,11 +10,14 @@
 # The release AppImage, unpacked to /usr/lib/ost: OST with the Qt, QtWebEngine,
 # FFmpeg and WebRTC audio processing libraries it was built with. The system
 # provides glibc, the C++ runtime, the graphics stack, PipeWire, PulseAudio
-# and ALSA clients, D-Bus, systemd, Wayland, X11 and OpenSSL.
+# and ALSA clients, D-Bus, systemd, Wayland, X11 and OpenSSL 3 (by soname,
+# so a later openssl 4 with a separate OpenSSL 3 package still works; the
+# AppImage's own copy for systems without it, usr/lib/openssl3, isn't
+# installed).
 
 pkgname=ost-bin
 _name=ost
-pkgver=0.6.0
+pkgver=0.6.6
 pkgrel=1
 pkgdesc='Native Linux desktop client for Microsoft Teams: chat, channels, calls and meetings, calendar and files (unofficial, prebuilt)'
 arch=('x86_64')
@@ -32,6 +35,7 @@ depends=(
   'gmp'
   'harfbuzz'
   'hicolor-icon-theme'
+  'libcrypto.so=3-64'
   'libdrm'
   'libgcc'
   'libglvnd'
@@ -39,11 +43,11 @@ depends=(
   'libpipewire'
   'libpulse'
   'libsm'
+  'libssl.so=3-64'
   'libstdc++'
   'libx11'
   'libxcb'
   'mesa'
-  'openssl'
   'vulkan-icd-loader'
   'wayland'
   'zlib'
@@ -89,6 +93,9 @@ package() {
   install -Dm644 "$dir/share/ost/udev/70-ost-hid-telephony.rules" "$pkgdir/usr/lib/udev/rules.d/70-ost-hid-telephony.rules"
   install -Dm755 "$dir/share/ost/udev/ost-hid-telephony" "$pkgdir/usr/lib/udev/ost-hid-telephony"
   rm -rf "$dir/share/ost/udev"
+  # The AppImage's OpenSSL 3 for systems without one: the system's comes by
+  # the depends above, and nothing here loads the copy.
+  rm -rf "$dir/lib/openssl3"
   # Commands. The binaries find their libraries, Qt plugins and QML beside
   # their real path (RUNPATH $ORIGIN/../lib and qt.conf).
   install -d "$pkgdir/usr/bin"

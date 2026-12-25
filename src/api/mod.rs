@@ -73,6 +73,7 @@ pub mod meeting_branding;
 pub mod meeting_copilot;
 pub mod meeting_notes;
 pub mod meeting_options;
+pub mod meeting_wake;
 pub mod messages;
 pub mod missing;
 pub mod msgactions;
@@ -106,6 +107,7 @@ pub mod sharing;
 pub mod smart_replies;
 pub mod store;
 pub mod store_content;
+pub mod style_my_room;
 pub mod tab_add;
 pub mod tabs;
 pub mod team_create;
@@ -126,9 +128,10 @@ use anyhow::Result;
 
 // Re-export data types for TUI integration
 pub use chat::{
-    ChatInfo, ChatRefused, MessageInfo, RsvpMode, RsvpSettings, bot_chat, cfet_threads,
-    is_chat_refused, known_one_on_one_thread, meeting_chat_muted_in, note_chat_opened, rsvp_mode,
-    rsvp_settings, rsvp_settings_changed_since_list, rsvp_settings_json, set_messaging_disabled,
+    ChatInfo, ChatRefused, MeetingChatCard, MessageInfo, RsvpMode, RsvpSettings, bot_chat,
+    cfet_threads, is_chat_refused, known_one_on_one_thread, meeting_chat_card,
+    meeting_chat_card_json, meeting_chat_muted_in, note_chat_opened, rsvp_mode, rsvp_settings,
+    rsvp_settings_changed_since_list, rsvp_settings_json, set_messaging_disabled,
 };
 pub use chat_sync::{
     Community, chat_recovered, community_link, community_link_text, community_unfollow_or_leave,

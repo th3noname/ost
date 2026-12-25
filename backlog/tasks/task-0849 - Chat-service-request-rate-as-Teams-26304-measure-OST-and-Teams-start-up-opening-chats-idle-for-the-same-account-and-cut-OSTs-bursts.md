@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-17T00:37:00Z'
-updated_date: '2026-12-20T17:43:00Z'
+updated_date: '2026-12-23T14:13:00Z'
 labels:
   - parity
   - performance
@@ -66,6 +66,10 @@ Built so far (the #671 PR):
 - Correction (2026-12-19 16:00 UTC): Teams' count for the ten opens is 11, not 22. The recorder attached to some targets twice in `record` mode, so each request was logged twice; cmp849.py now counts a request once per target and millisecond, and the recorder attaches once. Start-up (record-launch) and idle were not affected.
 
 - Correction (2026-12-20): the three second rounds in the 13:20 opens came from the measuring harness. Its js command ran as a QML binding and selected the chat again (#796). So about 15 of OST's 89 requests were harness-made. docs/perf says so.
+
+2026-12-23 13:21-13:39 UTC, testpc1, OST Test 3, chat-service requests from the client's debug log: main 2b0b7cbe9, a start with a profile signed in minutes before (warm): 40 in the first 120 s, all in the first 10 s (12 conversation pages, 11 thread reads, 10 message pages, one user properties read), no 429. The 0.6.x line (0.6.3 plus local fixes) on a fresh sign-in: 137 in 120 s, 135 in the first 20 s, 113 of them thread reads for 66 conversations; a 429 after 16 s (144 s hold). Main's fresh sign-in (15 in 120 s, #764) wasn't measured again.
+
+Correction to the 13:21 count above: the client logs "Chat GET" before the chat gate, so the 0.6.x line's 137 lines include calls the gate refused locally during its hold and never sent. Of the 113 thread lines, 62 fell inside the hold; 51 thread reads reached the service.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

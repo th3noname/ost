@@ -33,6 +33,13 @@ Usage:
       section in Keep a Changelog's order; entries already in Unreleased
       first, then the fragments by pull request number, then by task;
       duplicates once), empty Unreleased, and delete the fragments
+  tools/ci/changelog.py released [--warn]
+      release.yml's version job: a tag's tree has no fragments left (its
+      release assembled them all). Names each file left in changelog.d/
+      and fails; with --warn (a dry run on a branch) only warns. (check
+      lets a version whose section already exists keep fragments, for a
+      release branch merged back into main; a fragment that reached a
+      release's tree after its bump was assembled is caught here instead.)
 """
 
 import argparse
@@ -138,6 +145,16 @@ def read_fragments(folder):
     return found, problems
 
 
+def left_over(folder):
+    """The files in the folder a release should have assembled: every
+    fragment, and any file that isn't a well-formed one (read_fragments'
+    definition), by name."""
+    found, problems = read_fragments(folder)
+    names = {f"{i}.{section}.md" for section, items in found.items() for i, _ in items}
+    names |= {p.split(": ", 1)[0].split("/", 1)[1] for p in problems}
+    return sorted(names)
+
+
 def split_changelog(text):
     """(head through the Unreleased heading, Unreleased's body lines, the
     rest from the next version heading)."""
@@ -193,6 +210,11 @@ def build_section(version, date, fragments, legacy):
     return [f"## [{version}] - {date}", ""] + lines
 
 
+def has_section(line, version):
+    """Whether `line` is version's "## [version]" heading."""
+    return line.strip() == f"## [{version}]" or line.startswith(f"## [{version}] ")
+
+
 def assemble(root, version, date, write=True):
     """CHANGELOG.md with the new section; when write, saved, and the
     fragments deleted. Returns the section's text."""
@@ -204,7 +226,7 @@ def assemble(root, version, date, write=True):
         raise Problem("\n".join(problems))
     path = root / CHANGELOG
     head, body, rest = split_changelog(path.read_text(encoding="utf-8"))
-    if any(ln.strip() == f"## [{version}]" or ln.startswith(f"## [{version}] ") for ln in rest):
+    if any(has_section(ln, version) for ln in rest):
         raise Problem(f"{CHANGELOG} already has a {version} section")
     section = build_section(version, date, fragments, unreleased_entries(body))
     if not section:
@@ -215,6 +237,20 @@ def assemble(root, version, date, write=True):
             if NAME.match(f.name):
                 f.unlink()
     return "\n".join(section)
+
+
+def summary_reminder(version, date):
+    """What assemble says when it's done. The section it writes has no
+    summary yet, and the release can't go without one: release.yml's version
+    job stops it (tools/ci/changelog-summary.mjs), since the release page
+    opens with that paragraph (TASK-1009)."""
+    return (
+        f"\nwrote {CHANGELOG}'s {version} section and deleted the fragments.\n"
+        f"NEXT, REQUIRED: write the release's summary, one paragraph right under \"## [{version}] - {date}\" "
+        "and above its first list or ### heading, then read the section through and commit.\n"
+        "The release page opens with that paragraph, and without it release.yml stops the release. "
+        f"Check it with: node tools/ci/changelog-summary.mjs {version} HEAD"
+    )
 
 
 def git(root, *args):
@@ -271,7 +307,12 @@ def check(root, base):
     old_cargo = git(root, "show", f"{base}:Cargo.toml")
     new_version = version_of((root / "Cargo.toml").read_text(encoding="utf-8"))
     if old_cargo.returncode == 0 and new_version and version_of(old_cargo.stdout) != new_version:
-        if any(fragments.values()):
+        # A release branch merged back (release/0.6.1 into main) brings its
+        # version with its section, assembled there: the fragments left are
+        # the next release's.
+        _, _, rest = split_changelog((root / CHANGELOG).read_text(encoding="utf-8"))
+        assembled = any(has_section(ln, new_version) for ln in rest)
+        if any(fragments.values()) and not assembled:
             problems.append(
                 f"this pull request changes the version to {new_version} but {FRAGMENTS}/ still has fragments: "
                 f"run tools/ci/changelog.py assemble {new_version} and commit the result"
@@ -292,6 +333,8 @@ def main(argv=None):
     a = sub.add_parser("assemble", parents=[common])
     a.add_argument("version")
     a.add_argument("--date", default=datetime.date.today().isoformat())
+    r = sub.add_parser("released", parents=[common])
+    r.add_argument("--warn", action="store_true", help="only warn (a dry run on a branch)")
     args = ap.parse_args(argv)
     try:
         if args.cmd == "check":
@@ -301,17 +344,25 @@ def main(argv=None):
             if problems:
                 return 1
             print(f"changelog: fine ({sum(1 for _ in Path(args.root, FRAGMENTS).glob('*.*.md'))} fragments)")
+        elif args.cmd == "released":
+            left = left_over(Path(args.root, FRAGMENTS))
+            kind = "warning" if args.warn else "error"
+            if left:
+                msg = (
+                    f"{len(left)} changelog fragment{'' if len(left) == 1 else 's'} left in {FRAGMENTS}/, "
+                    f"not in any release's section: {', '.join(left)}. Run tools/ci/changelog.py assemble "
+                    "VERSION on the release's bump and commit it"
+                )
+                print(f"::{kind}::{msg}" if os.environ.get("GITHUB_ACTIONS") == "true" else f"{kind}: {msg}")
+                return 0 if args.warn else 1
+            print(f"changelog: no fragments left in {FRAGMENTS}/")
         elif args.cmd == "preview":
             print(assemble(args.root, args.version, datetime.date.today().isoformat(), write=False))
         else:
             if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.date):
                 raise Problem(f"date '{args.date}' isn't YYYY-MM-DD")
             print(assemble(args.root, args.version, args.date))
-            print(
-                f"\nwrote {CHANGELOG}'s {args.version} section and deleted the fragments; review it, add the "
-                "release's summary above its sections if it needs one, and commit",
-                file=sys.stderr,
-            )
+            print(summary_reminder(args.version, args.date), file=sys.stderr)
     except Problem as e:
         print(f"changelog: {e}", file=sys.stderr)
         return 1

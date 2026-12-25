@@ -223,7 +223,7 @@ QtObject {
     }
     property string rcLastState: ""
     function rcRun(cmd, arg) {
-        if (cmd === "call") { rail.current = "chat"; window.callAfterOpen = true; chatBackend.openChatWith(arg, "") }
+        if (cmd === "call") { rail.current = "chat"; window.callInOneOnOne(arg, "") }
         else if (cmd === "accept") callBackend.acceptCall(false)
         else if (cmd === "acceptwaiting") window.acceptWaitingCall(arg === "video")
         else if (cmd === "declinewaiting") callBackend.declineWaitingCall()
@@ -250,7 +250,12 @@ QtObject {
         else if (cmd === "control") { callWindow.runControl(arg); console.warn("RC control", arg, callWindow.side); var ap = callWindow.appsPaneForTest(); if (ap) Qt.callLater(() => console.warn("RC apps", ap.stateForTest())) }
         // A Meet now of your own (nobody invited): "meetnow" makes it,
         // "joinmeetnow" joins it, camera, mic and audio off.
-        else if (cmd === "meetnow") { needCalendar().meetNowForTest.linkOnly = true; needCalendar().meetNowForTest.link = ""; calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: arg || "OST TEST meet now" })) }
+        else if (cmd === "meetnow") { const d = needCalendar().meetNowForTest; d.link = ""; d.sentIn = d.panel; calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: arg || "OST TEST meet now", start: false })) }
+        // Calendar > Meet now's own panel (TASK-0976): "meetnowpanel" opens it
+        // and presses Get a link to share; "meetnowstart" presses Start
+        // meeting (with a link: that meeting). RC meetnow-panel lines.
+        else if (cmd === "meetnowpanel") { const d = needCalendar().meetNowForTest; d.openFresh(); if (arg && d.meetNameRef) d.meetNameRef.text = arg; console.warn("RC meetnow-panel get-link", d.pressGetLink()) }
+        else if (cmd === "meetnowstart") { const d = needCalendar().meetNowForTest; console.warn("RC meetnow-panel start", d.link ? "with link" : "no link", d.pressStart()) }
         else if (cmd === "joinmeetnow") {
             var link = needCalendar().meetNowForTest.link
             console.warn("RC joinmeetnow", link ? "link" : "no link")
@@ -735,8 +740,7 @@ QtObject {
         onTriggered: {
             harness.outStarted = true
             rail.current = "chat"
-            window.callAfterOpen = true
-            chatBackend.openChatWith(harness.callPersonOid, "")
+            window.callInOneOnOne(harness.callPersonOid, "")
         }
     },
 

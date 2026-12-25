@@ -6,7 +6,8 @@
 // of its text, so a binding the generator rewrote (theme. -> <root id>.th.)
 // has a new id. This moves each such entry to its binding's new id, keeping
 // its reason, when the binding is the same one apart from that rewrite
-// (TASK-0666). Anything else stays for a person to review.
+// (TASK-0666), or apart from the backends read through the Backends registry
+// (TASK-0846). Anything else stays for a person to review.
 //
 //   node tools/qml/remap_rich_text_ids.mjs [git ref the files were typed from, default HEAD]
 //
@@ -24,12 +25,19 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const QML = join(ROOT, "desktop/qml");
 const ALLOW = join(ROOT, "desktop/tests/qml_rich_text_allow.mjs");
 
-/// A binding's text with the typed theme read back as the window's: what it
-/// was before the generator, for one written either way.
+/// The Backends registry's members (TASK-0846) and the names Main.qml gives
+/// the same backends.
+const BACKENDS = { core: "backend", chat: "chatBackend", call: "callBackend", settings: "settingsBackend",
+  files: "filesBackend", appHost: "appHostBackend", calendar: "calendarBackend" };
+
+/// A binding's text with the typed theme read back as the window's, and the
+/// backends read through the Backends registry back as Main.qml's names:
+/// what it was before the typing, for one written either way.
 export function untyped(text) {
   return text
     .replace(/(?<![\w.$])\w+\.thm?\.(?=\w)/g, "theme.")
-    .replace(/(?<![\w.$])\w+\.thm?(?![\w.$])/g, "theme");
+    .replace(/(?<![\w.$])\w+\.thm?(?![\w.$])/g, "theme")
+    .replace(/(?<![\w.$])Backends\.(core|chat|call|settings|files|appHost|calendar)(?![\w$])/g, (_, m) => BACKENDS[m]);
 }
 
 /// [[file, old id, new id, new text]] for the stale entries whose binding is in

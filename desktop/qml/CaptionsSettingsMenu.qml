@@ -119,7 +119,7 @@ Popup {
     }
     component Divider: Item {
         width: parent.width; height: 8.67
-        Rectangle { y: 4; x: -root.padding - 1; width: root.width + 2; height: 0.67; color: root.th.divider }
+        Rectangle { y: 4; x: -root.padding - 1; width: root.width + 2; height: root.th.tableBorder; color: root.th.divider }
     }
 
     contentItem: Column {

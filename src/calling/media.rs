@@ -34,7 +34,6 @@ pub struct MediaStats {
 
 /// A running media session for a single audio stream.
 pub struct MediaSession {
-    socket: Arc<UdpSocket>,
     stats: Arc<Mutex<MediaStats>>,
     /// While set, the microphone is captured but silence is sent.
     muted: Arc<AtomicBool>,
@@ -51,35 +50,10 @@ pub struct MediaSession {
 }
 
 impl MediaSession {
-    /// Create and start a new media session with ICE connectivity checks.
-    ///
-    /// Binds a UDP socket, runs ICE checks against remote candidates, then starts
-    /// the send/recv loops to the verified remote address.
-    pub async fn start_with_ice(
-        local_port: u16,
-        remote_candidates: &[ice::IceCandidate],
-        local_creds: &ice::IceCredentials,
-        remote_creds: &ice::IceCredentials,
-        local_material: &srtp::SdesKeys,
-        remote_material: &srtp::SdesKeys,
-    ) -> Result<Self> {
-        let bind_addr = format!("0.0.0.0:{}", local_port);
-        let socket = UdpSocket::bind(&bind_addr)
-            .await
-            .with_context(|| format!("Failed to bind UDP socket on {}", bind_addr))?;
-        Self::start_with_ice_on(
-            socket,
-            remote_candidates,
-            local_creds,
-            remote_creds,
-            local_material,
-            remote_material,
-        )
-        .await
-    }
-
-    /// [`Self::start_with_ice`] on a socket bound already (the port an
-    /// answer named).
+    /// Start a media session on a socket bound already (the port an
+    /// answer named): ICE checks against the remote candidates (the best
+    /// candidate if they fail), then the send and receive loops to the
+    /// verified address.
     pub async fn start_with_ice_on(
         socket: UdpSocket,
         remote_candidates: &[ice::IceCandidate],
@@ -131,7 +105,7 @@ impl MediaSession {
         let stats = Arc::new(Mutex::new(MediaStats::default()));
 
         // Initialize audio devices (optional — graceful fallback to silence).
-        #[cfg(feature = "audio")]
+        #[cfg(all(feature = "audio", not(test)))]
         let (audio_capture, mic_rx) = match audio::AudioCapture::start() {
             Some((cap, rx)) => (Some(cap), Some(rx)),
             None => (None, None),
@@ -139,11 +113,15 @@ impl MediaSession {
         #[cfg(not(feature = "audio"))]
         let mic_rx: Option<std::sync::mpsc::Receiver<Vec<i16>>> = None;
 
-        #[cfg(feature = "audio")]
+        #[cfg(all(feature = "audio", not(test)))]
         let (audio_playback, spk_tx) = match audio::AudioPlayback::start() {
             Some((pb, tx)) => (Some(pb), Some(tx)),
             None => (None, None),
         };
+        // Tests open no device: the microphone and the speaker are channels
+        // the test holds.
+        #[cfg(all(feature = "audio", test))]
+        let ((audio_capture, mic_rx), (audio_playback, spk_tx)) = loop_tests::devices();
         #[cfg(not(feature = "audio"))]
         let spk_tx: Option<std::sync::mpsc::SyncSender<Vec<i16>>> = None;
 
@@ -174,7 +152,6 @@ impl MediaSession {
         };
 
         Ok(MediaSession {
-            socket,
             stats,
             muted,
             send_handle: Some(send_handle),
@@ -184,101 +161,6 @@ impl MediaSession {
             #[cfg(feature = "audio")]
             _audio_playback: audio_playback,
         })
-    }
-
-    /// Create and start a new media session (no ICE checks, direct send to remote).
-    ///
-    /// - `local_port`: UDP port to bind on (0 for auto-assign).
-    /// - `remote_addr`: Remote peer's RTP address (from ICE candidate selection).
-    /// - `local_material`: Our SRTP keying material (from our SDP answer).
-    /// - `remote_material`: Remote SRTP keying material (from their SDP offer).
-    pub async fn start(
-        local_port: u16,
-        remote_addr: SocketAddr,
-        local_material: &srtp::SrtpKeyingMaterial,
-        remote_material: &srtp::SrtpKeyingMaterial,
-    ) -> Result<Self> {
-        let bind_addr = format!("0.0.0.0:{}", local_port);
-        let socket = UdpSocket::bind(&bind_addr)
-            .await
-            .with_context(|| format!("Failed to bind UDP socket on {}", bind_addr))?;
-
-        let local_addr = socket.local_addr()?;
-        tracing::info!(
-            "Media session bound to {}, remote: {}",
-            local_addr,
-            remote_addr
-        );
-
-        let srtp_ctx = srtp::create_context(local_material, remote_material)?;
-
-        // Generate a random-ish SSRC from uuid
-        let ssrc = {
-            let id = uuid::Uuid::new_v4();
-            let bytes = id.as_bytes();
-            u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
-        };
-
-        let socket = Arc::new(socket);
-        let srtp_ctx = Arc::new(Mutex::new(srtp_ctx));
-        let stats = Arc::new(Mutex::new(MediaStats::default()));
-
-        // Initialize audio devices (optional — graceful fallback to silence).
-        #[cfg(feature = "audio")]
-        let (audio_capture, mic_rx) = match audio::AudioCapture::start() {
-            Some((cap, rx)) => (Some(cap), Some(rx)),
-            None => (None, None),
-        };
-        #[cfg(not(feature = "audio"))]
-        let mic_rx: Option<std::sync::mpsc::Receiver<Vec<i16>>> = None;
-
-        #[cfg(feature = "audio")]
-        let (audio_playback, spk_tx) = match audio::AudioPlayback::start() {
-            Some((pb, tx)) => (Some(pb), Some(tx)),
-            None => (None, None),
-        };
-        #[cfg(not(feature = "audio"))]
-        let spk_tx: Option<std::sync::mpsc::SyncSender<Vec<i16>>> = None;
-
-        let muted = Arc::new(AtomicBool::new(false));
-        let send_handle = {
-            let socket = socket.clone();
-            let srtp_ctx = srtp_ctx.clone();
-            let stats = stats.clone();
-            tokio::spawn(send_loop(
-                socket,
-                remote_addr,
-                srtp_ctx,
-                ssrc,
-                stats,
-                mic_rx,
-                muted.clone(),
-            ))
-        };
-
-        let recv_handle = {
-            let socket = socket.clone();
-            let srtp_ctx = srtp_ctx.clone();
-            let stats = stats.clone();
-            tokio::spawn(recv_loop(socket, srtp_ctx, stats, spk_tx))
-        };
-
-        Ok(MediaSession {
-            socket,
-            stats,
-            muted,
-            send_handle: Some(send_handle),
-            recv_handle: Some(recv_handle),
-            #[cfg(feature = "audio")]
-            _audio_capture: audio_capture,
-            #[cfg(feature = "audio")]
-            _audio_playback: audio_playback,
-        })
-    }
-
-    /// Get the local port this session is bound to.
-    pub fn local_port(&self) -> Result<u16> {
-        Ok(self.socket.local_addr()?.port())
     }
 
     /// Mute or unmute the microphone. Muted sessions keep sending silence,
@@ -421,28 +303,13 @@ pub struct VideoStats {
 
 /// A running media session for a video stream.
 pub struct VideoMediaSession {
-    socket: Arc<UdpSocket>,
     stats: Arc<Mutex<VideoStats>>,
     send_handle: Option<tokio::task::JoinHandle<()>>,
     recv_handle: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl VideoMediaSession {
-    /// Create and start a new video media session.
-    pub async fn start(
-        local_port: u16,
-        remote_addr: SocketAddr,
-        local_material: &srtp::SdesKeys,
-        remote_material: &srtp::SdesKeys,
-    ) -> Result<Self> {
-        let bind_addr = format!("0.0.0.0:{}", local_port);
-        let socket = UdpSocket::bind(&bind_addr)
-            .await
-            .with_context(|| format!("Failed to bind video UDP socket on {}", bind_addr))?;
-        Self::start_on(socket, remote_addr, local_material, remote_material).await
-    }
-
-    /// [`Self::start`] on a socket bound already (the port an answer
+    /// Start a video session on a socket bound already (the port an answer
     /// named).
     pub async fn start_on(
         socket: UdpSocket,
@@ -484,17 +351,10 @@ impl VideoMediaSession {
         };
 
         Ok(VideoMediaSession {
-            socket,
-
             stats,
             send_handle: Some(send_handle),
             recv_handle: Some(recv_handle),
         })
-    }
-
-    /// Get the local port this session is bound to.
-    pub fn local_port(&self) -> Result<u16> {
-        Ok(self.socket.local_addr()?.port())
     }
 
     /// Get current video statistics.
@@ -663,76 +523,6 @@ async fn video_recv_loop(
     }
 }
 
-/// Receive loop: receive UDP packets, try to decrypt SRTP, decode and play audio.
-async fn recv_loop(
-    socket: Arc<UdpSocket>,
-    srtp_ctx: Arc<Mutex<srtp::SrtpContext>>,
-    stats: Arc<Mutex<MediaStats>>,
-    spk_tx: Option<std::sync::mpsc::SyncSender<Vec<i16>>>,
-) {
-    let mut buf = [0u8; 2048];
-
-    tracing::info!("Media recv loop started");
-
-    loop {
-        match socket.recv_from(&mut buf).await {
-            Ok((len, from)) => {
-                let data = &buf[..len];
-
-                // This session sends no ICE checks, so no STUN response can
-                // answer one of ours: none counts, and none reaches SRTP.
-                if super::ice::is_stun_message(data) {
-                    tracing::trace!("Unsolicited STUN from {}", from);
-                    continue;
-                }
-
-                // Try SRTP decrypt
-                let mut ctx = srtp_ctx.lock().await;
-                match srtp::unprotect(&mut ctx, data) {
-                    Ok(rtp_data) => {
-                        if let Ok(pkt) = rtp::decode(&rtp_data) {
-                            let mut s = stats.lock().await;
-                            s.packets_received += 1;
-                            s.bytes_received += rtp_data.len() as u64;
-                            s.last_seq = pkt.sequence_number;
-                            s.last_timestamp = pkt.timestamp;
-
-                            if s.packets_received % 250 == 1 {
-                                tracing::info!(
-                                    "Recv audio: seq={}, ts={}, pt={}, payload={} bytes (total: {} pkts)",
-                                    pkt.sequence_number,
-                                    pkt.timestamp,
-                                    pkt.payload_type,
-                                    pkt.payload.len(),
-                                    s.packets_received
-                                );
-                            }
-                            drop(s);
-
-                            // Decode PCMU and send to speaker.
-                            if let Some(ref tx) = spk_tx {
-                                let samples: Vec<i16> = pkt
-                                    .payload
-                                    .iter()
-                                    .map(|&b| rtp::ulaw_to_linear(b))
-                                    .collect();
-                                let _ = tx.try_send(samples);
-                            }
-                        }
-                    }
-                    Err(_) => {
-                        tracing::trace!("Could not decrypt packet from {} ({} bytes)", from, len);
-                    }
-                }
-            }
-            Err(e) => {
-                tracing::warn!("UDP recv error: {:#}", e);
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-        }
-    }
-}
-
 /// Receive loop that also responds to incoming STUN binding requests.
 ///
 /// This is used when ICE is active — the peer continues sending STUN checks
@@ -814,42 +604,6 @@ async fn recv_loop_with_stun(
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
         }
-    }
-}
-
-#[cfg(test)]
-#[cfg_attr(ost_coverage, coverage(off))]
-mod tests {
-    use super::*;
-
-    fn test_material() -> srtp::SrtpKeyingMaterial {
-        let key: [u8; 16] = std::array::from_fn(|i| (i + 1) as u8);
-        let salt: [u8; 14] = std::array::from_fn(|i| (i + 17) as u8);
-        srtp::SrtpKeyingMaterial {
-            master_key: key,
-            master_salt: salt,
-            tag: 2,
-        }
-    }
-
-    #[tokio::test]
-    async fn test_media_session_binds() {
-        // Use a non-routable address so send_loop just drops packets
-        let remote: SocketAddr = "192.0.2.1:9999".parse().unwrap();
-        let mat = test_material();
-
-        let mut session = MediaSession::start(0, remote, &mat, &mat).await.unwrap();
-        let port = session.local_port().unwrap();
-        assert!(port > 0);
-
-        // Let it run briefly
-        tokio::time::sleep(Duration::from_millis(50)).await;
-
-        let stats = session.stats().await;
-        // Should have sent at least 1 packet in 50ms (20ms interval)
-        assert!(stats.packets_sent >= 1, "sent: {}", stats.packets_sent);
-
-        session.stop().await;
     }
 }
 

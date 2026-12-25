@@ -4,6 +4,7 @@ title: Notification sounds use the speaker chosen after start-up
 status: To Do
 assignee: []
 created_date: '2026-12-10T03:01:00Z'
+updated_date: '2026-12-24T06:06:00Z'
 labels:
   - desktop
   - audio
@@ -21,3 +22,9 @@ NotificationBanners reads Settings ▸ Devices' speakerDevice once, when its aud
 - [ ] #1 A banner sound plays on the speaker chosen in Settings ▸ Devices without a restart
 - [ ] #2 The ringers and banner sounds pick the same device for the same setting
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Closing sweep 2026-12-24: code on main (195c14c44, 40d208fbb), not proven: #1 no test or recorded run of a banner sound changing speaker without a restart; #2 no test, and the ringer reads the speaker once (Main.qml:1522-1531, Loader never reset), so after the first ring ringer and banners can use different devices.
+<!-- SECTION:NOTES:END -->

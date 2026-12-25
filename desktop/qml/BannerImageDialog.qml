@@ -6,7 +6,6 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import QtQuick.Shapes
-import QtCore
 
 // Add a background image (the announcement banner's Upload an image;
 // Teams' dialog, measured on winpc 2026-11-09): 918 wide, padding 27 32 32,
@@ -30,6 +29,11 @@ Popup {
     readonly property Theme th: theme
     onAboutToShow: inside.active = true
     property url source: ""
+    // Where the cropped picture goes: asked for with pathWanted, which sets
+    // it (ComposeBox: chatBackend's newPicturePath, this profile's own
+    // folder), or "" when it can't be made.
+    property string outPath: ""
+    signal pathWanted()
     property real zoom: 1
     property real panX: 0
     property real panY: 0
@@ -266,8 +270,12 @@ Popup {
         const per = 1 / (fit * zoom)
         let w = Math.round(frameW * per), h = Math.round(frameH * per)
         if (w > 4096) { h = Math.round(h * 4096 / w); w = 4096 }
-        const dir = String(StandardPaths.writableLocation(StandardPaths.CacheLocation)).replace(/^file:\/\//, "")
-        const out = dir + "/announcement-" + Date.now() + ".png"
+        // (In this profile's own folder, owner-only: the shared cache is
+        // cleaned at another profile's sign-out.)
+        dlg.outPath = ""
+        dlg.pathWanted()
+        const out = dlg.outPath
+        if (!out) return
         cropper.visible = true
         cropper.grabToImage(r => {
             cropper.visible = false

@@ -84,7 +84,7 @@ Popup {
         border.color: root.error ? root.th.danger : root.th.stroke; border.width: root.error ? 1 : 0.67
         Rectangle {
             anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
-            width: parent.width - 2; height: field.activeFocus ? 2 : 0.67
+            width: parent.width - 2; height: field.activeFocus ? 2 : root.th.tableBorder
             color: root.error ? root.th.danger : field.activeFocus ? root.th.brand : root.th.textSecondary
         }
         TextInput {

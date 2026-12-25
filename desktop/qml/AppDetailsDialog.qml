@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' app details dialog (app-details-northstar-dialog), measured on
@@ -39,7 +40,7 @@ Popup {
     signal backToStore()
     /// The app was added to `addTo` (the Add's result).
     signal addedTo(var result)
-    readonly property var adding: { const a = appHostBackend.appAddedJson ? JSON.parse(appHostBackend.appAddedJson) : null; return a && a.app === appId ? a : null }
+    readonly property var adding: { const a = Backends.appHost.appAddedJson ? JSON.parse(Backends.appHost.appAddedJson) : null; return a && a.app === appId ? a : null }
     modal: true; focus: true
     width: Math.min(899, (parent ? parent.width : 899) - 32)
     height: Math.min(564, (parent ? parent.height : 564) - 32)
@@ -58,15 +59,15 @@ Popup {
     property string sort: "recent"
     property int rating: 0
 
-    readonly property var info: { const r = appHostBackend.appDetailsJson ? JSON.parse(appHostBackend.appDetailsJson) : null; return r && r.app === appId ? r : null }
+    readonly property var info: { const r = Backends.appHost.appDetailsJson ? JSON.parse(Backends.appHost.appDetailsJson) : null; return r && r.app === appId ? r : null }
     readonly property var d: info && info.details ? info.details : null
-    readonly property var revs: { const r = appHostBackend.appReviewsJson ? JSON.parse(appHostBackend.appReviewsJson) : null; return r && r.app === appId ? r : null }
-    readonly property var similar: { const r = appHostBackend.appSimilarJson ? JSON.parse(appHostBackend.appSimilarJson) : null; return r && r.app === appId ? (r.apps || []) : [] }
+    readonly property var revs: { const r = Backends.appHost.appReviewsJson ? JSON.parse(Backends.appHost.appReviewsJson) : null; return r && r.app === appId ? r : null }
+    readonly property var similar: { const r = Backends.appHost.appSimilarJson ? JSON.parse(Backends.appHost.appSimilarJson) : null; return r && r.app === appId ? (r.apps || []) : [] }
     readonly property string name: d ? d.name : ""
     /// The window's theme and appHostBackend (Main.qml's ids), named once
     /// so the request code below reads them qualified.
     readonly property Theme ui: theme
-    readonly property var host: appHostBackend
+    readonly property var host: Backends.appHost
     // ---- A blocked app: Teams' Request access (TASK-0640) ----
     // Teams 26304's app details for an app your org blocks for you (its
     // code and en-us strings; docs/spec/store.md §10): an info bar, Request
@@ -120,26 +121,26 @@ Popup {
     function show(id, target) { history = []; addTo = target || null; storeBack = true; load(id); open() }
     function load(id) {
         appId = id; view = "main"; languagesOpen = false; rating = 0; justRequested = false; requestFailed = false; submitting = false; request = null; requestLoaded = false
-        appHostBackend.appDetailsLoad(id)
-        appHostBackend.appReviewsLoad(id, "highest", 2, false)
-        appHostBackend.appSimilarLoad(id)
+        Backends.appHost.appDetailsLoad(id)
+        Backends.appHost.appReviewsLoad(id, "highest", 2, false)
+        Backends.appHost.appSimilarLoad(id)
         mainFlick.contentY = 0
     }
     function addOrOpen() {
         if (root.adding && root.adding.busy) return
         if (root.blocked) { root.openRequest(); return }
         // Teams' Add: for you, and into the conversation it was opened for.
-        if (root.addTo) appHostBackend.addApp(root.appId, root.addTo.id, root.addTo.channel)
+        if (root.addTo) Backends.appHost.addApp(root.appId, root.addTo.id, root.addTo.channel)
         else if (root.d && root.d.installed) { root.openApp(root.appId, root.name); root.close() }
-        else appHostBackend.addApp(root.appId, "", false)
+        else Backends.appHost.addApp(root.appId, "", false)
     }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onAppAddedJsonChanged() {
             const a = root.adding
             if (!a || !a.ok) return
             if (root.addTo && a.conversation === root.addTo.id) { root.close(); root.addedTo(a) }
-            else if (!root.addTo) appHostBackend.appDetailsLoad(root.appId)
+            else if (!root.addTo) Backends.appHost.appDetailsLoad(root.appId)
         }
     }
     function leaveToStore() { root.close(); root.backToStore() }
@@ -150,13 +151,13 @@ Popup {
         if (view !== "main") {
             const from = view
             view = "main"
-            if (from === "reviews") appHostBackend.appReviewsLoad(appId, "highest", 2, false)
+            if (from === "reviews") Backends.appHost.appReviewsLoad(appId, "highest", 2, false)
             return
         }
         if (history.length > 0) { const h = history.slice(); const id = h.pop(); history = h; load(id) }
     }
-    function showReviews() { view = "reviews"; sort = "recent"; appHostBackend.appReviewsLoad(appId, sort, 10, false); reviewsFlick.contentY = 0 }
-    function sortReviews(s) { sort = s; appHostBackend.appReviewsLoad(appId, s, 10, false); reviewsFlick.contentY = 0 }
+    function showReviews() { view = "reviews"; sort = "recent"; Backends.appHost.appReviewsLoad(appId, sort, 10, false); reviewsFlick.contentY = 0 }
+    function sortReviews(s) { sort = s; Backends.appHost.appReviewsLoad(appId, s, 10, false); reviewsFlick.contentY = 0 }
     function showWrite() { view = "write"; rating = 0; reviewTitle.text = ""; reviewBody.text = ""; publicBox.checked = false }
     property var reportReview: null
     property string reportReason: "OffensiveContent"
@@ -167,7 +168,7 @@ Popup {
     function agreement(permissionsLink) {
         // An app's own links (its manifest): as attributes, and only ones
         // OST would open (issue #34).
-        const link = u => u ? backend.linkHref(String(u)) : ""
+        const link = u => u ? Backends.core.linkHref(String(u)) : ""
         const p = link(root.d && root.d.privacy_url), t = link(root.d && root.d.terms_url)
         return qsTr("By using %1, you agree to the <1>%2</1>, <2>%3</2>, and <3>%4</3>.").arg(root.ui.esc(root.name)).arg(qsTr("privacy policy")).arg(qsTr("terms of use")).arg(qsTr("permissions"))
             .replace("<1>", p ? '<a href="' + p + '">' : "").replace("</1>", p ? "</a>" : "")
@@ -195,7 +196,7 @@ Popup {
         color: root.ui.brandLink
         font.underline: ltHover.hovered
         HoverHandler { id: ltHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: { if (lt.url) backend.openExternal(lt.url); lt.activated() } }
+        TapHandler { onTapped: { if (lt.url) Backends.core.openExternal(lt.url); lt.activated() } }
         Accessible.role: Accessible.Link
         Accessible.name: text
     }
@@ -239,7 +240,7 @@ Popup {
         Rectangle { anchors.fill: parent; color: root.ui.quoteFill }
         Image {
             anchors.fill: parent
-            source: { backend.emoticonsVersion; return backend.appPicture(at.src) }
+            source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(at.src) }
             sourceSize: Qt.size(at.width * 2, at.height * 2)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
@@ -362,7 +363,7 @@ Popup {
         Text { x: 106; y: 21; height: 22; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.name; font.family: root.ui.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.ui.text }
         Text { x: 106; y: 43; textFormat: Text.PlainText; text: vh.subtitle; font.family: root.ui.font; font.pixelSize: 12; color: root.ui.textStrong }
         IconButton { x: 811; y: 24; icon: "dismiss-20"; tip: qsTr("Close"); onClicked: root.close() }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.ui.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.ui.tableBorder; color: root.ui.divider }
     }
     // "Powered by Microsoft AppSource | View Terms".
     // Teams' one sentence (app_details_reviews_powered_by), split at its
@@ -470,7 +471,7 @@ Popup {
                         visible: items.length >= 3
                         Repeater {
                             model: stats.items
-                            Item {
+                            Item { id: itemDel1;
                                 required property var modelData
                                 required property int index
                                 width: 201; height: 63
@@ -480,12 +481,12 @@ Popup {
                                     Row {
                                         anchors.horizontalCenter: parent.horizontalCenter
                                         spacing: 4
-                                        FluentIcon { visible: modelData.kind === "rating"; anchors.verticalCenter: parent.verticalCenter; name: "star-16"; size: 16; color: root.ui.textSecondary }
-                                        Text { textFormat: Text.PlainText; text: modelData.value; height: 20; font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ui.textSecondary }
+                                        FluentIcon { visible: itemDel1.modelData.kind === "rating"; anchors.verticalCenter: parent.verticalCenter; name: "star-16"; size: 16; color: root.ui.textSecondary }
+                                        Text { textFormat: Text.PlainText; text: itemDel1.modelData.value; height: 20; font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ui.textSecondary }
                                     }
                                     Item { width: 1; height: 4 }
                                     Repeater {
-                                        model: modelData.lines
+                                        model: itemDel1.modelData.lines
                                         Text {
                                             required property string modelData
                                             width: 75; anchors.horizontalCenter: parent.horizontalCenter
@@ -496,8 +497,8 @@ Popup {
                                         }
                                     }
                                 }
-                                HoverHandler { cursorShape: modelData.kind === "rating" ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                                TapHandler { enabled: modelData.kind === "rating"; onTapped: mainFlick.contentY = Math.min(reviewsHead.y - 24, mainFlick.contentHeight - mainFlick.height) }
+                                HoverHandler { cursorShape: itemDel1.modelData.kind === "rating" ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                TapHandler { enabled: itemDel1.modelData.kind === "rating"; onTapped: mainFlick.contentY = Math.min(reviewsHead.y - 24, mainFlick.contentHeight - mainFlick.height) }
                                 Accessible.role: Accessible.StaticText
                                 Accessible.name: modelData.value + " " + modelData.lines.join(" ")
                             }
@@ -522,7 +523,7 @@ Popup {
                         font.family: root.ui.font; font.pixelSize: 14; color: root.ui.textStrong
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
                         linkColor: root.ui.brandLink
-                        onLinkActivated: link => backend.openExternal(link)
+                        onLinkActivated: link => Backends.core.openExternal(link)
                     }
 
                     // Capabilities in Teams.
@@ -540,12 +541,12 @@ Popup {
                             spacing: 16
                             Repeater {
                                 model: root.d ? root.d.capabilities : []
-                                Item {
+                                Item { id: itemDel2;
                                     required property var modelData
                                     width: capList.width; height: 44
-                                    FluentIcon { y: 2; name: modelData.icon; size: 20; color: root.ui.textStrong }
-                                    Text { x: 32; textFormat: Text.PlainText; text: modelData.title; font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ui.text; height: 20 }
-                                    Text { x: 32; y: 24; width: parent.width - 32; textFormat: Text.PlainText; text: modelData.description; font.family: root.ui.font; font.pixelSize: 12; color: root.ui.textStrong; height: 20; elide: Text.ElideRight }
+                                    FluentIcon { y: 2; name: itemDel2.modelData.icon; size: 20; color: root.ui.textStrong }
+                                    Text { x: 32; textFormat: Text.PlainText; text: itemDel2.modelData.title; font.family: root.ui.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ui.text; height: 20 }
+                                    Text { x: 32; y: 24; width: parent.width - 32; textFormat: Text.PlainText; text: itemDel2.modelData.description; font.family: root.ui.font; font.pixelSize: 12; color: root.ui.textStrong; height: 20; elide: Text.ElideRight }
                                 }
                             }
                         }
@@ -602,7 +603,7 @@ Popup {
                             y: 46; spacing: 20
                             Repeater {
                                 model: root.d ? root.d.permissions : []
-                                Rectangle {
+                                Rectangle { id: rectangleDel1;
                                     required property var modelData
                                     width: 376; height: Math.max(120, 80 + modelData.groups.length * 28 + 12)
                                     radius: 12; color: root.ui.quoteFill
@@ -610,23 +611,23 @@ Popup {
                                         id: hcFill3
                                         x: 20; y: 20; width: 336; height: 27; radius: 4
                                         color: phHover.hovered ? root.ui.menuHover : "transparent"
-                                        Text { x: 1; height: 24; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: modelData.title; font.family: root.ui.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.ui.onFill(hcFill3, root.ui.text) }
+                                        Text { x: 1; height: 24; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: rectangleDel1.modelData.title; font.family: root.ui.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.ui.onFill(hcFill3, root.ui.text) }
                                         FluentIcon { x: 315; y: 6; name: "chevron-right-16"; size: 14; color: root.ui.onFill(hcFill3, root.ui.textStrong) }
                                         HoverHandler { id: phHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: root.view = "permissions" }
-                                        Accessible.role: Accessible.Button; Accessible.name: modelData.title
+                                        Accessible.role: Accessible.Button; Accessible.name: rectangleDel1.modelData.title
                                     }
                                     Rectangle { x: 20; y: 59; width: 336; height: 1; color: root.ui.divider }
                                     Column {
                                         x: 20; y: 80; spacing: 8
                                         Repeater {
-                                            model: modelData.groups
-                                            Row {
+                                            model: rectangleDel1.modelData.groups
+                                            Row { id: rowDel1;
                                                 required property var modelData
                                                 spacing: 4
-                                                FluentIcon { name: modelData.icon === "ost" ? "" : modelData.icon + "-20"; visible: modelData.icon !== "ost"; size: 20; color: root.ui.text }
-                                                Image { visible: modelData.icon === "ost"; source: "../assets/logo.png"; width: 20; height: 20; sourceSize: Qt.size(40, 40) }
-                                                Text { textFormat: Text.PlainText; text: modelData.title; height: 20; font.family: root.ui.font; font.pixelSize: 14; color: root.ui.text }
+                                                FluentIcon { name: rowDel1.modelData.icon === "ost" ? "" : rowDel1.modelData.icon + "-20"; visible: rowDel1.modelData.icon !== "ost"; size: 20; color: root.ui.text }
+                                                Image { visible: rowDel1.modelData.icon === "ost"; source: "../assets/logo.png"; width: 20; height: 20; sourceSize: Qt.size(40, 40) }
+                                                Text { textFormat: Text.PlainText; text: rowDel1.modelData.title; height: 20; font.family: root.ui.font; font.pixelSize: 14; color: root.ui.text }
                                             }
                                         }
                                     }
@@ -701,11 +702,11 @@ Popup {
                                     width: 378; height: 84; radius: 8
                                     color: mlHover.hovered ? root.ui.menuHover : root.ui.surface
                                     border.width: 0.67; border.color: root.ui.quoteBorder
-                                    AppTile { x: 16; y: 16; width: 52; height: 52; src: modelData.icon; background: parent.color }
-                                    Text { x: 80; y: 23; width: 282; textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideRight; font.family: root.ui.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.ui.onFill(hcFill4, root.ui.text) }
-                                    Text { x: 80; y: 45; width: 282; textFormat: Text.PlainText; text: modelData.short; elide: Text.ElideRight; font.family: root.ui.font; font.pixelSize: 12; color: root.ui.onFill(hcFill4, root.ui.textSecondary) }
+                                    AppTile { x: 16; y: 16; width: 52; height: 52; src: hcFill4.modelData.icon; background: parent.color }
+                                    Text { x: 80; y: 23; width: 282; textFormat: Text.PlainText; text: hcFill4.modelData.name; elide: Text.ElideRight; font.family: root.ui.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.ui.onFill(hcFill4, root.ui.text) }
+                                    Text { x: 80; y: 45; width: 282; textFormat: Text.PlainText; text: hcFill4.modelData.short; elide: Text.ElideRight; font.family: root.ui.font; font.pixelSize: 12; color: root.ui.onFill(hcFill4, root.ui.textSecondary) }
                                     HoverHandler { id: mlHover; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: root.openSimilar(modelData.id) }
+                                    TapHandler { onTapped: root.openSimilar(hcFill4.modelData.id) }
                                     Accessible.role: Accessible.Button; Accessible.name: modelData.name + ", " + modelData.short
                                 }
                             }
@@ -732,7 +733,7 @@ Popup {
                     TapHandler { onTapped: root.addOrOpen() }
                 }
                 IconButton { x: 811; y: 24; icon: "dismiss-20"; tip: qsTr("Close"); onClicked: root.close() }
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.ui.divider }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.ui.tableBorder; color: root.ui.divider }
                 // Teams' scroll progress.
                 Rectangle {
                     y: 77; height: 2; color: root.ui.brand
@@ -744,7 +745,7 @@ Popup {
             Rectangle {
                 anchors.bottom: parent.bottom; width: parent.width; height: 60
                 color: root.ui.surface
-                Rectangle { width: parent.width; height: 0.67; color: root.ui.divider }
+                Rectangle { width: parent.width; height: root.ui.tableBorder; color: root.ui.divider }
                 Text {
                     x: 56; y: 20; width: parent.width - 112
                     textFormat: Text.StyledText
@@ -753,7 +754,7 @@ Popup {
                     font.family: root.ui.font; font.pixelSize: 14; color: root.ui.text
                     onLinkActivated: link => {
                         if (link === "#permissions") mainFlick.contentY = Math.min(perms.y - 24, mainFlick.contentHeight - mainFlick.height)
-                        else backend.openExternal(link)
+                        else Backends.core.openExternal(link)
                     }
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
@@ -816,7 +817,7 @@ Popup {
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                 // Teams loads the next page as you reach the end.
-                onContentYChanged: if (root.revs && root.revs.more && contentY + height > contentHeight - 200 && !pageTimer.running) { pageTimer.start(); appHostBackend.appReviewsLoad(root.appId, root.sort, 10, true) }
+                onContentYChanged: if (root.revs && root.revs.more && contentY + height > contentHeight - 200 && !pageTimer.running) { pageTimer.start(); Backends.appHost.appReviewsLoad(root.appId, root.sort, 10, true) }
                 Timer { id: pageTimer; interval: 800 }
                 Column {
                     id: reviewList
@@ -835,7 +836,7 @@ Popup {
             Rectangle {
                 anchors.bottom: parent.bottom; width: parent.width; height: 61
                 color: root.ui.surface
-                Rectangle { width: parent.width; height: 0.67; color: root.ui.divider }
+                Rectangle { width: parent.width; height: root.ui.tableBorder; color: root.ui.divider }
                 PoweredBy { x: 32; y: 21 }
             }
         }
@@ -856,28 +857,28 @@ Popup {
                     x: 56; y: 12; width: 771; spacing: 20
                     Repeater {
                         model: root.d ? root.d.permissions : []
-                        Rectangle {
+                        Rectangle { id: rectangleDel2;
                             required property var modelData
                             width: 771; height: l2Groups.y + l2Groups.height + 36
                             radius: 12; color: root.ui.quoteFill
-                            Text { x: 20; y: 20; height: 26; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: modelData.title; font.family: root.ui.font; font.pixelSize: 18; font.weight: Font.DemiBold; color: root.ui.text }
+                            Text { x: 20; y: 20; height: 26; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: rectangleDel2.modelData.title; font.family: root.ui.font; font.pixelSize: 18; font.weight: Font.DemiBold; color: root.ui.text }
                             Rectangle { x: 20; y: 66; width: 731; height: 1; color: root.ui.divider }
                             Column {
                                 id: l2Groups
                                 x: 44; y: 95; width: 707; spacing: 20
                                 Repeater {
-                                    model: modelData.groups
-                                    Column {
+                                    model: rectangleDel2.modelData.groups
+                                    Column { id: columnDel1;
                                         required property var modelData
                                         width: 707; spacing: 4
                                         Item {
                                             width: 707; height: 24
-                                            FluentIcon { visible: modelData.icon !== "ost"; y: 4; name: modelData.icon === "cursor-click" ? "cursor-click-20" : (modelData.icon === "ost" ? "" : modelData.icon + "-16"); size: 16; color: root.ui.textStrong }
-                                            Image { visible: modelData.icon === "ost"; y: 4; source: "../assets/logo.png"; width: 16; height: 16; sourceSize: Qt.size(32, 32) }
-                                            Text { x: 24; height: 24; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: modelData.title; font.family: root.ui.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.ui.textStrong }
+                                            FluentIcon { visible: columnDel1.modelData.icon !== "ost"; y: 4; name: columnDel1.modelData.icon === "cursor-click" ? "cursor-click-20" : (columnDel1.modelData.icon === "ost" ? "" : columnDel1.modelData.icon + "-16"); size: 16; color: root.ui.textStrong }
+                                            Image { visible: columnDel1.modelData.icon === "ost"; y: 4; source: "../assets/logo.png"; width: 16; height: 16; sourceSize: Qt.size(32, 32) }
+                                            Text { x: 24; height: 24; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: columnDel1.modelData.title; font.family: root.ui.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.ui.textStrong }
                                         }
                                         Repeater {
-                                            model: modelData.items
+                                            model: columnDel1.modelData.items
                                             Text {
                                                 required property string modelData
                                                 x: 24; width: 683; wrapMode: Text.Wrap
@@ -896,13 +897,13 @@ Popup {
             Rectangle {
                 anchors.bottom: parent.bottom; width: parent.width; height: 60
                 color: root.ui.surface
-                Rectangle { width: parent.width; height: 0.67; color: root.ui.divider }
+                Rectangle { width: parent.width; height: root.ui.tableBorder; color: root.ui.divider }
                 Text {
                     x: 56; y: 20
                     textFormat: Text.StyledText; linkColor: root.ui.brandLink
                     text: root.agreement(false)
                     font.family: root.ui.font; font.pixelSize: 14; color: root.ui.text
-                    onLinkActivated: link => backend.openExternal(link)
+                    onLinkActivated: link => Backends.core.openExternal(link)
                 }
             }
         }
@@ -918,7 +919,7 @@ Popup {
                 Item { width: 1; height: 18 }
                 Repeater {
                     model: [["OffensiveContent", qsTr("Offensive content")], ["SpamAndAdvertising", qsTr("Spam or advertising")], ["InvalidReview", qsTr("Invalid review")], ["Other", qsTr("Other")]]
-                    Column {
+                    Column { id: columnDel2;
                         required property var modelData
                         readonly property bool on: root.reportReason === modelData[0]
                         width: 787
@@ -930,11 +931,11 @@ Popup {
                                 border.width: 0.67; border.color: parent.parent.on ? root.ui.brand : root.ui.textSecondary
                                 Rectangle { anchors.centerIn: parent; visible: parent.parent.parent.on; width: 10; height: 10; radius: 5; color: root.ui.brand }
                             }
-                            Text { x: 32; height: 40; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: modelData[1]; font.family: root.ui.font; font.pixelSize: 14; color: parent.parent.on ? root.ui.text : root.ui.textSecondary }
+                            Text { x: 32; height: 40; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: columnDel2.modelData[1]; font.family: root.ui.font; font.pixelSize: 14; color: parent.parent.on ? root.ui.text : root.ui.textSecondary }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: root.reportReason = modelData[0] }
+                            TapHandler { onTapped: root.reportReason = columnDel2.modelData[0] }
                             Accessible.role: Accessible.RadioButton
-                            Accessible.name: modelData[1]
+                            Accessible.name: columnDel2.modelData[1]
                             Accessible.checked: parent.on
                         }
                         // The comment box sits under the chosen reason.
@@ -962,7 +963,7 @@ Popup {
                     HoverHandler { id: rsHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
                         onTapped: {
-                            appHostBackend.reportAppReview(root.appId, root.reportReview ? root.reportReview.id : "", root.reportReason, reportComment.text)
+                            Backends.appHost.reportAppReview(root.appId, root.reportReview ? root.reportReview.id : "", root.reportReason, reportComment.text)
                             root.view = "reviews"
                         }
                     }
@@ -974,7 +975,7 @@ Popup {
             Rectangle {
                 anchors.bottom: parent.bottom; width: parent.width; height: 61
                 color: root.ui.surface
-                Rectangle { width: parent.width; height: 0.67; color: root.ui.divider }
+                Rectangle { width: parent.width; height: root.ui.tableBorder; color: root.ui.divider }
                 PoweredBy { x: 56; y: 21 }
             }
         }
@@ -1075,13 +1076,13 @@ Popup {
                         x: 56; y: 48; spacing: 1.5
                         Repeater {
                             model: 5
-                            Rectangle {
+                            Rectangle { id: rectangleDel3;
                                 required property int index
                                 width: 28; height: 28; radius: 4
                                 color: "transparent"
-                                FluentIcon { anchors.fill: parent; size: 28; name: index < (starHover.hovered ? root.hoverStar : root.rating) ? "star-28-filled" : "star-28"; color: index < (starHover.hovered ? root.hoverStar : root.rating) ? root.ui.brand : root.ui.textStrong }
-                                HoverHandler { id: starHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.hoverStar = index + 1 }
-                                TapHandler { onTapped: root.rating = index + 1 }
+                                FluentIcon { anchors.fill: parent; size: 28; name: rectangleDel3.index < (starHover.hovered ? root.hoverStar : root.rating) ? "star-28-filled" : "star-28"; color: rectangleDel3.index < (starHover.hovered ? root.hoverStar : root.rating) ? root.ui.brand : root.ui.textStrong }
+                                HoverHandler { id: starHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.hoverStar = rectangleDel3.index + 1 }
+                                TapHandler { onTapped: root.rating = rectangleDel3.index + 1 }
                                 Accessible.role: Accessible.RadioButton
                                 Accessible.name: root.stars(index + 1)
                                 Accessible.checked: root.rating === index + 1
@@ -1128,7 +1129,7 @@ Popup {
                         }
                         contentItem: Column {
                             leftPadding: 32
-                            Text { textFormat: Text.PlainText; text: qsTr("Post my review publicly as %1.").arg(backend.userMail || backend.userName); font.family: root.ui.font; font.pixelSize: 14; color: root.ui.textSecondary }
+                            Text { textFormat: Text.PlainText; text: qsTr("Post my review publicly as %1.").arg(Backends.core.userMail || Backends.core.userName); font.family: root.ui.font; font.pixelSize: 14; color: root.ui.textSecondary }
                             Text { leftPadding: 4; text: qsTr("(If unchecked, the review will be posted as Anonymous.)"); font.family: root.ui.font; font.pixelSize: 14; color: root.ui.textSecondary }
                         }
                     }
@@ -1142,7 +1143,7 @@ Popup {
                         TapHandler {
                             enabled: parent.on
                             onTapped: {
-                                appHostBackend.postAppReview(root.appId, root.rating, reviewTitle.text, reviewBody.text, !publicBox.checked)
+                                Backends.appHost.postAppReview(root.appId, root.rating, reviewTitle.text, reviewBody.text, !publicBox.checked)
                                 root.view = "main"
                             }
                         }
@@ -1153,7 +1154,7 @@ Popup {
             Rectangle {
                 anchors.bottom: parent.bottom; width: parent.width; height: 61
                 color: root.ui.surface
-                Rectangle { width: parent.width; height: 0.67; color: root.ui.divider }
+                Rectangle { width: parent.width; height: root.ui.tableBorder; color: root.ui.divider }
                 PoweredBy { x: 56; y: 21 }
             }
         }

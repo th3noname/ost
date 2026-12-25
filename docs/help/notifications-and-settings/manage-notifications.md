@@ -19,7 +19,8 @@ Open **Settings ▸ Notifications and activity**:
 
 On a banner, select it to open the chat, type in **Send a quick reply**
 and press Enter to answer, or point at the smiley to react. Pointing at a
-banner keeps it on screen.
+banner keeps it on screen. On sway, when a banner appears right under the
+pointer, move the pointer a little before you click in it.
 
 For one chat, use its **···** menu: **Mute** or **Turn off notifications**.
 For a channel, use **··· ▸ Manage notifications**.

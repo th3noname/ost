@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import com.ost.desktop
@@ -12,6 +14,8 @@ import "meeting_stage.mjs" as Stage
 // picture; the name tag; and the outline while they speak.
 Item {
     id: mt
+    /// The window's theme, typed: read it as mt.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// The call window (its roster state: videos, hands, speaker, you).
     property var call
     /// High contrast (the call window's theme; TASK-0712).
@@ -72,10 +76,10 @@ Item {
         id: surface
         anchors { fill: parent; margins: 2 }
         radius: 6
-        color: theme.callBackground
+        color: mt.th.callBackground
         // High contrast (Teams 26304): a black tile with a 1 px outline in
         // the text colour.
-        border.width: mt.hc ? 1 : 0.67; border.color: mt.hc ? mt.call.tileOutlineHighContrast : theme.tileBorder
+        border.width: mt.hc ? 1 : 0.67; border.color: mt.hc ? mt.call.tileOutlineHighContrast : mt.th.tileBorder
         // Teams' camera-off background: four radial gradients, each an
         // ellipse to the farthest corner, CSS-style.
         Canvas {
@@ -132,8 +136,8 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: tileAvatar.bottom; anchors.topMargin: 8
             text: qsTr("Calling...")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
-            color: theme.text
+            font.family: mt.th.font; font.pixelSize: 16; font.weight: Font.DemiBold
+            color: mt.th.text
         }
         // A bot (a 28: participant: the Echo bot in the test call) gets
         // Teams' agent avatar instead, at the same size.
@@ -147,7 +151,7 @@ Item {
             source: mt.videoKey
             anchors.fill: parent
             radius: 6
-            visible: source !== "" && hasFrame
+            visible: video.source !== "" && video.hasFrame
             // Fit to frame (the tile ··· menu): the whole picture, the
             // tile's own background around it (as Teams shows it).
             fit: !!mt.call && mt.call.fitted(mt.self ? "me" : (mt.person.id || ""))
@@ -163,8 +167,8 @@ Item {
             visible: mt.signing && mt.tethered.length > 0 && video.visible
             x: 10; y: 10; z: 2
             width: 18 + 7 + 2; height: 18 + 7 + 2; radius: 20
-            color: theme.quoteFill
-            border.width: 1; border.color: theme.stroke
+            color: mt.th.quoteFill
+            border.width: 1; border.color: mt.th.stroke
             Row {
                 anchors.centerIn: parent
                 spacing: 2
@@ -175,7 +179,7 @@ Item {
                         required property real modelData
                         width: 2; height: 10; radius: 1.5
                         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                        color: theme.brand
+                        color: mt.th.brand
                         // Teams' keyframes: scaleY .5 (opacity .8) to the
                         // bar's peak (opacity 1) and back, each bar 0.30 to
                         // 0.55 s, ease-in-out, forever.
@@ -186,8 +190,8 @@ Item {
                         SequentialAnimation on level {
                             running: signingBadge.visible
                             loops: Animation.Infinite
-                            NumberAnimation { to: modelData; duration: half; easing.type: Easing.InOutQuad }
-                            NumberAnimation { to: 0.5; duration: half; easing.type: Easing.InOutQuad }
+                            NumberAnimation { to: bar.modelData; duration: bar.half; easing.type: Easing.InOutQuad }
+                            NumberAnimation { to: 0.5; duration: bar.half; easing.type: Easing.InOutQuad }
                         }
                     }
                 }
@@ -202,13 +206,16 @@ Item {
         // ring, radius 6, and over its inner pixel a 1 px line of the call
         // screen's colour (its ::after, inset 4 with radius 3, outlined).
         component StreamOutline: Rectangle {
+            id: streamOutline
+            /// The window's theme, typed: read it as streamOutline.th.<token> (TASK-0666).
+            readonly property Theme th: theme
             anchors.fill: parent
             radius: 6; color: "transparent"
             border.width: 4
             Rectangle {
                 anchors { fill: parent; margins: 3 }
                 radius: 4; color: "transparent"
-                border.width: 1; border.color: theme.callBackground
+                border.width: 1; border.color: streamOutline.th.callBackground
             }
         }
         // Speaking: Teams' voice-level outline (brand: #5B5FC7, #7F85F5 in
@@ -218,22 +225,22 @@ Item {
         StreamOutline {
             visible: !!mt.call && (!mt.self && mt.call.speakingIds.indexOf(mt.person.id) >= 0
                                    || mt.signing && (!mt.self || video.visible))
-            border.color: theme.brand
+            border.color: mt.th.brand
         }
         // A raised hand: Teams' gold outline and "1 ✋" badge.
         StreamOutline {
             visible: mt.handAt >= 0
-            border.width: theme.handRaisedWidth; border.color: theme.handRaised
+            border.width: mt.th.handRaisedWidth; border.color: mt.th.handRaised
         }
         Rectangle {
             visible: mt.handAt >= 0
             anchors { left: parent.left; top: parent.top; margins: 10 }
             width: handRow.implicitWidth + 12; height: 27; radius: height / 2
-            color: theme.handBadge; border.color: theme.handBadgeBorder
+            color: mt.th.handBadge; border.color: mt.th.handBadgeBorder
             Row {
                 id: handRow
                 anchors.centerIn: parent; spacing: 4
-                Text { anchors.verticalCenter: parent.verticalCenter; visible: RaisedHands.handNumber(mt.handAt) > 0; textFormat: Text.PlainText; text: RaisedHands.handNumber(mt.handAt); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.handBadgeText }
+                Text { anchors.verticalCenter: parent.verticalCenter; visible: RaisedHands.handNumber(mt.handAt) > 0; textFormat: Text.PlainText; text: RaisedHands.handNumber(mt.handAt); font.family: mt.th.font; font.pixelSize: mt.th.base; font.weight: Font.DemiBold; color: mt.th.handBadgeText }
                 Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mt.call ? mt.call.handGlyph(mt.self ? mt.call.mySkinTone : (mt.person.hand_tone || 0)) : "\u270B"; font.pixelSize: 16 }
             }
             Accessible.role: Accessible.StaticText
@@ -309,7 +316,7 @@ Item {
                             required property int index
                             x: 4 + index * 4; y: 16 - height
                             width: 2; height: [4, 7, 10][index]; radius: 1
-                            color: theme.hc("white", "#000000")
+                            color: mt.th.hc("white", "#000000")
                             opacity: index < nsi.lit ? 1 : 0.3
                         }
                     }
@@ -324,8 +331,8 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     height: 16; verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
-                    text: mt.shownName; color: theme.onFill(hcFill2, "white")
-                    font.family: theme.font; font.pixelSize: 12
+                    text: mt.shownName; color: mt.th.onFill(hcFill2, "white")
+                    font.family: mt.th.font; font.pixelSize: 12
                 }
                 // Sign language mode (Teams' tile icons, 119108 Fa, filled
                 // at 16 px): a signer's HandMultipleStack ("sign-language-
@@ -340,7 +347,7 @@ Item {
                 FluentIcon {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: !!tagRow.signIcon
-                    name: tagRow.signIcon; size: 16; color: theme.onFill(hcFill2, "white")
+                    name: tagRow.signIcon; size: 16; color: mt.th.onFill(hcFill2, "white")
                     Accessible.role: Accessible.Graphic
                     Accessible.name: mt.person.sign_role === "dhhSigner" ? qsTr("Signer participant") : qsTr("Sign language interpreter participant")
                 }
@@ -348,7 +355,7 @@ Item {
                 FluentIcon {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: !!mt.person.guest
-                    name: "person-unverified-16-filled"; size: 16; color: theme.onFill(hcFill2, "white")
+                    name: "person-unverified-16-filled"; size: 16; color: mt.th.onFill(hcFill2, "white")
                     Accessible.role: Accessible.Graphic
                     Accessible.name: qsTr("Unverified")
                 }
@@ -358,14 +365,14 @@ Item {
                 FluentIcon {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: tagRow.micOff
-                    name: "mic-off-20-filled"; size: 16; color: theme.onFill(hcFill2, "white")
+                    name: "mic-off-20-filled"; size: 16; color: mt.th.onFill(hcFill2, "white")
                 }
                 // Pinned for you: Teams' 16 px pin, 6 on.
                 Item { visible: tagRow.pinned; width: 6; height: 1 }
                 FluentIcon {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: tagRow.pinned
-                    name: "pin-20"; size: 16; color: theme.onFill(hcFill2, "white")
+                    name: "pin-20"; size: 16; color: mt.th.onFill(hcFill2, "white")
                 }
                 // Teams' More options (measured on winpc 2026-11-24): while
                 // the tile is hovered or its menu is open, a 20 x 24 button
@@ -382,7 +389,7 @@ Item {
                     FluentIcon {
                         x: mt.self ? 0 : 2; y: mt.self ? 2 : 4
                         name: mt.self ? "more-horizontal-20" : "more-horizontal-16"; size: mt.self ? 20 : 16
-                        color: theme.onFill(hcFill2, mt.menuOpen ? theme.brand : "white")
+                        color: mt.th.onFill(hcFill2, mt.menuOpen ? mt.th.brand : "white")
                     }
                     TapHandler { onTapped: mt.call.openTileMenu(moreButton, mt.person) }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }

@@ -8,19 +8,21 @@ import QtQuick
 // 24 tall, with the person-question glyph and "Unverified" in 12/600 white.
 Rectangle {
     id: hcFill1
+    /// The window's theme, typed: read it as hcFill1.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     width: badgeRow.x + badgeRow.implicitWidth + 6
     height: 24; radius: 4
-    color: theme.pick("#242424", "#FFFFFF", "#000000")
+    color: hcFill1.th.pick("#242424", "#FFFFFF", "#000000")
     Row {
         id: badgeRow
         x: 4; anchors.verticalCenter: parent.verticalCenter
         spacing: 4
-        FluentIcon { name: "person-unverified-16-filled"; size: 16; color: theme.onFill(hcFill1, theme.pick("#FFFFFF", "#242424", "#FFFFFF")); anchors.verticalCenter: parent.verticalCenter }
+        FluentIcon { name: "person-unverified-16-filled"; size: 16; color: hcFill1.th.onFill(hcFill1, hcFill1.th.pick("#FFFFFF", "#242424", "#FFFFFF")); anchors.verticalCenter: parent.verticalCenter }
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: qsTr("Unverified")
-            font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-            color: theme.onFill(hcFill1, theme.pick("#FFFFFF", "#242424", "#FFFFFF"))
+            font.family: hcFill1.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+            color: hcFill1.th.onFill(hcFill1, hcFill1.th.pick("#FFFFFF", "#242424", "#FFFFFF"))
         }
     }
     Accessible.role: Accessible.StaticText

@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Shapes
 
 // The clip recorder's canvas items, drawn into its picture (and so into
@@ -144,7 +145,7 @@ Item {
             Image {
                 visible: obj.it.kind === "image"
                 anchors.fill: parent
-                source: { backend.emoticonsVersion; return backend.picture(obj.it.kind === "image" ? obj.it.src : "") }
+                source: { Backends.core.emoticonsVersion; return Backends.core.picture(obj.it.kind === "image" ? obj.it.src : "") }
                 // Sharp in the 1280 x 720 recording.
                 sourceSize: Qt.size(Math.max(64, obj.it.w * 2), Math.max(64, obj.it.h * 2))
                 fillMode: Image.Stretch

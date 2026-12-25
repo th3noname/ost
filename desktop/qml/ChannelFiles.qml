@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import "channel_files.mjs" as ChannelFilesJs
 import QtQuick.Dialogs
@@ -16,8 +17,8 @@ Item {
     /// The window's theme, filesBackend and backend (Main.qml's ids), named
     /// once so the code below and CreateFiles read them qualified.
     readonly property Theme ui: theme
-    readonly property var filesApi: filesBackend
-    readonly property var mainApi: backend
+    readonly property var filesApi: Backends.files
+    readonly property var mainApi: Backends.core
     /// The team (group id) and channel (thread id) shown.
     property string teamId
     property string channelId
@@ -417,7 +418,7 @@ Item {
         folder: root.here ? { drive_id: root.here.drive_id, item_id: root.here.id } : { drive_id: "-", item_id: "-" }
         onChanged: if (root.here) root.load(root.teamId, root.channelId, root.here.drive_id, root.here.id)
         onDeleteItem: it => root.change("delete", root.here.drive_id, root.here.id, it.id)
-        onFavoriteItem: (it, on) => filesBackend.driveFavorite(it.drive_id, it.id, on)
-        onDownloadItem: it => filesBackend.driveDownload(JSON.stringify(it))
+        onFavoriteItem: (it, on) => Backends.files.driveFavorite(it.drive_id, it.id, on)
+        onDownloadItem: it => Backends.files.driveDownload(JSON.stringify(it))
     }
 }

@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Quick views ▸ Mentions, as Teams lays it out (its Activities_Mentions
 // slice; message-slice-card rows measured on Teams web as ost-test1,
@@ -71,21 +72,21 @@ Rectangle {
 
     // (A personal account's mentions stay the Activity feed's: its
     // 48:mentions stream wasn't checked.)
-    function load() { if (backend.signedIn && !backend.personalAccount) chatBackend.channelAction("quick-mentions", "", "", "") }
+    function load() { if (Backends.core.signedIn && !Backends.core.personalAccount) Backends.chat.channelAction("quick-mentions", "", "", "") }
     Connections {
-        target: backend
-        function onSignedInChanged() { if (backend.signedIn) root.load() }
+        target: Backends.core
+        function onSignedInChanged() { if (Backends.core.signedIn) root.load() }
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op === "quick-mentions" && r.ok) { root.records = r.data || []; root.loaded = true }
         }
         function onQuickViewsVersionChanged() { root.load() }
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onActivityJsonChanged() { reload.restart() }
     }
     // (A new mention also lands in the Activity feed; read the stream again
@@ -103,12 +104,12 @@ Rectangle {
         if (m.record_id) {
             root.records = root.records.map(r => r.record_id === m.record_id ? Object.assign({}, r, { unread: !read }) : r)
             const act = activityFor(m)
-            if (read && act) chatBackend.markActivityItemRead(act)
+            if (read && act) Backends.chat.markActivityItemRead(act)
             // (Both records always: the feed's copy here may be out of date
             // after a Mark as unread, and markActivityItemRead skips an item
             // it has as read.)
-            chatBackend.channelAction("quick-mention-read", "", "", JSON.stringify({ record: m.record_id, activity: act, read: read }))
-        } else if (read && m.activity_id) chatBackend.markActivityItemRead(m.activity_id)
+            Backends.chat.channelAction("quick-mention-read", "", "", JSON.stringify({ record: m.record_id, activity: act, read: read }))
+        } else if (read && m.activity_id) Backends.chat.markActivityItemRead(m.activity_id)
     }
     function pick(m) { selectedId = m.id; if (m.unread) setRead(m, true); openMention(m) }
 
@@ -365,7 +366,7 @@ Rectangle {
     function toggleSaved(m) {
         const now = !m.saved
         root.records = root.records.map(r => r.record_id === m.record_id ? Object.assign({}, r, { saved: now }) : r)
-        chatBackend.setSavedAt(m.thread_id, m.message_id, m.reply_chain || "", now)
+        Backends.chat.setSavedAt(m.thread_id, m.message_id, m.reply_chain || "", now)
     }
 
     Item {

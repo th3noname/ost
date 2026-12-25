@@ -29,6 +29,15 @@ Changes from Selawik 1.01 (TASK-0727)
   substitutions are untouched.
 - The DSIG table is dropped from every file, because Microsoft's signature
   doesn't cover modified files.
+- .notdef (the missing-glyph shape) is an outlined box from the baseline to
+  the cap height in every file (OST Sans 1.1, TASK-0975). Selawik's is empty,
+  so where OST Sans stands in for Segoe UI in web pages, a character that no
+  font on the system has drew as a blank. The box is drawn for OST: two
+  rectangular contours, 160 units in from each side of Selawik's .notdef
+  advance width (unchanged) with a 110-unit stroke. It is part of the
+  modified Font Software, under the OFL like the rest. The build no longer
+  recalculates bounding boxes or maxp, so every other glyph's bytes stay
+  upstream's.
 - Every other table is as upstream. Regular, Bold, Semilight and Light keep
   Selawik's advance widths byte for byte (tools/fonts/test_ost_sans.py checks
   this).
@@ -43,3 +52,5 @@ build is reproducible: the same inputs give byte-identical outputs, with
 head.modified kept as upstream's.
 
 1.0 (2026-12-12): first release.
+1.1 (2026-12-22): a visible missing-glyph box (.notdef); name ID 5 says
+"OST Sans 1.1".

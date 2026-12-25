@@ -9,9 +9,14 @@ import com.ost.desktop
 import "local_date.mjs" as LocalDate
 import "html_attr.mjs" as HtmlAttr
 import "command_bar.mjs" as CommandBar
+import "online_default.mjs" as OnlineDefault
 import "rsvp_day.mjs" as RsvpDay
+import "series_start.mjs" as SeriesStart
+import "body_colors.mjs" as BodyColors
 import "meeting_join.mjs" as MeetingJoin
 import "activity_meeting.mjs" as ActivityMeeting
+import "series_kept.mjs" as SeriesKept
+import "new_meeting_options.mjs" as PaneOptions
 
 // Teams' own scheduling form ("calv2": New meeting, a channel meeting, the
 // organizer's meeting details) and the attendee's event page, measured in
@@ -151,6 +156,25 @@ Item {
     /// Hide meeting info folds the place row away and Show meeting info
     /// brings it back; the description stays (Teams 26334, cal40).
     property bool meetingInfoShown: true
+    // ── An invitation's notes (Add an agenda; TASK-0936) ──
+    /// The backend's notes requests (call_notes_request) and its replies.
+    readonly property var notesBackend: backend
+    /// The organizer the meeting's collab object files its notes under:
+    /// the join link's (their own tenant), else the one Graph named in yours.
+    readonly property string notesOrganizer: MeetingJoin.joinOrganizer(event.join_url)
+        || (organizerOid ? organizerOid + "@" + (notesBackend.tenantId() || "") : "")
+    /// Whether the meeting's notes can be read and made (a Teams meeting
+    /// whose chat, organizer and calendar id are known); otherwise no row.
+    readonly property bool notesPossible: online && !!meetingThread && !!notesOrganizer && !!event.ical_uid
+    /// Their state and race rules (InviteNotes.qml, tst_invite_notes.qml).
+    InviteNotes {
+        id: invNotes
+        backend: root.notesBackend
+        meeting: ({ threadId: root.meetingThread, organizer: root.notesOrganizer, title: root.event.subject || "",
+                    joinUrl: root.event.join_url || "", iCalUid: root.event.ical_uid || "" })
+        possible: root.notesPossible
+        active: root.inviteLayout
+    }
     /// Teams' time-change banner (cal34): the new time, then the old one
     /// struck through, while they differ.
     /// (An all-day event's by its days: the page's first and last, the
@@ -179,6 +203,11 @@ Item {
     property date endAt: new Date()
     property bool allDay: false
     property var recurrence: null      // {unit, interval, days, start, end, patternType, …}
+    /// What says a series' kept repeat as its save would send it
+    /// (CalendarView, through the calendar backend; TASK-1065): an object
+    /// whose keptRepeatText(kept, recurrence as the form sends it, start)
+    /// gives the words, "" for none.
+    property var keptRepeatSource: null
     property string location: ""
     /// Teams' location chips (a channel meeting's page lists each place,
     /// its own "Microsoft Teams Meeting" too): [{name, address, room}],
@@ -195,6 +224,23 @@ Item {
     /// with a remove x.
     readonly property var outlookRooms: outlookPage ? places.filter(p => p.room) : []
     property bool online: true
+    /// Outlook's "Add online meeting to all meetings" (true, false, or
+    /// null when unknown): a new event's Teams meeting follows the people
+    /// invited while it's on (online_default.mjs, TASK-1016).
+    property var onlineByDefault: null
+    /// The Teams meeting switch was changed by hand: it no longer follows
+    /// the people invited.
+    property bool onlineExplicit: false
+    readonly property int invitedCount: required.length + optional.length
+    // (The people invited, the channel taken off, or Outlook's setting read
+    // only after the form opened: online_default.mjs's follow.)
+    onInvitedCountChanged: followOnline("invites")
+    onChannelChanged: followOnline("channel")
+    onOnlineByDefaultChanged: followOnline("byDefault")
+    function followOnline(what) {
+        online = OnlineDefault.follow({ loading: loading, mode: mode, channel: channel, personal: root.personalAccount, virtualAppointment: virtualAppointment,
+            byDefault: onlineByDefault, explicit: onlineExplicit, invited: invitedCount, joinUrl: (event && event.join_url) || "", online: online }, what)
+    }
     property var channel: null         // {teamId, teamName, channelId, channelName}
     /// A new event's calendars (Outlook's form shows the picker with two or
     /// more calendars ticked: Teams, 2026-12-09): [{id, name, color}], the
@@ -203,10 +249,31 @@ Item {
     property string targetCalendar: ""
     property string mailbox: ""
     property bool personalInvites: false
+    /// Signed in with a personal (Microsoft) account: its events are
+    /// always online.
+    readonly property bool personalAccount: backend.personalAccount
     property bool facilitator: false
     property string showAs: "Busy"
-    property string lobbyBypass: "People in my org and guests"
-    property string recordAuto: "Off"
+    /// The Options pane's two lists start at "Organization default", which
+    /// names no value and sends nothing (TASK-1091).
+    property string lobbyBypass: PaneOptions.ORG_DEFAULT
+    property string recordAuto: PaneOptions.ORG_DEFAULT
+    /// The Options pane's picks, by the meeting option's name (TASK-1091):
+    /// each value picked is set on the new meeting once it's made; going
+    /// back to "Organization default" takes the pick away.
+    property var optionPicks: ({})
+    /// The options a new meeting can have set: a Teams meeting's (a
+    /// channel's and a personal account's always are).
+    readonly property bool meetingOptionsOffered: !!channel || root.personalAccount || online
+    /// A virtual appointment's Who can present and Meeting chat: not set
+    /// on the meeting yet, so not offered (TASK-1091).
+    readonly property bool vaOptionsSettable: false
+    function pickOption(name, value) {
+        const p = Object.assign({}, optionPicks)
+        if (value) p[name] = value
+        else delete p[name]
+        optionPicks = p
+    }
     property bool dirty: false
     /// Calendar ▸ New ▸ Virtual appointment (Teams' template, measured
     /// 2026-11-19): "Virtual appointment" heads the form, a notice bar,
@@ -246,7 +313,7 @@ Item {
         return tabOrder.filter(k => keys.indexOf(k) >= 0).map(k => stored[keys.indexOf(k)])
             .concat(stored.filter(n => tabOrder.indexOf(n[0]) < 0))
     }
-    readonly property var storedTabNames: (backend.personalAccount ? [["Details", qsTr("Details")]]
+    readonly property var storedTabNames: (root.personalAccount ? [["Details", qsTr("Details")]]
         : !existing ? [["Details", qsTr("Details")], ["Scheduling Assistant", qsTr("Scheduling Assistant")]]
         // (An invitation's page beside Activity, Teams 26304 on testpc2,
         // cal32: Chat, Shared, Details, Recap, Meeting Whiteboard, then +1
@@ -486,7 +553,13 @@ Item {
     /// This and all following events: the series' repeat, effective from
     /// this event's date.
     function scopedRecurrence(r) {
-        return r && scope === "following" ? makeRecurrence(r.unit, r.interval, r.days, dayStart(startAt), r.end) : r
+        if (!r || scope !== "following") return r
+        // (This and following: the series' own rule from this event's day,
+        // still the one read, so a moved Start date keeps it; TASK-1015,
+        // TASK-1065.)
+        const f = makeRecurrence(r.unit, r.interval, r.days, dayStart(startAt), r.end)
+        SeriesKept.keepRead(r, f, false)
+        return f
     }
     /// It was sent as a meeting (attendees or a Teams meeting), not saved as
     /// an appointment.
@@ -528,6 +601,7 @@ Item {
             }
         }
         meetingInfoShown = true
+        Qt.callLater(invNotes.read)
         setBody(html); bodyAtLoad = bodyHtml()
         // A series' repeat (an occurrence shows its series').
         if (detail.recurrence && !dirty) { recurrence = scopedRecurrence(fromGraph(detail.recurrence, startAt)); recurrenceAtLoad = recurrenceKey(recurrence) }
@@ -576,9 +650,19 @@ Item {
     readonly property color pageCard: theme.pick(theme.surface, "#292929", "#292929")
     readonly property color pageCardHcBlack: theme.pick(theme.surface, "#292929", "#000000")
     property string bodyLinkSet: ""
+    /// A read-only body as it came (its own colours), drawn again when the
+    /// theme changes.
+    property string bodyAsSent: ""
     function setBody(html) {
         bodyLinkSet = bodyLink.toString()
+        bodyAsSent = readOnly ? String(html || "") : ""
         html = keepBodyParts(String(html || ""))
+        // A body's own colours adapted as Teams adapts a received body: in
+        // Dark its text and backgrounds together (Teams' meeting template's
+        // #242424 lightened, a white paper with black text made dark with
+        // light text), in High contrast white on black with yellow links; a
+        // body you edit keeps its own (TASK-0829).
+        if (readOnly && (root.th.dark || root.th.highContrast)) html = BodyColors.adaptBody(html, root.th.highContrast ? "contrast" : "dark", root.th.text.toString())
         // (Qt imports only what lies between fragment markers, which would
         // leave the style sheet out; a browser ignores them.)
         editor.text = html ? "<style>a { color: " + bodyLinkSet + "; }</style>" + html.replace(/<!--(Start|End)Fragment-->/g, "") : ""
@@ -648,7 +732,9 @@ Item {
         return null
     }
     function regexEscape(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") }
-    onBodyLinkChanged: if (bodyLinkSet && editor.length > 0) { const was = loading; loading = true; setBody(bodyHtml()); loading = was }
+    onBodyLinkChanged: if (bodyLinkSet && editor.length > 0) { const was = loading; loading = true; setBody(readOnly && bodyAsSent ? bodyAsSent : bodyHtml()); loading = was }
+    // (Dark to High contrast keeps the links' colour but not the card's.)
+    onPageCardHcBlackChanged: if (readOnly && bodyAsSent && editor.length > 0) { const was = loading; loading = true; setBody(bodyAsSent); loading = was }
 
     // (and the rooms', whose chips show their free/busy)
     function allMails() { return required.concat(optional).concat(places.filter(p => p.room)).map(p => (p.address || "").toLowerCase()).filter(m => m) }
@@ -682,17 +768,20 @@ Item {
     function reset() {
         loading = true
         editingId = ""; required = []; optional = []; showOptional = false; targetCalendar = ""
-        allDay = false; recurrence = null; location = ""; online = true
+        allDay = false; recurrence = null; location = ""; online = true; onlineExplicit = false
         channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++; personalOptionsPending = false
         // (New ▸ Channel meeting's own window mustn't carry into the next
         // form, a Virtual appointment's, Codex.)
         channelForm = false
         showAs = "Busy"; tab = "Details"; dirty = false
+        lobbyBypass = PaneOptions.ORG_DEFAULT; recordAuto = PaneOptions.ORG_DEFAULT; optionPicks = ({})
         reminder = 15; sensitivity = "normal"; eventCategories = []
         virtualAppointment = false; guests = [{ name: "", email: "" }]; noticeClosed = false
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
         channelInput.text = ""; locationInput.text = ""; places = []
         addedTabs = []; pendingAddedTab = ""
+        invNotes.reset()
+        startSeen = new Date(startAt)
         loading = false
     }
     function openNew(start, attendees, chan) {
@@ -703,18 +792,24 @@ Item {
         startAt = s; endAt = new Date(s.getTime() + 30 * 60000)
         required = (attendees || []).filter(a => a && a.address).map(a => ({ address: a.address, name: a.name || a.address }))
         channel = chan || null
+        // (A channel's meeting and a personal account's are always online;
+        // a new event otherwise has a Teams meeting once someone is
+        // invited, as Teams' New event form: TASK-1016.)
+        online = channel || root.personalAccount ? true : OnlineDefault.atOpen({ byDefault: onlineByDefault, invited: invitedCount })
         loading = false
         if (required.length) availabilityWanted(allMails())
         titleInput.forceActiveFocus()
     }
     /// New ▸ Virtual appointment: Teams' template's options (Who can
     /// present: only organizers and co-organizers; no automatic recording;
-    /// in-meeting chat).
+    /// in-meeting chat). Its recording starts at the organization's default
+    /// like any new meeting's: "Off" would claim a value that isn't sent
+    /// (TASK-1091).
     function openVirtualAppointment(start) {
         openNew(start, [], null)
         virtualAppointment = true
+        online = true
         targetCalendar = ""; targetCalendars = []
-        recordAuto = "Off"
     }
     function openEvent(ev, asOrganizer, withScope) {
         reset()
@@ -868,7 +963,24 @@ Item {
         // after it ("2026-11-27T00:00:00") by its date.
         const days = (p.daysOfWeek || []).map(d => dayNames.map(n => n.toLowerCase()).indexOf(String(d).toLowerCase())).filter(i => i >= 0)
         const parse = t => { if (!t || t.startsWith("0001")) return null; var a = String(t).slice(0, 10).split("-"); return new Date(+a[0], +a[1] - 1, +a[2]) }
-        return makeRecurrence(unit, p.interval || 1, days.length ? days : [s.getDay()], parse(rg.startDate) || dayStart(s), rg.type === "endDate" ? parse(rg.endDate) : null)
+        const read = makeRecurrence(unit, p.interval || 1, days.length ? days : [s.getDay()], parse(rg.startDate) || dayStart(s), rg.type === "endDate" ? parse(rg.endDate) : null)
+        // (As read: the form shows "the fourth Thursday" as a day of the
+        // month and "12 times" as no end; while its unit and weekdays stay,
+        // an update sends the series' own rule, TASK-1065.)
+        read.read = true
+        read.graph = r
+        return read
+    }
+    /// The repeat changed to these values (the Set recurrence dialog, the
+    /// time panel's pickers): a series' rule as read stays while its unit and
+    /// weekdays do, marked with what changed (TASK-1065); a new unit or
+    /// weekday is a new rule, the form's.
+    function repeatTo(unit, interval, days, start, end) {
+        return SeriesKept.marked(recurrence, makeRecurrence(unit, interval, days, start, end))
+    }
+    /// A repeat as the form sends it.
+    function sentRecurrence(r) {
+        return r ? { patternType: r.patternType, daily: r.daily, weekly: r.weekly, monthly: r.monthly, yearly: r.yearly, range: { startDate: r.start, endDate: r.end } } : null
     }
     function makeRecurrence(unit, interval, days, start, end) {
         const r = { unit: unit, interval: Math.max(1, interval), days: days.slice().sort(), start: start, end: end }
@@ -892,6 +1004,11 @@ Item {
     // one names no start.
     function summary(r) {
         if (!r) return qsTr("Does not repeat")
+        // (A series' rule as read: Teams' words for the rule a save sends,
+        // not the form's lossy reading of it; TASK-1065.)
+        const kept = keptRepeatSource ? SeriesKept.keptArgs(r) : null
+        const said = kept ? keptRepeatSource.keptRepeatText(kept, sentRecurrence(r), startAt) : ""
+        if (said) return said
         const n = r.interval, s = fmtDate(r.start), e = r.end ? fmtDate(r.end) : ""
         const d = r.days.slice().sort()
         if (r.unit === "day" || r.unit === "week" && n === 1 && d.length === 7)
@@ -957,11 +1074,15 @@ Item {
             bodyHtml: bodyHtml(),
             bodyChanged: bodyHtml() !== bodyAtLoad,
             recurrenceChanged: recurrenceEdited,
+            recurrenceKept: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceKept,
+            recurrenceRangeSet: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceRangeSet,
+            recurrenceIntervalSet: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceIntervalSet,
+            recurrenceStartSet: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceStartSet,
             targetAudience: audience || 0,
             scope: seriesScoped ? scope : "",
-            online: channel || backend.personalAccount ? true : online,
+            online: channel || root.personalAccount ? true : online,
             channel: channel,
-            recurrence: recurrence ? { patternType: recurrence.patternType, daily: recurrence.daily, weekly: recurrence.weekly, monthly: recurrence.monthly, yearly: recurrence.yearly, range: { startDate: recurrence.start, endDate: recurrence.end } } : null,
+            recurrence: sentRecurrence(recurrence),
             showAs: showAs,
             send: send,
             editingId: editingId,
@@ -972,8 +1093,8 @@ Item {
             categories: mode === "new" && (!channel || channelForm) ? eventCategories : [],
             reminder: mode === "new" && !channel ? reminder : 15,
             isPrivate: mode === "new" && !channel && sensitivity === "private",
-            lobbyBypass: lobbyBypass,
-            recordAutomatically: recordAuto === "On",
+            // (The Options pane's picks, a new meeting's only.)
+            meetingOptions: mode === "new" && meetingOptionsOffered ? optionPicks : ({}),
             templateId: virtualAppointment ? "firstparty_e514e598-fba6-4e1f-b8b3-138dd3bca748" : "",
             outlook: outlookPage ? outlookDiff : ({}),
             guests: virtualAppointment ? guests.map(g => ({ displayName: g.name.trim(), emailAddress: g.email.trim() })) : [],
@@ -1008,7 +1129,7 @@ Item {
     /// Close as a tap on it, Discard event shown, and its OK.
     function stripCloseForTest() { obCloseTap.tapped(null, Qt.LeftButton) }
     function discardShownForTest() { return discardDialog.visible }
-    function discardOkForTest() { discardOk.clicked() }
+    function discardOkForTest() { discardDialog.ok() }
     /// Leave the form for something else (another Activity item while it
     /// shows there): "Discard event" first when it holds changes; on OK it
     /// closes, then `then` runs.
@@ -1017,35 +1138,13 @@ Item {
         if (!root.readOnly && (root.dirty || root.outlookChanged)) { discardThen = then; discardDialog.open() }
         else then()
     }
-    // Discard event (Teams on the web, 2026-12-09): 600 x 174, radius 8;
-    // "Discard event" 20/600 at 25,25; "Are you sure you want to discard
-    // this event?" (14/20) at 25,75; OK (brand) and Cancel (white, a
-    // #D1D1D1 line), 96 x 32, radius 4, 8 apart, at 117 from the right
-    // edge 25 in; OK has the focus.
-    Popup {
+    // Discard event (Outlook's, DiscardEventDialog): Cancel and Escape
+    // drop the deferred destination; OK closes the form, then takes it.
+    DiscardEventDialog {
         id: discardDialog
-        parent: Overlay.overlay
-        modal: true; dim: true; focus: true
-        x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
-        width: 600; height: 174; padding: 0
-        closePolicy: Popup.CloseOnEscape
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
-        onOpened: discardOk.forceActiveFocus()
-        // Cancel and Escape both drop the deferred destination (OK takes it first).
-        onClosed: root.discardThen = null
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-        contentItem: Item {
-            Text { x: 25; y: 25; text: qsTr("Discard event"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-            Text { x: 25; y: 75; width: 550; wrapMode: Text.Wrap; text: qsTr("Are you sure you want to discard this event?"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-            Row {
-                anchors.right: parent.right; anchors.rightMargin: 25; y: 117
-                spacing: 8
-                FormButton { id: discardOk; width: 96; tabbable: true; label: qsTr("OK"); primary: true; onClicked: { const then = root.discardThen; root.discardThen = null; discardDialog.close(); root.closed(); if (then) then() } }
-                FormButton { width: 96; tabbable: true; label: qsTr("Cancel"); onClicked: discardDialog.close() }
-            }
-            Accessible.role: Accessible.Dialog
-            Accessible.name: qsTr("Discard event")
-        }
+        th: theme
+        onDismissed: root.discardThen = null
+        onDiscarded: { const then = root.discardThen; root.discardThen = null; root.closed(); if (then) then() }
     }
 
     // ── people ──────────────────────────────────────────────────────
@@ -1167,7 +1266,7 @@ Item {
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Close")
             }
-            Rectangle { visible: !root.windowed; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.stroke }
+            Rectangle { visible: !root.windowed; anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: theme.stroke }
         }
         Rectangle {
             id: hcFill1
@@ -1819,9 +1918,8 @@ Item {
     /// Series on a one-off event: weekly on its weekday, until the last
     /// such weekday within six months (Outlook's default).
     function defaultSeries() {
-        const s = dayStart(startAt), e = new Date(s); e.setMonth(e.getMonth() + 6)
-        while (e.getDay() !== s.getDay()) e.setDate(e.getDate() - 1)
-        return makeRecurrence("week", 1, [s.getDay()], s, e)
+        const d = SeriesStart.defaultSeries(startAt)
+        return makeRecurrence(d.unit, 1, d.days, d.start, d.end)
     }
     MenuPopup {
         id: seriesMenu
@@ -1962,6 +2060,95 @@ Item {
                 width: parent.width; height: Math.max(32, inviteBody.height + 5) + 15
                 FluentIcon { x: 38; y: 21; name: "text-bullet-list-indent-20"; size: 20; color: root.th.textSecondary }
                 Item { id: inviteBody; x: 84; y: 20; width: Math.min(647.5, parent.width - 32 - 16) - 52; height: editor.contentHeight }
+            }
+            // Add an agenda (Teams 26334, cal41; TASK-0936), a Teams meeting's:
+            // 31 under the description's text a button 44 tall from 74 in to
+            // the banner's right edge, radius 4, #F5F5F5 / #3D3D3D / #1AEBFF
+            // (High contrast with a 1 px white edge), its label 14/400
+            // #242424 / white / white 13 in; Fluent's notepad (#424242 /
+            // #D6D6D6 / white) in a 32 px box 32 in, 3 down. Once the meeting
+            // has started it says Add meeting notes. Anyone invited may press
+            // it while the meeting has no notes (Teams'
+            // fluid-calendar-meeting-notes: enableParticipantAddNotesFromCalendar):
+            // it makes the meeting's Loop notes and shows them here.
+            Item {
+                id: agendaRow
+                visible: root.notesPossible && invNotes.phase !== "creating" && invNotes.phase !== "ready"
+                width: parent.width; height: visible ? 75 + (notesNote.visible ? notesNote.height + 8 : 0) : 0
+                FluentIcon { x: 38; y: 40; name: "notepad-20"; size: 20; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                Rectangle {
+                    id: agendaButton
+                    readonly property string label: root.startAt.getTime() <= Date.now() ? qsTr("Add meeting notes", "calendar:kakrraw3h") : qsTr("Add an agenda")
+                    readonly property bool busy: invNotes.phase === "reserving" || invNotes.phase === "waiting"
+                    x: 74; y: 31; width: Math.min(647.5, parent.width - 32 - 16) - 42; height: 44; radius: 4
+                    color: root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF")
+                    border.width: root.th.highContrast ? 1 : 0; border.color: "#FFFFFF"
+                    Text {
+                        x: 13; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText
+                        // (While they're being made: Teams' own words.)
+                        text: agendaButton.busy ? qsTr("We're still adding an agenda and notes to the invite...", "calendar:kj03cs5o") : agendaButton.label
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.pick("#242424", "#FFFFFF", "#FFFFFF")
+                    }
+                    HoverHandler { cursorShape: agendaButton.busy ? Qt.ArrowCursor : Qt.PointingHandCursor }
+                    TapHandler { onTapped: invNotes.add() }
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: invNotes.add()
+                    Keys.onReturnPressed: invNotes.add()
+                    Keys.onEnterPressed: invNotes.add()
+                    Accessible.role: Accessible.Button
+                    Accessible.name: label
+                    Accessible.onPressAction: invNotes.add()
+                }
+                Text {
+                    id: notesNote
+                    visible: invNotes.phase === "error"
+                    x: 74; y: 31 + 44 + 8; width: agendaButton.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                    text: qsTr("We couldn't add an agenda and notes.", "calendar:kbvjrlp4m")
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
+                }
+            }
+            // The meeting's notes once made (or made already), as Teams 26334
+            // shows them (cal44): a Loop component card in the button's place
+            // (74 in, to the banner's edge, 3 higher, 533 tall: the page's
+            // name and Shared locations, Copy component, See who has access
+            // over its 481 px frame), the notepad where it was.
+            Item {
+                id: notesRow
+                visible: invNotes.phase === "creating" || invNotes.phase === "ready"
+                width: parent.width; height: visible ? 28 + notesCard.height + (commitNote.visible ? commitNote.height + 8 : 0) : 0
+                FluentIcon { x: 38; y: 40; name: "notepad-20"; size: 20; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                LoopCard {
+                    id: notesCard
+                    x: 74; y: 28; width: Math.min(647.5, parent.width - 32 - 16) - 42
+                    mode: "notes"
+                    // (Kept while the Details tab is away: the page made here
+                    // isn't made again when it's back, Codex on #843.)
+                    live: invNotes.phase === "creating" || invNotes.phase === "ready"
+                    loopKey: invNotes.gen + ":" + (invNotes.create ? "made" : invNotes.url)
+                    notesCreate: invNotes.create
+                    componentUrl: invNotes.url
+                    name: invNotes.title || root.event.subject || ""
+                    onCreated: info => invNotes.created((info || {}).componentUrl || "", info)
+                    onPageFailed: m => invNotes.pageFailed(m)
+                }
+                // The page made but not yet given to the meeting: Teams' error
+                // words and Try again (the same page's commit asked again).
+                Row {
+                    id: commitNote
+                    visible: invNotes.commitFailed
+                    x: 74; y: 28 + notesCard.height + 8; spacing: 8
+                    Text { textFormat: Text.PlainText; text: qsTr("We couldn't add an agenda and notes.", "calendar:kbvjrlp4m"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                    Text {
+                        id: commitRetry
+                        textFormat: Text.PlainText; text: qsTr("Try again"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.brandLink
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: invNotes.retryCommit() }
+                        activeFocusOnTab: true
+                        Keys.onSpacePressed: invNotes.retryCommit()
+                        Keys.onReturnPressed: invNotes.retryCommit()
+                        Accessible.role: Accessible.Button; Accessible.name: text; Accessible.onPressAction: invNotes.retryCommit()
+                    }
+                }
             }
         }
 
@@ -2612,7 +2799,7 @@ Item {
                         anchors.right: parent.right; anchors.rightMargin: 12; y: 25 - height / 2
                         spacing: 12
                         Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Online meeting"); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
-                        SwitchBox { anchors.verticalCenter: parent.verticalCenter; on: root.online; accessible: qsTr("Online meeting"); onToggled: { root.online = !root.online; root.markDirty() } }
+                        SwitchBox { anchors.verticalCenter: parent.verticalCenter; on: root.online; accessible: qsTr("Online meeting"); onToggled: { root.online = !root.online; root.onlineExplicit = true; root.markDirty() } }
                     }
                 }
             }
@@ -3261,7 +3448,7 @@ Item {
                         readonly property bool teams: !!root.event.join_url
                         readonly property bool live: root.outlookEdit && !teams
                         FluentIcon { x: 18; y: 10; name: "video-20"; size: 20; color: theme.textSecondary }
-                        OutlookSwitch { x: 64; y: 10; on: parent.teams || root.online && root.outlookEdit; enabledState: parent.live; onToggled: { root.online = !root.online; root.markDirty() } }
+                        OutlookSwitch { x: 64; y: 10; on: parent.teams || root.online && root.outlookEdit; enabledState: parent.live; onToggled: { root.online = !root.online; root.onlineExplicit = true; root.markDirty() } }
                         Text { id: teamsLabel; x: 116; height: 40; verticalAlignment: Text.AlignVCenter; text: qsTr("Microsoft Teams meeting"); font.family: theme.font; font.pixelSize: 14; color: parent.live ? theme.text : theme.disabled }
                         FluentIcon {
                             id: facIcon
@@ -3668,7 +3855,7 @@ Item {
         // (Outlook's Tracking pane: a white card, radius 8; "Tracking"
         // 16/600 15 in, a #F0F0F0 line 52 down.)
         FluentSurface { visible: root.outlookPage && root.paneShown; anchors.fill: parent; depth: 2; radius: 8; color: root.pageCardHcBlack; borderColor: "transparent" }
-        Rectangle { visible: root.outlookPage && root.paneShown; y: 52; width: parent.width; height: 0.67; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
+        Rectangle { visible: root.outlookPage && root.paneShown; y: 52; width: parent.width; height: root.th.tableBorder; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
         Rectangle { visible: !root.outlookPage; width: 1; height: parent.height; color: theme.dividerSoft }
         Text {
             visible: root.paneShown
@@ -3716,17 +3903,17 @@ Item {
             spacing: 4
             // A virtual appointment's options (its template's): Who can
             // present, Record and transcribe automatically, Meeting chat.
-            Text { visible: root.virtualAppointment; text: qsTr("Who can present"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+            Text { visible: root.virtualAppointment && root.vaOptionsSettable; text: qsTr("Who can present"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             PaneDropdown {
-                visible: root.virtualAppointment
+                visible: root.virtualAppointment && root.vaOptionsSettable
                 value: root.vaPresenters
                 options: [["Only organizers and co-organizers", qsTr("Only organizers and co-organizers")], ["Specific people", qsTr("Specific people")], ["People in my org and guests", qsTr("People in my org and guests")], ["Everyone", qsTr("Everyone")]]
                 accessible: qsTr("Who can present")
                 onChosen: v => root.vaPresenters = v
             }
-            Item { visible: root.virtualAppointment; width: 1; height: 12 }
+            Item { visible: root.virtualAppointment && root.vaOptionsSettable; width: 1; height: 12 }
             Row {
-                visible: !root.virtualAppointment
+                visible: !root.virtualAppointment && root.meetingOptionsOffered
                 spacing: 2
                 Text { text: qsTr("Who can bypass the lobby?"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "info-16"; size: 16; color: theme.textSecondary
@@ -3735,32 +3922,36 @@ Item {
             }
             PaneDropdown {
                 id: lobbyDrop
-                visible: !root.virtualAppointment
+                objectName: "lobbyBypassDropdown"
+                visible: !root.virtualAppointment && root.meetingOptionsOffered
                 value: root.lobbyBypass
-                options: [["Only organizers and co-organizers", qsTr("Only organizers and co-organizers")], ["People who were invited", qsTr("People who were invited")], ["People in my org", qsTr("People in my org")],
+                options: [[PaneOptions.ORG_DEFAULT, qsTr("Organization default")], ["Only organizers and co-organizers", qsTr("Only organizers and co-organizers")], ["People who were invited", qsTr("People who were invited")], ["People in my org", qsTr("People in my org")],
                     ["People in my org and guests", qsTr("People in my org and guests")], ["Everyone", qsTr("Everyone")]]
                 accessible: qsTr("Who can bypass the lobby?")
-                onChosen: v => root.lobbyBypass = v
+                onChosen: v => { root.lobbyBypass = v; root.pickOption("AutoAdmittedUsers", PaneOptions.lobbyValue(v)) }
             }
-            Item { visible: !root.virtualAppointment; width: 1; height: 12 }
-            Text { text: qsTr("Record and transcribe automatically"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+            Item { visible: !root.virtualAppointment && root.meetingOptionsOffered; width: 1; height: 12 }
+            Text { visible: root.meetingOptionsOffered; text: qsTr("Record and transcribe automatically"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             PaneDropdown {
+                id: recordDrop
+                objectName: "recordAutoDropdown"
+                visible: root.meetingOptionsOffered
                 value: root.recordAuto
-                options: [["Off", qsTr("Off")], ["On", qsTr("On", "calling:kar4y63pl")]]
+                options: [[PaneOptions.ORG_DEFAULT, qsTr("Organization default")], ["Off", qsTr("Off")], ["On", qsTr("On", "calling:kar4y63pl")]]
                 accessible: qsTr("Record and transcribe automatically")
-                onChosen: v => root.recordAuto = v
+                onChosen: v => { root.recordAuto = v; root.pickOption("AutoRecordAndTranscribeMode", PaneOptions.recordValue(v)) }
             }
-            Item { visible: root.virtualAppointment; width: 1; height: 12 }
-            Text { visible: root.virtualAppointment; text: qsTr("Meeting chat"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+            Item { visible: root.virtualAppointment && root.vaOptionsSettable; width: 1; height: 12 }
+            Text { visible: root.virtualAppointment && root.vaOptionsSettable; text: qsTr("Meeting chat"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             PaneDropdown {
-                visible: root.virtualAppointment
+                visible: root.virtualAppointment && root.vaOptionsSettable
                 value: root.vaChat
                 options: [["On", qsTr("On", "calling:kar4y63pl")], ["In-meeting only", qsTr("In meeting only")], ["Off", qsTr("Off")]]
                 accessible: qsTr("Meeting chat")
                 onChosen: v => root.vaChat = v
             }
-            Item { width: 1; height: 21 }
-            LinkButton { label: qsTr("More options"); bold: true }
+            // (Teams' More options link isn't here: it would open the new
+            // meeting's options, which don't exist before it's made.)
         }
         // Outlook's Tracking (winpc, 2026-11-24): "Organizer" (14/600
         // #707070, 30.67 tall, 12 in) 52 down; the organizer (32 px
@@ -3813,7 +4004,7 @@ Item {
                         text: root.sentAt ? qsTr("Sent on %1 at %2").arg(theme.fmtDate(root.sentAt, "dddd, M/d/yyyy")).arg(root.fmtTime(root.sentAt)) : ""
                         font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
                     }
-                    Rectangle { y: 47; width: parent.width; height: 0.67; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
+                    Rectangle { y: 47; width: parent.width; height: root.th.tableBorder; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
                 }
                 Item {
                     width: parent.width; height: 30.67
@@ -3907,7 +4098,7 @@ Item {
                     Accessible.role: Accessible.StaticText
                     Accessible.name: root.organizerName + ", " + qsTr("Organizer")
                 }
-                Rectangle { x: 13; width: parent.width - 26; height: 0.67; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
+                Rectangle { x: 13; width: parent.width - 26; height: root.th.tableBorder; color: theme.pick("#F0F0F0", "#141414", "#5C5C5C") }
                 Repeater {
                     model: [
                         { title: "", people: root.trackSorted(root.trackPeople.filter(p => p.kind !== "optional")) },
@@ -4053,15 +4244,8 @@ Item {
     }
     function pickRepeat(i) {
         if (i === 0) { if (!seriesScoped) { recurrence = null; markDirty() } return }
-        const s = dayStart(startAt)
-        const preset = [null,
-            { unit: "week", days: [1, 2, 3, 4, 5] },
-            { unit: "day", days: [s.getDay()] },
-            { unit: "week", days: [s.getDay()] },
-            { unit: "month", days: [s.getDay()] },
-            { unit: "year", days: [s.getDay()] },
-            recurrence ? { unit: recurrence.unit, days: recurrence.days } : { unit: "week", days: [s.getDay()] }][i]
-        recDialog.openWith(preset.unit, recurrence && i === 6 ? recurrence.interval : 1, preset.days, recurrence && i === 6 ? recurrence.start : s, recurrence && i === 6 ? recurrence.end : null)
+        const p = SeriesStart.preset(i, startAt, recurrence)
+        if (p) recDialog.openWith(p.unit, p.interval, p.days, p.start, p.end)
     }
 
     // ── popups ──────────────────────────────────────────────────────
@@ -4249,7 +4433,8 @@ Item {
         }
     }
 
-    // Set recurrence (600 wide).
+    // Set recurrence (600 wide). It has no Start of its own: a series starts on the
+    // form's Start date, as Teams 26334's panel has one Start date (TASK-1015).
     Popup {
         id: recDialog
         // (No meeting's people: the meeting form you fill in; what is typed in it stays when a
@@ -4269,14 +4454,11 @@ Item {
         property var end: null
         function openWith(u, n, d, s, e) { unit = u; interval = n; days = d.slice(); start = s; end = e; open() }
         readonly property var draft: root.makeRecurrence(unit, interval, days.length ? days : [start.getDay()], start, end)
+        /// The draft as saved: a series' rule as read stays (TASK-1065).
+        function kept() { return root.repeatTo(unit, interval, days.length ? days : [start.getDay()], start, end) }
         contentItem: Column {
             spacing: 18
             Text { text: qsTr("Set recurrence"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold; color: theme.text }
-            Row {
-                spacing: 12
-                Text { width: 100; horizontalAlignment: Text.AlignRight; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Start"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                DatePickerField { width: 102; height: 32; filled: true; format: "M/d/yyyy"; iconSize: 0; date: recDialog.start; onPicked: d => recDialog.start = d; Accessible.name: qsTr("Start") }
-            }
             Row {
                 spacing: 12
                 Text { width: 100; horizontalAlignment: Text.AlignRight; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Repeat every"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
@@ -4356,12 +4538,12 @@ Item {
                 }
                 LinkButton { visible: !!recDialog.end; anchors.verticalCenter: parent.verticalCenter; label: qsTr("Remove"); bold: true; onClicked: recDialog.end = null }
             }
-            Text { x: 112; textFormat: Text.PlainText; text: root.summary(recDialog.draft); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+            Text { x: 112; textFormat: Text.PlainText; text: root.summary(recDialog.kept()); font.family: theme.font; font.pixelSize: 12; color: theme.text }
             Row {
                 anchors.right: parent.right
                 spacing: 8
                 FormButton { label: qsTr("Cancel"); onClicked: recDialog.close() }
-                FormButton { primary: true; label: qsTr("Save"); onClicked: { root.recurrence = recDialog.draft; root.markDirty(); recDialog.close() } }
+                FormButton { primary: true; label: qsTr("Save"); onClicked: { root.recurrence = recDialog.kept(); root.markDirty(); recDialog.close() } }
             }
         }
     }
@@ -5047,7 +5229,62 @@ Item {
         if (infoToggle.visible && meetingInfoShown !== shown) infoToggle.toggle()
         return { invite: inviteLayout, shown: meetingInfoShown, banner: timeChanged, timeIcon: timeIcon.visible ? timeIcon.name : "",
                  rows: [timeRow.height, placeRow.height, toggleRow.height], place: placeRow.visible,
-                 button: infoToggle.visible ? [infoToggle.x, infoToggle.width, infoLabel.text] : null }
+                 button: infoToggle.visible ? [infoToggle.x, infoToggle.width, infoLabel.text] : null,
+                 agenda: agendaRow.visible ? [agendaButton.x, agendaButton.y, agendaButton.width, agendaButton.label] : null }
+    }
+    /// The invitation's Add an agenda row's label ("" when it isn't shown).
+    readonly property string agendaForTest: inviteLayout && agendaRow.visible ? agendaButton.label : ""
+    /// Add an agenda pressed (--activity-calendar-notes); the notes' state.
+    function addNotesForTest() { invNotes.add(); return notesForTest() }
+    function notesForTest() {
+        const p = notesCard.page as LoopPage
+        const at = notesCard.mapToItem(null, 0, 0)
+        return { state: invNotes.phase, url: invNotes.url.split("?")[0], create: invNotes.create, committed: invNotes.committed,
+                 shown: notesRow.visible, card: [Math.round(at.x), Math.round(at.y), Math.round(notesCard.width), Math.round(notesCard.height)],
+                 page: p ? JSON.parse(p.stateForTest()) : null }
+    }
+    /// The notes' card alone, pictured (the harness: the window's picture
+    /// beside the card's own).
+    function grabNotesForTest(path) { notesCard.grabToImage(r => r.saveToFile(path)) }
+    /// Where the notes' card is against the window and the items clipping
+    /// it (the harness, for the half-visible picture).
+    function notesClipForTest() {
+        const chain = []
+        for (let it = notesCard.parent; it; it = it.parent)
+            if (it.clip) { const r = it.mapToItem(null, 0, 0); chain.push([String(it).split("(")[0], Math.round(r.x), Math.round(r.y), Math.round(it.width), Math.round(it.height)]) }
+        const at = notesCard.mapToItem(null, 0, 0), w = notesCard.Window.window, wh = w ? w.height : 0
+        return { card: [Math.round(at.x), Math.round(at.y), Math.round(notesCard.width), Math.round(notesCard.height)], window: [w ? w.width : 0, wh],
+                 visibleRows: [Math.max(0, Math.round(at.y)), Math.min(wh, Math.round(at.y + notesCard.height))], clips: chain, contentY: Math.round(scroller.contentY) }
+    }
+    /// The page scrolled so about half the notes' card is below the window's
+    /// edge (as people may open it).
+    function halfNotesForTest() {
+        const w = notesCard.Window.window, at = notesCard.mapToItem(null, 0, 0)
+        const want = (w ? w.height : 852) - notesCard.height / 2
+        scroller.contentY = Math.max(0, Math.min(scroller.contentY + (at.y - want), scroller.contentHeight - scroller.height))
+        return notesClipForTest()
+    }
+    /// A harness script in the notes' page (LoopPage.runForTest), with the
+    /// page's place in the window (Loop's frame 2 in and 50 down).
+    function notesRunForTest(js, cb) {
+        const p = notesCard.page as LoopPage, at = notesCard.mapToItem(null, 2, 50)
+        if (p) p.runForTest(js, r => cb(r, [Math.round(at.x), Math.round(at.y)])); else cb("", null)
+    }
+    // (Whether the keyboard is in the notes card, and so its glow shows.)
+    function notesFocusForTest() { return notesCard.focusInside }
+    /// The keyboard into the notes' page (LoopPage.focusForTest), or out of
+    /// the card again (the form takes it); cb(ok).
+    function focusNotesForTest(into, cb) {
+        const p = notesCard.page as LoopPage
+        if (!into) { root.forceActiveFocus(); cb(true) } else if (p) p.focusForTest(cb); else cb(false)
+    }
+    /// The notes' page as text (LoopPage.textForTest), "" with no page.
+    function notesTextForTest(cb) { const p = notesCard.page as LoopPage; if (p) p.textForTest(cb); else cb("") }
+    /// The page scrolled so the notes' card is in view (the harness's picture).
+    function showNotesForTest() {
+        const y = notesRow.mapToItem(scroller.contentItem, 0, 0).y
+        scroller.contentY = Math.max(0, Math.min(y - 40, scroller.contentHeight - scroller.height))
+        return scroller.contentY
     }
     function meetingTabDialogForTest() { return meetingTabDialog }
     function removePlaceForTest(name) { const i = places.findIndex(p => p.name === name); if (i >= 0) removePlace(i); return i >= 0 }
@@ -5068,11 +5305,11 @@ Item {
     property alias meetingOptionsForTest: meetingOptions
     function prefill(subject, body) { titleInput.text = subject || ""; setBody(body || ""); markDirty() }
     function pickRepeatForTest(i) { pickRepeat(i) }
-    function saveRecurrenceForTest(end) { if (end) recDialog.end = new Date(end); root.recurrence = recDialog.draft; markDirty(); recDialog.close() }
+    function saveRecurrenceForTest(end) { if (end) recDialog.end = new Date(end); root.recurrence = recDialog.kept(); markDirty(); recDialog.close() }
     /// A weekly repeat on these weekdays (0 = Sunday), keeping its start and end.
     function setWeeklyDaysForTest(days) {
         const r = recurrence
-        recurrence = makeRecurrence("week", r ? r.interval : 1, days, r ? r.start : dayStart(startAt), r ? r.end : null)
+        recurrence = repeatTo("week", r ? r.interval : 1, days, r ? r.start : dayStart(startAt), r ? r.end : null)
         markDirty()
     }
     function setScopeForTest(s) { setScope(s) }
@@ -5332,7 +5569,22 @@ Item {
     }
     onTimeOpenChanged: if (timeOpen) askSuggestions()
     Timer { id: suggestTimer; interval: 400; onTriggered: root.askSuggestions() }
-    onStartAtChanged: if (timeOpen) suggestTimer.restart()
+    // A series starts on the Start date and moves with it, as in Teams 26334's panel; the
+    // start it had before is kept while only the time changes (TASK-1015).
+    property var startSeen: null
+    onStartAtChanged: {
+        const was = startSeen, r = recurrence
+        startSeen = new Date(startAt)
+        const moved = r && SeriesStart.afterMove({ loading: loading, occurrence: isSeries && scope === "occurrence", start: r.start, end: r.end, from: was, to: startAt })
+        if (moved) {
+            // (A series as read stays so: only its range's dates move, the
+            // pattern stays the one read, TASK-1015. Its reading and what was
+            // already changed of it go with it, TASK-1065; moving the Start
+            // date adds no mark of its own.)
+            recurrence = SeriesKept.keepRead(r, makeRecurrence(r.unit, r.interval, r.days, moved.start, moved.end))
+        }
+        if (timeOpen) suggestTimer.restart()
+    }
     onEndAtChanged: if (timeOpen) suggestTimer.restart()
     onRecurrenceChanged: if (timeOpen) suggestTimer.restart()
     /// Picking a suggestion: its times (a series keeps its repeat).
@@ -5866,7 +6118,7 @@ Item {
                     id: everyMenu
                     y: everyBox.height + 2
                     items: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => ({ label: String(n), checked: !!root.recurrence && root.recurrence.interval === n }))
-                    onPicked: i => { const r = root.recurrence; root.recurrence = root.makeRecurrence(r.unit, i + 1, r.days, r.start, r.end); root.markDirty() }
+                    onPicked: i => { const r = root.recurrence; root.recurrence = root.repeatTo(r.unit, i + 1, r.days, r.start, r.end); root.markDirty() }
                 }
             }
             Rectangle {
@@ -5879,7 +6131,7 @@ Item {
                     id: unitMenu2
                     y: unitBox2.height + 2
                     items: [qsTr("day"), qsTr("week"), qsTr("month"), qsTr("year")].map((l, i) => ({ label: l, checked: !!root.recurrence && root.recurrence.unit === ["day", "week", "month", "year"][i] }))
-                    onPicked: i => { const r = root.recurrence; root.recurrence = root.makeRecurrence(["day", "week", "month", "year"][i], r.interval, r.days, r.start, r.end); root.markDirty() }
+                    onPicked: i => { const r = root.recurrence; root.recurrence = root.repeatTo(["day", "week", "month", "year"][i], r.interval, r.days, r.start, r.end); root.markDirty() }
                 }
             }
             Repeater {
@@ -5897,7 +6149,7 @@ Item {
                         onTapped: {
                             const r = root.recurrence, d = r.days.slice(), k = d.indexOf(wd.modelData)
                             if (k >= 0) { if (d.length > 1) d.splice(k, 1) } else d.push(wd.modelData)
-                            root.recurrence = root.makeRecurrence(r.unit, r.interval, d, r.start, r.end); root.markDirty()
+                            root.recurrence = root.repeatTo(r.unit, r.interval, d, r.start, r.end); root.markDirty()
                         }
                     }
                     Accessible.role: Accessible.CheckBox
@@ -5917,7 +6169,7 @@ Item {
                     bare: true; width: untilBox.width; height: untilBox.height
                     date: root.recurrence && root.recurrence.end ? root.recurrence.end : root.startAt
                     minDate: root.startAt
-                    onPicked: d => { const r = root.recurrence; root.recurrence = root.makeRecurrence(r.unit, r.interval, r.days, r.start, d); root.markDirty() }
+                    onPicked: d => { const r = root.recurrence; root.recurrence = root.repeatTo(r.unit, r.interval, r.days, r.start, d); root.markDirty() }
                 }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("End date")
@@ -5926,7 +6178,7 @@ Item {
                 visible: !!parent.r && !!parent.r.end
                 x: 672.04; y: -4; width: 27; height: 34
                 FluentIcon { x: 6; y: 11; name: "delete-16"; size: 16; color: theme.brandLink }
-                TapHandler { onTapped: { const r = root.recurrence; root.recurrence = root.makeRecurrence(r.unit, r.interval, r.days, r.start, null); root.markDirty() } }
+                TapHandler { onTapped: { const r = root.recurrence; root.recurrence = root.repeatTo(r.unit, r.interval, r.days, r.start, null); root.markDirty() } }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Remove end date")
             }

@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // A meeting chat's Breakout Rooms tab (Teams' pre-meeting room
 // assignment, chattabs.breakoutrooms), for the meeting's organizer.
@@ -45,7 +46,7 @@ Rectangle {
     property string organizer: ""
     color: root.th.chrome
     readonly property var state_: {
-        const s = callBackend.meetingBreakoutJson ? JSON.parse(callBackend.meetingBreakoutJson) : null
+        const s = Backends.call.meetingBreakoutJson ? JSON.parse(Backends.call.meetingBreakoutJson) : null
         return s && s.thread === thread ? s : null
     }
     readonly property var rooms: state_ && state_.rooms ? state_.rooms : []
@@ -53,7 +54,7 @@ Rectangle {
     readonly property var people: state_ && state_.people ? state_.people : []
     readonly property bool busy: !!state_ && !!state_.busy
     readonly property bool hasRooms: rooms.length > 0
-    function act(action, args) { callBackend.meetingBreakoutAction(thread, organizer, action, JSON.stringify(args || {})) }
+    function act(action, args) { Backends.call.meetingBreakoutAction(thread, organizer, action, JSON.stringify(args || {})) }
     onThreadChanged: if (thread && organizer) act("refresh")
     Component.onCompleted: if (thread && organizer) act("refresh")
     function nextRoomName() {
@@ -288,7 +289,7 @@ Rectangle {
                             ]
                             onPicked: i => {
                                 if (i === 0) { roomText.thread = card.modelData.thread; roomText.title = qsTr("Rename %1?").arg(card.modelData.name); roomText.initial = card.modelData.name; roomText.show() }
-                                else if (i === 1) { if (card.modelData.options_url) backend.openExternal(card.modelData.options_url) }
+                                else if (i === 1) { if (card.modelData.options_url) Backends.core.openExternal(card.modelData.options_url) }
                                 else { deleteRoomAsk.thread = card.modelData.thread; deleteRoomAsk.title = qsTr("Delete %1?").arg(card.modelData.name); deleteRoomAsk.open() }
                             }
                         }

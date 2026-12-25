@@ -73,9 +73,15 @@ async fn timed_requests_are_logged_without_their_query() {
 #[tokio::test]
 async fn a_failed_request_is_logged_as_failed() {
     let (log, _guard) = capture("ost_net=debug");
-    // Nothing listens on the discard port: the connection is refused.
+    // A port that was just ours and is closed now: nothing listens there, so
+    // the connection is refused on any machine (the discard port, 9, may be
+    // filtered instead and time out: WSL's mirrored networking does).
+    let port = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
     let err = crate::auth::token_hosts::http_client()
-        .get("https://127.0.0.1:9/x?token=SECRET")
+        .get(format!("https://127.0.0.1:{port}/x?token=SECRET"))
         .send_timed()
         .await
         .unwrap_err();

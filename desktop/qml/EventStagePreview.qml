@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtMultimedia
 
@@ -25,6 +27,8 @@ import QtMultimedia
 // event-stage-preview/participant-videos), muted and looping.
 Item {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     width: 618; height: 418
     property bool mic: true
     property bool camera: true
@@ -44,20 +48,20 @@ Item {
 
     Rectangle {
         anchors.fill: parent; radius: 12
-        color: theme.pick("#F0F0F0", "#1F1F1F", "#000000")
+        color: root.th.pick("#F0F0F0", "#1F1F1F", "#000000")
     }
     Rectangle {
         id: win
         x: 10; y: 10; width: 598; height: 374; radius: 8; clip: true
         color: "#F5F5F5"; border.color: "#E0E0E0"; border.width: 1
         Text { x: 1; y: 1; width: parent.width - 2; height: 18; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-               text: qsTr("Van Arsdel Product Demo"); font.family: theme.font; font.pixelSize: 7; font.weight: Font.DemiBold; color: "#424242" }
+               text: qsTr("Van Arsdel Product Demo"); font.family: root.th.font; font.pixelSize: 7; font.weight: Font.DemiBold; color: "#424242" }
         Rectangle {
             x: 1; y: 19; width: parent.width - 2; height: 41; color: "#FFFFFF"
             FluentIcon { x: 6; y: 14; name: "shield-20"; size: 12; color: "#616161" }
             Rectangle { x: 21; y: 14; width: 21; height: 12; radius: 6; color: "#D13438"
-                Text { anchors.centerIn: parent; text: qsTr("LIVE"); font.family: theme.font; font.pixelSize: 6; font.weight: Font.Bold; color: "white" } }
-            Text { x: 45; y: 10; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.clock(root.elapsed); font.family: theme.font; font.pixelSize: 8; color: "#242424" }
+                Text { anchors.centerIn: parent; text: qsTr("LIVE"); font.family: root.th.font; font.pixelSize: 6; font.weight: Font.Bold; color: "white" } }
+            Text { x: 45; y: 10; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.clock(root.elapsed); font.family: root.th.font; font.pixelSize: 8; color: "#242424" }
             Row {
                 x: 189; y: 4; spacing: 0
                 Repeater {
@@ -66,10 +70,11 @@ Item {
                             ["hand", qsTr("Raise"), true, false, false, true],
                             ["emoji-20", qsTr("React"), !root.react, false, false, true]]
                     Item {
+                        id: barButton
                         required property var modelData
                         visible: modelData[5]; width: visible ? 38 : 0; height: 32
-                        FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; y: 0; name: parent.modelData[0]; size: 14; color: parent.modelData[2] ? "#BDBDBD" : "#242424" }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; y: 15; textFormat: Text.PlainText; text: parent.modelData[1]; font.family: theme.font; font.pixelSize: 10; color: parent.modelData[2] ? "#BDBDBD" : "#424242"; font.underline: parent.modelData[4] }
+                        FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; y: 0; name: barButton.modelData[0]; size: 14; color: barButton.modelData[2] ? "#BDBDBD" : "#242424" }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; y: 15; textFormat: Text.PlainText; text: barButton.modelData[1]; font.family: root.th.font; font.pixelSize: 10; color: barButton.modelData[2] ? "#BDBDBD" : "#424242"; font.underline: barButton.modelData[4] }
                     }
                 }
                 Item { width: 7; height: 32; Rectangle { x: 3; y: 9; width: 1; height: 14; color: "#E0E0E0" } }
@@ -77,23 +82,25 @@ Item {
                     model: [[root.camera && !root.broadcast ? "video-20" : "video-off-20", qsTr("Camera"), root.camera && !root.broadcast],
                             [root.mic && !root.broadcast ? "mic-20" : "mic-off-20", qsTr("Mic"), root.mic && !root.broadcast]]
                     Item {
+                        id: deviceButton
                         required property var modelData
                         width: 40; height: 32
                         Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 0
-                            FluentIcon { name: parent.parent.modelData[0]; size: 14; color: parent.parent.modelData[2] ? "#5B5FC7" : "#BDBDBD" }
-                            FluentIcon { y: 2; name: "chevron-down-12"; size: 8; color: parent.parent.modelData[2] ? "#5B5FC7" : "#BDBDBD" } }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; y: 15; textFormat: Text.PlainText; text: parent.modelData[1]; font.family: theme.font; font.pixelSize: 10; color: "#424242" }
+                            FluentIcon { name: deviceButton.modelData[0]; size: 14; color: deviceButton.modelData[2] ? "#5B5FC7" : "#BDBDBD" }
+                            FluentIcon { y: 2; name: "chevron-down-12"; size: 8; color: deviceButton.modelData[2] ? "#5B5FC7" : "#BDBDBD" } }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; y: 15; textFormat: Text.PlainText; text: deviceButton.modelData[1]; font.family: root.th.font; font.pixelSize: 10; color: "#424242" }
                     }
                 }
             }
             Item {
                 x: parent.width - 32; y: 4; width: 30; height: 32
                 FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "call-end-filled"; size: 14; color: "#BC2F32" }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; y: 15; text: qsTr("Leave"); font.family: theme.font; font.pixelSize: 10; color: "#242424" }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; y: 15; text: qsTr("Leave"); font.family: root.th.font; font.pixelSize: 10; color: "#242424" }
             }
         }
         // The stage.
         Grid {
+            id: stageGrid
             x: 15; y: 73; columns: 3; spacing: 2.5
             readonly property real tileW: root.sidebar ? 148 : 190
             readonly property real tileH: root.sidebar ? 100 : 100
@@ -103,7 +110,7 @@ Item {
                     id: tile
                     required property var modelData
                     required property int index
-                    width: parent.tileW; height: parent.tileH; radius: 4; clip: true
+                    width: stageGrid.tileW; height: stageGrid.tileH; radius: 4; clip: true
                     color: "#EBEBEB"
                     border.width: index === 0 ? 2 : 0; border.color: "#5B5FC7"
                     MediaPlayer {
@@ -118,7 +125,7 @@ Item {
                     Rectangle {
                         x: 5; y: parent.height - 12; height: 8; radius: 2; width: nameText.implicitWidth + 6
                         color: Qt.rgba(0, 0, 0, 0.4)
-                        Text { id: nameText; anchors.centerIn: parent; textFormat: Text.PlainText; text: tile.modelData[0]; font.family: theme.font; font.pixelSize: 6; color: "white" }
+                        Text { id: nameText; anchors.centerIn: parent; textFormat: Text.PlainText; text: tile.modelData[0]; font.family: root.th.font; font.pixelSize: 6; color: "white" }
                     }
                 }
             }
@@ -126,14 +133,14 @@ Item {
         Rectangle {
             visible: root.sidebar !== ""
             x: 468; y: 69; width: 140; height: 314; color: "#FFFFFF"
-            Text { x: 6; width: parent.width - 6; height: 17; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.sidebar === "Chat" ? qsTr("Chat") : root.sidebar === "Q&A" ? qsTr("Q&A") : root.sidebar; font.family: theme.font; font.pixelSize: 6; font.weight: Font.DemiBold; color: "#242424" }
+            Text { x: 6; width: parent.width - 6; height: 17; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.sidebar === "Chat" ? qsTr("Chat") : root.sidebar === "Q&A" ? qsTr("Q&A") : root.sidebar; font.family: root.th.font; font.pixelSize: 6; font.weight: Font.DemiBold; color: "#242424" }
             Rectangle { x: 7; y: parent.height - 30; width: 126; height: 26; radius: 2; color: "transparent"; border.color: "#E0E0E0"; border.width: 1
-                Text { x: 5; anchors.verticalCenter: parent.verticalCenter; text: root.sidebar === "Q&A" ? qsTr("Ask a question") : qsTr("Type a message"); font.family: theme.font; font.pixelSize: 5; color: "#616161" } }
+                Text { x: 5; anchors.verticalCenter: parent.verticalCenter; text: root.sidebar === "Q&A" ? qsTr("Ask a question") : qsTr("Type a message"); font.family: root.th.font; font.pixelSize: 5; color: "#616161" } }
         }
     }
     Text {
         x: 10; y: 392; width: 598; height: 16; horizontalAlignment: Text.AlignHCenter
         text: qsTr("Approximate preview. Actual event experience may vary based on your set up.")
-        font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+        font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
     }
 }

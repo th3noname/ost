@@ -24,7 +24,7 @@ body:
     id: logs
     attributes:
       label: Relevant content samples and additional log files
-      description: Filled in by OST when you choose "Yes, share". Names and addresses are masked.
+      description: OST saves its log lines in the report's folder when you choose "Yes, share". OST masks the names and addresses it recognises. Please look through it before you post: this issue is public.
       render: text
   - type: input
     id: contact

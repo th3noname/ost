@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Teams' "Describe your summary format" (the recap's Custom summary ▸
 // Create template, and a template's Edit; Teams 26304's customize-notes
@@ -63,7 +64,7 @@ Popup {
     function openEdit(id, name, list) {
         editInfo = { id: id, name: name }; templates = list || []; reset()
         loadingContent = true
-        backend.eventsRequest("recapTemplateContent", tag + "content", JSON.stringify({ id: id }))
+        Backends.core.eventsRequest("recapTemplateContent", tag + "content", JSON.stringify({ id: id }))
         open()
     }
     function setText(t) { area.text = t; error = "" }
@@ -73,7 +74,7 @@ Popup {
         if (t === submitted && previewState !== "error") return
         submitted = t; previewState = "generating"; previewText = ""
         console.info("RECAP template preview", t.length)
-        backend.eventsRequest("recapSummary", tag + "preview", JSON.stringify({ recap: root.recap, text: t }))
+        Backends.core.eventsRequest("recapSummary", tag + "preview", JSON.stringify({ recap: root.recap, text: t }))
     }
     function saveAndApply() {
         const t = area.text.trim()
@@ -87,15 +88,15 @@ Popup {
         if (editInfo) {
             const p = { id: editInfo.id, template: content }
             if (name !== editInfo.name) p.name = name
-            backend.eventsRequest("recapTemplateUpdate", tag + "update", JSON.stringify(p))
+            Backends.core.eventsRequest("recapTemplateUpdate", tag + "update", JSON.stringify(p))
         } else {
-            backend.eventsRequest("recapTemplateCreate", tag + "create", JSON.stringify({ name: name, template: content }))
+            Backends.core.eventsRequest("recapTemplateCreate", tag + "create", JSON.stringify({ name: name, template: content }))
         }
         pending = { name: name, content: content }
     }
     property var pending: null
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id.indexOf(root.tag) !== 0) return
             let v = {}
@@ -393,7 +394,7 @@ Popup {
                         text: root.th.safeMarkdown(root.previewText)
                         font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(rightCol, root.th.text)
                         selectionColor: root.th.selectionFill
-                        onLinkActivated: link => { if (link.indexOf("https://") === 0) backend.openExternal(link) }
+                        onLinkActivated: link => { if (link.indexOf("https://") === 0) Backends.core.openExternal(link) }
                         Accessible.role: Accessible.StaticText; Accessible.name: text
                     }
                 }

@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls
 import QtMultimedia
 
@@ -176,7 +177,7 @@ Rectangle {
         }
         Column {
             x: 24; y: 48; width: parent.width - 48
-            Image { anchors.horizontalCenter: parent.horizontalCenter; width: 160; height: 160; sourceSize: Qt.size(192, 192); source: { backend.emoticonsVersion; return backend.picture(root.cdn + "illustrations/webp/192/chat-people-l-standard-192x192.webp") }
+            Image { anchors.horizontalCenter: parent.horizontalCenter; width: 160; height: 160; sourceSize: Qt.size(192, 192); source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + "illustrations/webp/192/chat-people-l-standard-192x192.webp") }
                 asynchronous: true }
             Item { width: 1; height: 24 }
             Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Create a group chat"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: root.th.text }

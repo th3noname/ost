@@ -604,6 +604,7 @@ impl App {
             } => {
                 self.on_push(changed, new_from_others, backend);
             }
+            BackendResponse::ChatNamesLeft => self.load_chats(backend),
             BackendResponse::ClientError(msg) => {
                 self.connection_state = "Not authenticated".to_string();
                 self.is_online = false;

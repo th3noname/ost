@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // The header Teams' bundled Loop control draws over a Loop component it
@@ -52,14 +53,14 @@ Item {
     }
     function openLocations() {
         locations.open()
-        if (places === null) backend.eventsRequest("loopPlaces", tag + "places", JSON.stringify({ url: link }))
+        if (places === null) Backends.core.eventsRequest("loopPlaces", tag + "places", JSON.stringify({ url: link }))
     }
     /// Read the component's name from its file (when `title` isn't given).
     property bool readName: false
-    onLinkChanged: if (readName && link) appHostBackend.loopHostRequest("pageName", tag + "name", JSON.stringify({ url: link }))
-    Component.onCompleted: if (readName && link) appHostBackend.loopHostRequest("pageName", tag + "name", JSON.stringify({ url: link }))
+    onLinkChanged: if (readName && link) Backends.appHost.loopHostRequest("pageName", tag + "name", JSON.stringify({ url: link }))
+    Component.onCompleted: if (readName && link) Backends.appHost.loopHostRequest("pageName", tag + "name", JSON.stringify({ url: link }))
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id !== root.tag + "places") return
             let v = {}
@@ -70,7 +71,7 @@ Item {
         }
     }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onLoopHostReply(id, json) {
             if (id !== root.tag + "name") return
             let r = {}
@@ -132,7 +133,7 @@ Item {
                     // Fetched by the engine (https, public hosts, size
                     // capped, SVG only from Microsoft's static content),
                     // never loaded from the component's address directly.
-                    source: { backend.emoticonsVersion; return root.iconUrl ? backend.cardImage(root.iconUrl) : "" }
+                    source: { Backends.core.emoticonsVersion; return root.iconUrl ? Backends.core.cardImage(root.iconUrl) : "" }
                     onStatusChanged: if (status === Image.Error && root.iconUrl) { console.info("LOOPCHROME icon didn't load"); appIcon.loadFailed = true }
                 }
                 Image {
@@ -151,7 +152,7 @@ Item {
             }
         }
         HoverHandler { id: titleHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: if (root.link) backend.openExternal(root.link) }
+        TapHandler { onTapped: if (root.link) Backends.core.openExternal(root.link) }
         Accessible.role: Accessible.Button
         Accessible.name: root.title
     }
@@ -188,7 +189,7 @@ Item {
                     text: root.title; font.underline: true
                     lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 14; color: root.th.brandForeground1
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { locations.close(); if (root.link) backend.openExternal(root.link) } }
+                    TapHandler { onTapped: { locations.close(); if (root.link) Backends.core.openExternal(root.link) } }
                     Accessible.role: Accessible.Link; Accessible.name: qsTr("Shared locations for") + " " + root.title
                 }
             }
@@ -213,7 +214,7 @@ Item {
                                 Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.placeSubtitle(place.modelData); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(place, root.th.textSecondary) }
                             }
                             HoverHandler { id: placeHover; cursorShape: place.modelData.url ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                            TapHandler { enabled: !!place.modelData.url; onTapped: { locations.close(); backend.openExternal(place.modelData.url) } }
+                            TapHandler { enabled: !!place.modelData.url; onTapped: { locations.close(); Backends.core.openExternal(place.modelData.url) } }
                             Accessible.role: Accessible.Link; Accessible.name: root.placeTitle(place.modelData)
                         }
                     }
@@ -231,7 +232,7 @@ Item {
                     Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Add to %1 workspace").arg("Loop"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(workspaceButton, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                 }
                 HoverHandler { id: wsHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { locations.close(); backend.openExternal(root.workspaceUrl) } }
+                TapHandler { onTapped: { locations.close(); Backends.core.openExternal(root.workspaceUrl) } }
                 ToolTip.visible: wsHover.hovered; ToolTip.delay: 500
                 ToolTip.text: qsTr("Adding this component will link it to a workspace so you can start organizing and collecting content.")
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Add to %1 workspace").arg("Loop")

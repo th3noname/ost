@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' "Test mic and speaker" (its audio test wizard, TestAudioWizard,
@@ -48,7 +49,7 @@ Popup {
     /// Tested devices: name → true (working) / false (not working).
     property var testedSpeakers: ({})
     property var testedMics: ({})
-    readonly property var state_: callBackend.audioTestJson ? JSON.parse(callBackend.audioTestJson) : ({})
+    readonly property var state_: Backends.call.audioTestJson ? JSON.parse(Backends.call.audioTestJson) : ({})
     readonly property bool toneError: state_.tone === "error"
     readonly property bool monitorReady: state_.monitor === "ready"
     /// The microphone (or the speaker for its playback) couldn't be opened:
@@ -60,27 +61,27 @@ Popup {
     property int level: 0
 
     function start() {
-        devices = JSON.parse(callBackend.audioDevices())
+        devices = JSON.parse(Backends.call.audioDevices())
         speaker = chosen("speakerDevice", devices.outputs || [], devices.defaultOutput)
         mic = chosen("micDevice", devices.inputs || [], devices.defaultInput)
         testedSpeakers = ({}); testedMics = ({})
         page = "speaker"
         open()
-        callBackend.audioTestTone(true)
+        Backends.call.audioTestTone(true)
     }
     function chosen(setting, list, dflt) {
-        const v = settingsBackend.setting(setting)
+        const v = Backends.settings.setting(setting)
         if (v && v !== "default" && list.indexOf(v) >= 0) return v
         if (dflt && list.indexOf(dflt) >= 0) return dflt
         return list.length ? list[0] : ""
     }
-    onClosed: { callBackend.audioTestTone(false); callBackend.audioTestMonitor(false) }
+    onClosed: { Backends.call.audioTestTone(false); Backends.call.audioTestMonitor(false) }
     onPageChanged: {
         if (!opened) return
-        callBackend.audioTestTone(page === "speaker")
-        callBackend.audioTestMonitor(page === "mic")
+        Backends.call.audioTestTone(page === "speaker")
+        Backends.call.audioTestMonitor(page === "mic")
     }
-    Timer { running: root.opened && root.page === "mic"; interval: 100; repeat: true; onTriggered: root.level = callBackend.micLevel() }
+    Timer { running: root.opened && root.page === "mic"; interval: 100; repeat: true; onTriggered: root.level = Backends.call.micLevel() }
 
     // Teams' remaining-devices state (aN): no devices, the last untested
     // one, none untested, or more.
@@ -122,13 +123,13 @@ Popup {
     function pick(kind, name) {
         if (kind === "speaker") {
             speaker = name
-            settingsBackend.setSetting("speakerDevice", name)
-            if (page === "speaker") callBackend.audioTestTone(true)
+            Backends.settings.setSetting("speakerDevice", name)
+            if (page === "speaker") Backends.call.audioTestTone(true)
             contentItem.Accessible.announce(qsTr("Selected speaker %1").arg(name))
         } else {
             mic = name
-            settingsBackend.setSetting("micDevice", name)
-            if (page === "mic") callBackend.audioTestMonitor(true)
+            Backends.settings.setSetting("micDevice", name)
+            if (page === "mic") Backends.call.audioTestMonitor(true)
             contentItem.Accessible.announce(qsTr("Selected microphone %1").arg(name))
         }
     }
@@ -258,7 +259,7 @@ Popup {
                 // (6 above, as the picker's: Teams' slider, no glyph, the
                 // card's width, measured on testpc1.)
                 width: parent.width; height: visible ? 46 : 0
-                property int volume: callBackend.speakerVolume()
+                property int volume: Backends.call.speakerVolume()
                 Item {
                     id: vol
                     x: 0; y: 6 + 8; width: parent.width; height: 24
@@ -269,7 +270,7 @@ Popup {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        function setFrom(mx) { volumeRow.volume = Math.round(Math.max(0, Math.min(1, (mx - 5) / vol.span)) * 100); callBackend.setSpeakerVolume(volumeRow.volume) }
+                        function setFrom(mx) { volumeRow.volume = Math.round(Math.max(0, Math.min(1, (mx - 5) / vol.span)) * 100); Backends.call.setSpeakerVolume(volumeRow.volume) }
                         onPressed: m => setFrom(m.x)
                         onPositionChanged: m => { if (pressed) setFrom(m.x) }
                     }

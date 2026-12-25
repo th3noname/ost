@@ -1,8 +1,10 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 import "chat_page.js" as ChatPage
 import "chat_nav.js" as ChatNav
 
@@ -23,10 +25,9 @@ Rectangle {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
-    /// The chat backend and the app's, held once (qmllint: one unqualified
-    /// access each, then root's).
-    readonly property var backendRef: chatBackend
-    readonly property var appBackend: backend
+    /// The chat backend and the app's (the Backends registry's, typed).
+    readonly property ChatBackend backendRef: Backends.chat
+    readonly property Backend appBackend: Backends.core
     property var chats: []
     property var teams: []
     property string currentId
@@ -89,10 +90,10 @@ Rectangle {
     signal openQuick(string kind)
     /// Your reminders (root.backendRef.remindersJson), for Quick views ▸ Reminders.
     readonly property var reminders: { try { return JSON.parse(root.backendRef.remindersJson || "[]") } catch (e) { return [] } }
-    property bool remindersSeen: settingsBackend.setting("remindersSliceSeen") === "true"
+    property bool remindersSeen: Backends.settings.setting("remindersSliceSeen") === "true"
     Connections {
         target: root
-        function onOpenQuick(kind) { if (kind === "reminders" && !root.remindersSeen) { root.remindersSeen = true; settingsBackend.setSetting("remindersSliceSeen", "true") } }
+        function onOpenQuick(kind) { if (kind === "reminders" && !root.remindersSeen) { root.remindersSeen = true; Backends.settings.setSetting("remindersSliceSeen", "true") } }
     }
     signal openMentions()
     signal chatSelected(string id, string name)
@@ -859,7 +860,7 @@ Rectangle {
     property var notifyTagged: ({})
     readonly property bool signedIn: root.appBackend.signedIn
     onSignedInChanged: if (signedIn) { root.backendRef.channelAction("notify-tagged", "", "", ""); loadQuickCounts(); loadBlocked(); root.backendRef.loadReminders(); root.backendRef.loadMessageActionUsage() }
-    Component.onCompleted: { restoreSticky(); syncSections(); if (signedIn) { root.backendRef.channelAction("notify-tagged", "", "", ""); loadQuickCounts(); loadBlocked() } if (root.appBackend.signedIn) { settingsBackend.loadSettings(); root.backendRef.loadReminders(); root.backendRef.loadMessageActionUsage() } }
+    Component.onCompleted: { restoreSticky(); syncSections(); if (signedIn) { root.backendRef.channelAction("notify-tagged", "", "", ""); loadQuickCounts(); loadBlocked() } if (root.appBackend.signedIn) { Backends.settings.loadSettings(); root.backendRef.loadReminders(); root.backendRef.loadMessageActionUsage() } }
     Connections {
         target: root.backendRef
         function onChannelActionResultChanged() {
@@ -905,7 +906,7 @@ Rectangle {
     property real windowWidth: 1280
     readonly property real defaultWidth: windowWidth >= 1500 ? 360 : windowWidth >= 1280 ? 320 : 280
     /// The dragged width as vw, or -1 (never dragged).
-    property real widthVw: { const v = parseFloat(settingsBackend.setting("listWidthVw")); return isNaN(v) ? -1 : v }
+    property real widthVw: { const v = parseFloat(Backends.settings.setting("listWidthVw")); return isNaN(v) ? -1 : v }
     readonly property real maxWidth: Math.min(400, windowWidth - root.th.railWidth - 320)
     function clampWidth(px) { return Math.max(280, Math.min(px, maxWidth)) }
     readonly property real listWidth: clampWidth(widthVw >= 0 ? widthVw * windowWidth / 100 : defaultWidth)
@@ -920,7 +921,7 @@ Rectangle {
     function focusDivider() { resizeHandle.forceActiveFocus(Qt.ShortcutFocusReason) }
     function resetWidth() { widthVw = defaultWidth / windowWidth * 100; widthSave.restart() }
     // Teams saves the size a moment after the drag ends.
-    Timer { id: widthSave; interval: 500; onTriggered: settingsBackend.setSetting("listWidthVw", String(Math.round(root.widthVw * 1e5) / 1e5)) }
+    Timer { id: widthSave; interval: 500; onTriggered: Backends.settings.setSetting("listWidthVw", String(Math.round(root.widthVw * 1e5) / 1e5)) }
 
     // ---- Filters ----
     // Unread combines with one category: "channels", "chats", "meetings"
@@ -965,7 +966,7 @@ Rectangle {
     readonly property var stickyNames: ({ unread: "UNREAD", channels: "TEAMS_AND_CHANNELS", chats: "CHATS", meetings: "MEETINGS", unmuted: "UNMUTED", communities: "ENGAGE_COMMUNITIES" })
     readonly property string stickyView: pane === "chats" ? "chatsViewFilter" : pane === "teams" ? "channelsViewFilter" : "unifiedViewFilter"
     property bool stickyReady: false
-    function stickyAll() { try { return JSON.parse(settingsBackend.setting("simpleCollabStickyFilter") || "{}") || {} } catch (e) { return {} } }
+    function stickyAll() { try { return JSON.parse(Backends.settings.setting("simpleCollabStickyFilter") || "{}") || {} } catch (e) { return {} } }
     function saveSticky() {
         if (!root.stickyReady) return
         const all = root.stickyAll()
@@ -973,7 +974,7 @@ Rectangle {
         if (root.unreadOn) pills.push("UNREAD")
         if (root.category && root.stickyNames[root.category]) pills.push(root.stickyNames[root.category])
         all[root.stickyView] = { pills: pills }
-        settingsBackend.setSetting("simpleCollabStickyFilter", JSON.stringify(all))
+        Backends.settings.setSetting("simpleCollabStickyFilter", JSON.stringify(all))
     }
     function restoreSticky() {
         root.stickyReady = false
@@ -1431,7 +1432,7 @@ Rectangle {
         else if (key === "customize") {
             // Visiting the settings ends the new-items dot (Teams'
             // hasUserVisitedSettings).
-            if (root.newItemsToTry) settingsBackend.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ hasUserVisitedSettings: true }))
+            if (root.newItemsToTry) Backends.settings.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ hasUserVisitedSettings: true }))
             root.customizeView()
         }
         else if (key === "yourTeams") root.openYourTeams()
@@ -1557,6 +1558,7 @@ Rectangle {
         ToolTip.visible: hb.tip !== "" && hbHover.hovered
         ToolTip.delay: 600
         ToolTip.text: hb.tip
+        Accessible.role: Accessible.Button
     }
 
     // Header: "Chat", then more / filter / new message (with its menu).
@@ -1903,13 +1905,13 @@ Rectangle {
                     Item { width: 1; height: sec.folder.expanded && sec.modelData.rows.length > 0 ? 4 : 0 }
                     Repeater {
                         model: rowModel
-                        Loader {
+                        RowLoader {
                             id: rowLoader
                             required property string key
                             width: list.width
                             // Set once here; syncRows hands it new data.
-                            property var row: sec.rowData.get(key)
-                            property var section: sec.folder
+                            row: sec.rowData.get(key)
+                            section: sec.folder
                             Component.onCompleted: sec.rowItems.set(key, rowLoader)
                             Component.onDestruction: if (sec.rowItems.get(key) === rowLoader) sec.rowItems.delete(key)
                             sourceComponent: !row ? null
@@ -2011,7 +2013,9 @@ Rectangle {
     // while a channel there is unread; brand with a 16 px arrow down 4
     // after it on hover). The list ends above it. Clicking it opens the
     // section if it's collapsed and scrolls it to the top.
-    property Item teamsSectionItem: null
+    /// Teams and channels' section (its delegate; var, as its `folder`
+    /// is read here too).
+    property var teamsSectionItem: null
     onTeamsSectionItemChanged: updateJump()
     property bool jumpShown: false
     function updateJump() {
@@ -2079,19 +2083,25 @@ Rectangle {
         }
     }
 
-    Component { id: chatRowComp; ChatRow { chat: parent && parent.row ? parent.row.chat : ({}); section: parent ? parent.section : null } }
-    Component { id: channelRowComp; ChannelRow { channel: parent && parent.row ? parent.row.channel : ({}); team: parent && parent.row ? parent.row.team : ({}); flat: !!parent && !!parent.row && parent.row.flat === true; section: parent && !(parent.row && parent.row.flat) ? parent.section : null; indent: 32 } }
-    Component { id: teamComp; TeamRows { team: parent && parent.row ? parent.row.team : ({ name: "", channels: [] }) } }
+    /// A row's Loader: the row it shows and its section, read by the row
+    /// components through their parent (`parent as RowLoader`).
+    component RowLoader: Loader {
+        property var row
+        property var section
+    }
+    Component { id: chatRowComp; ChatRow { chat: (parent as RowLoader)?.row ? (parent as RowLoader).row.chat : ({}); section: (parent as RowLoader)?.section ?? null } }
+    Component { id: channelRowComp; ChannelRow { channel: (parent as RowLoader)?.row ? (parent as RowLoader).row.channel : ({}); team: (parent as RowLoader)?.row ? (parent as RowLoader).row.team : ({}); flat: !!(parent as RowLoader)?.row && (parent as RowLoader).row.flat === true; section: parent && !((parent as RowLoader).row && (parent as RowLoader).row.flat) ? (parent as RowLoader).section : null; indent: 32 } }
+    Component { id: teamComp; TeamRows { team: (parent as RowLoader)?.row ? (parent as RowLoader).row.team : ({ name: "", channels: [] }) } }
     Component {
         id: sliceComp
         ListRow {
-            label: parent.row.label; icon: parent.row.icon; navId: "slice:" + parent.row.key
-            unread: parent.row.unread > 0; badge: parent.row.badge || 0; marks: true
-            strong: parent.row.strong === true; isNew: parent.row.isNew === true
-            selected: parent.row.key === "mentions" ? root.mentionsOpen : parent.row.key === "drafts" ? root.draftsOpen : root.quickOpen === parent.row.key
-            onClicked: root.openSliceKey(parent.row.key)
-            moreLabel: root.sliceMenuItems(parent.row.key).length ? qsTr("More quick view options") : ""
-            onMoreRequested: (anchor, px, py) => root.openSliceMenu(parent.row.key, "slice:" + parent.row.key, anchor, px, py)
+            label: (parent as RowLoader).row.label; icon: (parent as RowLoader).row.icon; navId: "slice:" + (parent as RowLoader).row.key
+            unread: (parent as RowLoader).row.unread > 0; badge: (parent as RowLoader).row.badge || 0; marks: true
+            strong: (parent as RowLoader).row.strong === true; isNew: (parent as RowLoader).row.isNew === true
+            selected: (parent as RowLoader).row.key === "mentions" ? root.mentionsOpen : (parent as RowLoader).row.key === "drafts" ? root.draftsOpen : root.quickOpen === (parent as RowLoader).row.key
+            onClicked: root.openSliceKey((parent as RowLoader).row.key)
+            moreLabel: root.sliceMenuItems((parent as RowLoader).row.key).length ? qsTr("More quick view options") : ""
+            onMoreRequested: (anchor, px, py) => root.openSliceMenu((parent as RowLoader).row.key, "slice:" + (parent as RowLoader).row.key, anchor, px, py)
         }
     }
     Component {
@@ -2114,7 +2124,7 @@ Rectangle {
             }
             Text {
                 // (Channels only: "See all your teams and channels".)
-                x: 31; y: 4; text: parent.parent && parent.parent.row && parent.parent.row.flat ? qsTr("See all your teams and channels") : qsTr("See all your teams"); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.brand
+                x: 31; y: 4; textFormat: Text.PlainText; text: (parent.parent as RowLoader)?.row?.flat ? qsTr("See all your teams and channels") : qsTr("See all your teams"); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.brand
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.openYourTeams() }
                 Accessible.role: Accessible.Link; Accessible.name: text
@@ -2146,7 +2156,7 @@ Rectangle {
         id: seeMoreComp
         Item {
             id: sm
-            readonly property var row: parent && parent.row ? parent.row : ({ kind: "", count: 0 })
+            readonly property var row: (parent as RowLoader)?.row ? (parent as RowLoader).row : ({ kind: "", count: 0 })
             width: list.width; height: 28
             readonly property string navKey: "seeMore:" + sm.row.kind
             Component.onCompleted: root.rowsForTest[sm.navKey] = sm
@@ -2195,7 +2205,7 @@ Rectangle {
         id: communityComp
         Item {
             id: cr
-            readonly property var community: parent && parent.row && parent.row.community ? parent.row.community : ({ id: "", name: "" })
+            readonly property var community: (parent as RowLoader)?.row && (parent as RowLoader).row.community ? (parent as RowLoader).row.community : ({ id: "", name: "" })
             /// The section holding it ("" in Communities).
             readonly property string holder: root.sectioned[cr.community.id] || ""
             readonly property bool selected: root.communityOpen === cr.community.id && !!cr.community.id
@@ -2621,7 +2631,7 @@ Rectangle {
     // stamps" puts the last activity (12/16 #616161: the time today, else
     // M/d) 12 from the row's right, chats and channels alike; "Filters" off
     // hides the pills and the list starts under the header.
-    readonly property var collab: { const s = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}; return (s.props || {}).simpleCollabUserSettings || {} }
+    readonly property var collab: { const s = Backends.settings.settingsJson ? JSON.parse(Backends.settings.settingsJson) : {}; return (s.props || {}).simpleCollabUserSettings || {} }
     /// Teams' "Separate" view (Settings ▸ Chats and channels): the list is
     /// Chat's chats ("chats") or the Teams app's teams and channels
     /// ("teams"); "combined" holds both. Its own preview setting; time
@@ -2644,7 +2654,7 @@ Rectangle {
         if (at === "0" || Date.now() - new Date(at).getTime() > 7 * 864e5) return false
         return collab.hasUserVisitedSettings !== true
     }
-    Connections { target: backend; function onSignedInChanged() { if (root.appBackend.signedIn) settingsBackend.loadSettings() } }
+    Connections { target: Backends.core; function onSignedInChanged() { if (root.appBackend.signedIn) Backends.settings.loadSettings() } }
     function stamp(t) {
         if (!t) return ""
         const d = new Date(t), n = new Date()
@@ -2773,16 +2783,17 @@ Rectangle {
             Repeater {
                 model: 3
                 Rectangle {
+                    id: dot
                     required property int index
                     width: 6; height: 6; radius: 3
                     color: root.th.hc("#C8C6C4", "#000000")
                     SequentialAnimation on color {
                         running: row.twoLine && row.typingHere
                         loops: Animation.Infinite
-                        PauseAnimation { duration: index * 200 }
+                        PauseAnimation { duration: dot.index * 200 }
                         ColorAnimation { to: root.th.brand; duration: 200 }
                         ColorAnimation { to: "#C8C6C4"; duration: 200 }
-                        PauseAnimation { duration: (2 - index) * 200 + 200 }
+                        PauseAnimation { duration: (2 - dot.index) * 200 + 200 }
                     }
                 }
             }
@@ -2791,7 +2802,9 @@ Rectangle {
         }
         // The last message (Show message previews), then "(External)" for
         // a chat with someone outside your org (Teams' federation tag after
-        // the preview, chat-list-federation-tag).
+        // the preview, chat-list-federation-tag), or "(SMS)" for a
+        // one-on-one chat with a phone number (Teams 26334 shows the SMS tag
+        // in its place: isTFWSmsChat before isExternal).
         // (The tag is its own text after the preview, so a long preview
         // elides before it and the tag stays.)
         Text {
@@ -2813,10 +2826,10 @@ Rectangle {
         }
         Text {
             id: externalTag
-            visible: previewText.visible && row.chat.external === true
+            visible: previewText.visible && (row.chat.sms === true || row.chat.external === true)
             x: previewText.x + previewText.width + (previewText.text ? 4 : 0); y: 26
             textFormat: Text.PlainText
-            text: qsTr("(External)")
+            text: row.chat.sms === true ? qsTr("(SMS)") : qsTr("(External)")
             font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
             font.weight: row.unread ? Font.DemiBold : Font.Normal
             color: root.th.onFill(hcFill2, row.unread ? root.th.text : root.th.textSecondary)
@@ -3065,7 +3078,7 @@ Rectangle {
                     }
                     Item {
                         width: 290; height: 5
-                        Rectangle { anchors.verticalCenter: parent.verticalCenter; x: -5; width: 300; height: 0.67; color: root.th.divider }
+                        Rectangle { anchors.verticalCenter: parent.verticalCenter; x: -5; width: 300; height: root.th.tableBorder; color: root.th.divider }
                     }
                     Rectangle {
                         id: nCustom
@@ -3487,11 +3500,11 @@ Rectangle {
             readonly property Item moreForTest: teamMore
             Rectangle {
                 id: teamMore
-                visible: (teamHover.hovered || parent.menuOpen || root.kbOn("team:" + teamRows.team.id)) && !teamHeader.reorderingThis
+                visible: (teamHover.hovered || teamHeader.menuOpen || root.kbOn("team:" + teamRows.team.id)) && !teamHeader.reorderingThis
                 x: parent.width - 16 - 8 - 24; anchors.verticalCenter: parent.verticalCenter
                 width: 24; height: 24; radius: root.th.radius
                 color: teamMoreHover.hovered ? root.th.hover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill([teamMore, teamFill], teamMore.parent.menuOpen ? root.th.brand : root.th.textStrong) }
+                FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill([teamMore, teamFill], teamHeader.menuOpen ? root.th.brand : root.th.textStrong) }
                 FocusRing { visible: root.moreRingOn("team:" + teamRows.team.id) }
                 HoverHandler { id: teamMoreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.openTeamMenu(teamRows.team, teamMore, 0, -teamMenu.menu.implicitHeight - 3) }
@@ -3588,7 +3601,13 @@ Rectangle {
             color: root.th.listRowFill(lr.selected, lrHover.hovered, lrTap.pressed && !lrMoreHover.hovered)
             border.color: root.ringColor; border.width: lr.navId && root.ringOn(lr.navId) ? 2 : 0
         }
-        FluentIcon { x: 32; y: 6; name: lr.icon; size: 20; color: root.th.onFill(lrFill, lr.selected || lr.unread ? root.th.text : root.th.textSecondary) }
+        // (Teams 26334, testpc2 2026-12-22: Copilot's and a quick view's
+        // text goes from #616161 to #424242 hovered, NeutralForeground3's
+        // hover; TASK-0759.)
+        readonly property Item fillForTest: lrFill
+        /// The list's theme, typed.
+        readonly property Theme th: root.th
+        FluentIcon { x: 32; y: 6; name: lr.icon; size: 20; color: lr.th.onFill(lrFill, lr.selected || lr.unread ? lr.th.text : lrHover.hovered ? lr.th.textStrong : lr.th.textSecondary) }
         // Where the label (and its New badge) must end: before the count
         // badge, else 10 before the hovered ··· (as a chat row's name), else
         // 24 from the row's end.
@@ -3605,7 +3624,7 @@ Rectangle {
             text: lr.label
             font.family: root.th.font; font.pixelSize: root.th.base
             font.weight: lr.unread ? Font.Bold : Font.Normal
-            color: root.th.onFill(lrFill, lr.selected || lr.unread || lr.strong ? root.th.text : root.th.textSecondary)
+            color: lr.th.onFill(lrFill, lr.selected || lr.unread || lr.strong ? lr.th.text : lrHover.hovered ? lr.th.textStrong : lr.th.textSecondary)
             FilterMarks { query: lr.marks ? root.nameFilter : "" }
         }
         NewBadge { id: lrNew; visible: lr.isNew; x: lrLabel.x + lrLabel.width + 4; anchors.verticalCenter: parent.verticalCenter }
@@ -3692,14 +3711,26 @@ Rectangle {
         readonly property bool seeReadOpen: seeReadPopup.opened && !!root.seeReadSection && "sec:" + root.sectionKey(root.seeReadSection) === sh.navId
         readonly property bool showButtons: shHover.hovered || root.kbOn(sh.navId) || seeReadOpen
         width: list.width; height: 28
+        // (Teams 26334, testpc2 2026-12-22: a section header hovers as every
+        // tree row, its fui-TreeItemLayout white at 0.7 in Light over the
+        // pane, and its text goes from NeutralForeground3 to its hover,
+        // #616161 to #424242; TASK-0759.)
+        readonly property Item fillForTest: shFill
+        readonly property Item labelForTest: shLabel
+        readonly property bool rowHovered: shHover.hovered
+        /// The list's theme, typed.
+        readonly property Theme th: root.th
+        readonly property color inkColor: sh.th.onFill(shFill, sh.strong ? sh.th.text : sh.rowHovered ? sh.th.textStrong : sh.th.textSecondary)
         Rectangle {
-            x: 16; width: parent.width - 32; height: 28; radius: root.th.radius; color: "transparent"
+            id: shFill
+            x: 16; width: parent.width - 32; height: 28; radius: root.th.radius
+            color: sh.th.listRowFill(false, sh.rowHovered, shTap.pressed && !smHover.hovered && !srbHover.hovered)
             border.color: root.ringColor; border.width: sh.navId && root.ringOn(sh.navId) ? 2 : 0
         }
         FluentIcon {
             x: 18; y: 8
             name: sh.open ? "chevron-down-12" : "chevron-right-12"; size: 12
-            color: root.th.textSecondary
+            color: sh.inkColor
         }
         Emoticon {
             id: shEmoji
@@ -3720,7 +3751,7 @@ Rectangle {
             text: sh.label
             font.family: root.th.font; font.pixelSize: root.th.base
             font.weight: sh.strong ? Font.Bold : Font.Normal
-            color: sh.strong ? root.th.text : root.th.textSecondary
+            color: sh.inkColor
         }
         Rectangle {
             id: shBadge
@@ -3765,7 +3796,7 @@ Rectangle {
             Accessible.name: qsTr("More section options")
         }
         HoverHandler { id: shHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: if (!smHover.hovered && !srbHover.hovered) { root.keyboardNav = false; if (sh.navId) root.focusId = sh.navId; sh.toggled() } }
+        TapHandler { id: shTap; onTapped: if (!smHover.hovered && !srbHover.hovered) { root.keyboardNav = false; if (sh.navId) root.focusId = sh.navId; sh.toggled() } }
         TapHandler { acceptedButtons: Qt.RightButton; enabled: sh.hasMenu; onTapped: ev => sh.menuRequested(ev.position.x, ev.position.y) }
         Accessible.role: Accessible.TreeItem
         Accessible.name: sh.label + (sh.badge > 0 && !sh.open ? ", " + qsTr("%n unread", "", sh.badge) : "") + (sh.open ? qsTr(", expanded") : qsTr(", collapsed"))

@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // The body's Editor button: Outlook's "Microsoft Editor Settings" (Teams
@@ -42,12 +43,12 @@ Popup {
     readonly property var defaults: ({ autocorrect: true, capitalizeI: true, autoCapitalize: true, spelling: true, grammar: true })
     onOpened: {
         saving = false
-        settingsBackend.editorReadSettings()
-        try { st = JSON.parse(settingsBackend.editorSettingsJson()) } catch (e) {}
+        Backends.settings.editorReadSettings()
+        try { st = JSON.parse(Backends.settings.editorSettingsJson()) } catch (e) {}
         opts = Object.assign({}, defaults)
         if (form) form.calendarCall("editorOptions", {})
     }
-    Connections { target: settingsBackend; function onEditorSettingsChanged() { try { dlg.st = JSON.parse(settingsBackend.editorSettingsJson()) } catch (e) {} } }
+    Connections { target: Backends.settings; function onEditorSettingsChanged() { try { dlg.st = JSON.parse(Backends.settings.editorSettingsJson()) } catch (e) {} } }
     function answer(op, r, error) {
         if (op === "setEditorOptions") { saving = false; if (!error) close(); return }
         if (error) return

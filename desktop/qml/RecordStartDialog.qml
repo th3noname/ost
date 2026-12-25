@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 import QtQuick.Controls
 
@@ -61,7 +62,7 @@ Popup {
 
     function ask(m) {
         mode = m
-        language = settingsBackend.setting("spokenLanguage") || "en-us"
+        language = Backends.settings.setting("spokenLanguage") || "en-us"
         audioOnly = false
         moreOptions = true
         open()
@@ -129,7 +130,7 @@ Popup {
         }
         // "More options" with "Choose what to record".
         Item { visible: root.withLanguage && root.withRecordMode; width: 1; height: 16.67 }
-        Rectangle { visible: root.withLanguage && root.withRecordMode; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { visible: root.withLanguage && root.withRecordMode; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
         Item {
             visible: root.withLanguage && root.withRecordMode
             width: parent.width; height: 44
@@ -197,7 +198,7 @@ Popup {
         DialogButton {
             label: qsTr("Confirm"); primary: true
             onClicked: {
-                if (root.withLanguage) settingsBackend.setSetting("spokenLanguage", root.language)
+                if (root.withLanguage) Backends.settings.setSetting("spokenLanguage", root.language)
                 root.close()
                 root.confirmed(root.language, root.audioOnly)
             }

@@ -10,6 +10,8 @@ import QtMultimedia
 // the same stream natively with Qt Multimedia, from OST's loopback server.
 Item {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// OST's loopback address for the stream ("" until it's offered).
     property string source: ""
     /// Play it (the event is live).
@@ -104,7 +106,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: { const s = Math.floor(player.position / 1000); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2) }
-                color: "white"; font.family: theme.font; font.pixelSize: 14
+                color: "white"; font.family: root.th.font; font.pixelSize: 14
             }
         }
         Rectangle {

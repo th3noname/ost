@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 
@@ -30,16 +31,16 @@ Popup {
     function start() { pending = ""; saving = false; open() }
     function save() {
         saving = true
-        chatBackend.channelAction("team-picture", teamId, teamThread, JSON.stringify({ path: pending === "remove" ? "" : pending.toString() }))
+        Backends.chat.channelAction("team-picture", teamId, teamThread, JSON.stringify({ path: pending === "remove" ? "" : pending.toString() }))
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op !== "team-picture" || r.channel !== dlg.teamThread || !dlg.saving) return
             dlg.saving = false
             if (r.ok) dlg.close()
-            else backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
+            else Backends.core.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
         }
     }
     FileDialog {

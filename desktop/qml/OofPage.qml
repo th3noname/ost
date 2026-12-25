@@ -177,7 +177,7 @@ Rectangle {
         height: 96.7; radius: 4
         color: root.th.surface
         border.color: !usable ? root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") : edit.activeFocus ? root.th.brand : root.th.stroke; border.width: 0.67
-        Rectangle { visible: ma.usable; anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: edit.activeFocus ? 2 : 0.67; color: edit.activeFocus ? root.th.brand : root.th.textSecondary }
+        Rectangle { visible: ma.usable; anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: edit.activeFocus ? 2 : root.th.tableBorder; color: edit.activeFocus ? root.th.brand : root.th.textSecondary }
         Flickable {
             x: 12; y: 6; width: parent.width - 24; height: parent.height - 12
             contentHeight: edit.contentHeight; clip: true

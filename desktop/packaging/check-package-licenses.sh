@@ -3,7 +3,9 @@
 # SPDX-License-Identifier: MIT
 # Check that every release package carries OST's licence and third-party
 # notices, and list the licence files each one holds (the release
-# workflow runs it on all the files it is about to publish):
+# workflow runs it on all the files it is about to publish). Each .deb,
+# .rpm and AppImage is also held to the TLS library expected for it
+# (check-tls-library.sh, TASK-1006) while it is unpacked here:
 #
 #   sh desktop/packaging/check-package-licenses.sh <dir>
 #
@@ -35,6 +37,12 @@ need() {
       fail=1
     fi
   done
+}
+
+# tls <package file name> <unpacked root>: its programs link the TLS
+# library expected for it (check-tls-library.sh).
+tls() {
+  sh "$(dirname "$0")/check-tls-library.sh" "$1" "$2" || fail=1
 }
 
 # list <unpacked root>: the licence files in it.
@@ -79,20 +87,24 @@ for f in "$DIR"/*; do
       dpkg-deb -x "$f" "$r"
       echo "== $b"
       need "$b" "$r" usr/share/doc/ost-desktop/copyright usr/share/doc/ost-desktop/LICENSE \
-        usr/share/doc/ost-desktop/THIRD-PARTY-NOTICES.md ;;
+        usr/share/doc/ost-desktop/THIRD-PARTY-NOTICES.md
+      tls "$b" "$r" ;;
     teams-cli_*.deb)
       dpkg-deb -x "$f" "$r"
       echo "== $b"
       need "$b" "$r" usr/share/doc/teams-cli/copyright usr/share/doc/teams-cli/LICENSE \
-        usr/share/doc/teams-cli/THIRD-PARTY-NOTICES.md ;;
+        usr/share/doc/teams-cli/THIRD-PARTY-NOTICES.md
+      tls "$b" "$r" ;;
     ost-desktop-*.rpm)
       rpm_unpack "$f" "$r" || { fail=1; continue; }
       echo "== $b"
-      need "$b" "$r" usr/share/licenses/ost-desktop/LICENSE usr/share/licenses/ost-desktop/THIRD-PARTY-NOTICES.md ;;
+      need "$b" "$r" usr/share/licenses/ost-desktop/LICENSE usr/share/licenses/ost-desktop/THIRD-PARTY-NOTICES.md
+      tls "$b" "$r" ;;
     teams-cli-*.rpm)
       rpm_unpack "$f" "$r" || { fail=1; continue; }
       echo "== $b"
-      need "$b" "$r" usr/share/licenses/teams-cli/LICENSE usr/share/licenses/teams-cli/THIRD-PARTY-NOTICES-teams-cli.md ;;
+      need "$b" "$r" usr/share/licenses/teams-cli/LICENSE usr/share/licenses/teams-cli/THIRD-PARTY-NOTICES-teams-cli.md
+      tls "$b" "$r" ;;
     *.AppImage)
       # Its files, read from its SquashFS image without running the
       # AppImage runtime in front of it.
@@ -101,6 +113,7 @@ for f in "$DIR"/*; do
       echo "== $b"
       need "$b" "$r" usr/share/doc/ost/LICENSE usr/share/doc/ost/THIRD-PARTY-NOTICES.md \
         usr/share/doc/ost/THIRD-PARTY-NOTICES-teams-cli.md usr/share/doc/ost/BUNDLED-LIBRARIES.md
+      tls "$b" "$r"
       # Every package BUNDLED-LIBRARIES.md names has its copyright file.
       # shellcheck disable=SC2013  # package names have no spaces (the pattern above)
       for p in $(sed -n 's/^| \([a-z0-9][a-z0-9.+-]*\) | .*/\1/p' "$r/usr/share/doc/ost/BUNDLED-LIBRARIES.md" | grep -v '^Package$'); do

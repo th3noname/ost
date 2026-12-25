@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 
 // Teams' RTT box (real-time-text-input, the captions window's bottom while
 // RTT is on; measured on winpc, 2026-11-09): an outlined Fluent input, 32
@@ -14,6 +15,8 @@ import QtQuick
 // - "You cannot type more than 2000 characters" (an error bar).
 Column {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// A line still being typed ends when the box goes (Teams' unmount).
     property bool active: visible
     readonly property bool barShown: onlySpaces || tooLong
@@ -35,7 +38,7 @@ Column {
     function barForTest() { return onlySpaces ? "onlySpaces" : tooLong ? "tooLong" : "" }
     function enterForTest() { root.commit(true) }
     function commit(manual) {
-        const sent = callBackend.rttCommit(manual)
+        const sent = Backends.call.rttCommit(manual)
         if (manual) onlySpaces = !sent
         else if (sent) onlySpaces = false
         idle.stop()
@@ -43,12 +46,12 @@ Column {
     }
     onActiveChanged: if (!active && input.text.length > 0) commit(false)
     Connections {
-        target: callBackend
+        target: Backends.call
         function onRttInputCleared() { root.clearBox(); idle.stop() }
     }
     Timer {
         interval: 300; repeat: true; running: root.active
-        onTriggered: if (callBackend.rttFlush()) root.onlySpaces = false
+        onTriggered: if (Backends.call.rttFlush()) root.onlySpaces = false
     }
     Timer { id: idle; interval: 3000; onTriggered: root.commit(false) }
 
@@ -56,46 +59,46 @@ Column {
         id: hcFill1
         visible: root.barShown
         width: root.width; height: 36; radius: 4
-        color: root.tooLong ? theme.pick("#FDF3F4", "#3F1011", "#000000") : theme.pick("#F5F5F5", "#1F1F1F", "#000000")
-        border.color: root.tooLong ? theme.pick("#EEACB2", "#6E0811", "#FFFFFF") : theme.pick("#D1D1D1", "#3D3D3D", "#FFFFFF")
+        color: root.tooLong ? root.th.pick("#FDF3F4", "#3F1011", "#000000") : root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
+        border.color: root.tooLong ? root.th.pick("#EEACB2", "#6E0811", "#FFFFFF") : root.th.pick("#D1D1D1", "#3D3D3D", "#FFFFFF")
         border.width: 0.67
         Text {
             x: 20.67; width: parent.width - x - 12
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
             text: root.tooLong ? qsTr("You cannot type more than 2000 characters") : qsTr("Please type a message to continue.")
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.onFill(hcFill1, theme.text)
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.onFill(hcFill1, root.th.text)
         }
         Accessible.role: Accessible.AlertMessage
         Accessible.name: root.tooLong ? qsTr("You cannot type more than 2000 characters") : qsTr("Please type a message to continue.")
     }
     Rectangle {
         width: root.width; height: 32; radius: 4
-        color: theme.surface
+        color: root.th.surface
         border.width: 0.67
-        border.color: theme.pick("#B3B3B3", "#666666", "#FFFFFF")
+        border.color: root.th.pick("#B3B3B3", "#666666", "#FFFFFF")
         clip: true
         Rectangle {
-            anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33; height: 0.67
-            color: input.activeFocus ? "transparent" : theme.pick("#4D4D4D", "#ADADAD", "#000000")
+            anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33; height: root.th.tableBorder
+            color: input.activeFocus ? "transparent" : root.th.pick("#4D4D4D", "#ADADAD", "#000000")
         }
         Rectangle {
             visible: input.activeFocus
             anchors.bottom: parent.bottom; width: parent.width; height: 2
-            color: theme.brand
+            color: root.th.brand
         }
         TextInput {
             id: input
             x: 12.67; width: parent.width - 25.33
             anchors.verticalCenter: parent.verticalCenter
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.text
             selectByMouse: true
             clip: true
             onTextChanged: {
                 if (root.quiet) return
-                if (!callBackend.rttInput(text)) {
+                if (!Backends.call.rttInput(text)) {
                     // Past 2000: the box keeps what it had.
                     const at = Math.min(cursorPosition, root.accepted.length)
                     root.quiet = true
@@ -122,7 +125,7 @@ Column {
                 visible: !input.text
                 text: qsTr("Type a message in real-time")
                 font: input.font
-                color: theme.pick("#707070", "#ADADAD", "#FFFFFF")
+                color: root.th.pick("#707070", "#ADADAD", "#FFFFFF")
             }
             Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Type a message in real-time")

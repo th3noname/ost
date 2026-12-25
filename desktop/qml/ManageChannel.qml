@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Manage channel (a channel's menu ▸ Manage channel), in the conversation's
 // place as Teams shows it (measured on winpc, 2026-11-09):
@@ -41,7 +42,7 @@ Rectangle {
     onTabChanged: { if (tab === "apps") appsSeen = true; if (tab === "tags") tagsSeen = true }
     property string myPresence: ""
     readonly property var team: {
-        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+        const teams = Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
         return teams.find(t => t.id === page.teamId) || null
     }
     readonly property var channel: page.team ? (page.team.channels || []).find(c => c.id === page.channelId) || ({ id: page.channelId }) : ({ id: page.channelId })
@@ -57,7 +58,7 @@ Rectangle {
 
     function loadModeration() {
         generalSetting = -1
-        if (general) chatBackend.channelAction("moderation-load", teamId, channelId, "")
+        if (general) Backends.chat.channelAction("moderation-load", teamId, channelId, "")
     }
     readonly property int channelType: channel.channel_type || 0
     onChannelIdChanged: { appsSeen = false; tagsSeen = false; tab = channelType > 0 ? "members" : "settings"; loadModeration(); detailsOpen = true; moderationOpen = true; loadMembers() }
@@ -69,15 +70,15 @@ Rectangle {
     property var sentInvites: []
     function loadMembers() {
         if (!channelId || channelType === 0) return
-        chatBackend.channelAction("channel-members", teamId, channelId, "")
-        if (channelType === 2) chatBackend.channelAction("shared-with", teamId, channelId, "")
+        Backends.chat.channelAction("channel-members", teamId, channelId, "")
+        if (channelType === 2) Backends.chat.channelAction("shared-with", teamId, channelId, "")
     }
     onGeneralChanged: loadModeration()
     Component.onCompleted: loadModeration()
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.channel !== page.channelId) return
             if (r.op === "channel-members" && r.ok) page.members = r.data.members || []
             else if (r.op === "shared-with" && r.ok) {
@@ -90,7 +91,7 @@ Rectangle {
             else if (r.op === "moderation") {
                 page.savingModeration = false
                 if (r.ok) page.generalSetting = r.data.general
-                else { page.loadModeration(); backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error") }
+                else { page.loadModeration(); Backends.core.showToast(qsTr("Something went wrong on our end. Please try again."), "error") }
             }
         }
     }
@@ -166,7 +167,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More options")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: page.th.tableBorder; color: page.th.divider }
     }
     ChannelMenu {
         id: channelMenu
@@ -271,7 +272,7 @@ Rectangle {
                     channelId: page.general ? "" : page.channelId
                     channelType: ["Standard", "Private", "Shared"][page.channel.channel_type || 0] || "Standard"
                     canChange: !!(page.team && page.team.owner)
-                    myMri: backend.userMri || ""
+                    myMri: Backends.core.userMri || ""
                     myPresence: page.myPresence
                 }
                 Item {
@@ -394,7 +395,7 @@ Rectangle {
                                 text: mrow.modelData.team ? (mrow.modelData.host ? qsTr("Host team") : qsTr("Member team")) : mrow.modelData.owner ? qsTr("Owner") : mrow.modelData.guest ? qsTr("Guest") : qsTr("Member")
                                 font.family: page.th.font; font.pixelSize: 14; color: page.th.text
                             }
-                            Rectangle { anchors.bottom: parent.bottom; x: 16; width: parent.width - 32; height: 0.67; color: page.th.divider }
+                            Rectangle { anchors.bottom: parent.bottom; x: 16; width: parent.width - 32; height: page.th.tableBorder; color: page.th.divider }
                         }
                     }
                 }
@@ -453,13 +454,13 @@ Rectangle {
                                 border.color: modelData[0] === "approve" ? "transparent" : page.th.stroke; border.width: 0.67
                                 Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: ab.modelData[1]; font.family: page.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: page.th.onFill(ab, ab.modelData[0] === "approve" ? page.th.textOnBrand : page.th.text) }
                                 HoverHandler { id: abh; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: chatBackend.channelAction("channel-invitation", page.teamId, page.channelId, JSON.stringify({ id: irow.modelData.id, action: ab.modelData[0] })) }
+                                TapHandler { onTapped: Backends.chat.channelAction("channel-invitation", page.teamId, page.channelId, JSON.stringify({ id: irow.modelData.id, action: ab.modelData[0] })) }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: ab.modelData[1]
                             }
                         }
                     }
-                    Rectangle { anchors.bottom: parent.bottom; x: 16; width: parent.width - 32; height: 0.67; color: page.th.divider }
+                    Rectangle { anchors.bottom: parent.bottom; x: 16; width: parent.width - 32; height: page.th.tableBorder; color: page.th.divider }
                 }
             }
         }
@@ -531,7 +532,7 @@ Rectangle {
                 if (rb.chosen) return
                 page.savingModeration = true
                 page.generalSetting = rb.value
-                chatBackend.channelAction("moderation", page.teamId, page.channelId, String(rb.value))
+                Backends.chat.channelAction("moderation", page.teamId, page.channelId, String(rb.value))
             }
         }
         Accessible.role: Accessible.RadioButton
@@ -542,8 +543,8 @@ Rectangle {
     ChannelEditDialog { id: editDialog; teamId: page.teamId }
     // Names for invited people (the directory, as the rest of OST knows
     // them).
-    readonly property var names: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
-    onSentInvitesChanged: if (sentInvites.length) backend.resolveNames(JSON.stringify(sentInvites.map(i => i.inviteeMri).filter(m => !!m)))
+    readonly property var names: Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({})
+    onSentInvitesChanged: if (sentInvites.length) Backends.core.resolveNames(JSON.stringify(sentInvites.map(i => i.inviteeMri).filter(m => !!m)))
     // Share with people (or, private, Add member), Share with a team, Share
     // with a team you own.
     function share(kind) {

@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Teams' "Report a security concern" for a meeting (More ▸ Report a
 // concern; measured on winpc, 2026-11-09): 600 x 460.67, radius 8,
@@ -58,16 +59,16 @@ Popup {
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
-    readonly property bool sending: chatBackend.reportResult === "sending"
-    readonly property bool failed: chatBackend.reportResult === "error" && opened
+    readonly property bool sending: Backends.chat.reportResult === "sending"
+    readonly property bool failed: Backends.chat.reportResult === "error" && opened
     property var chosen: []
     function openListForTest() { search.forceActiveFocus(); list.open() }
     function chooseFirstForTest() { if (list.matches.length) { chosen = chosen.concat([list.matches[0]]); list.close() } }
     onOpened: { why.text = ""; chosen = personMode ? [person] : []; search.text = ""; why.forceActiveFocus() }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onReportResultChanged() {
-            if (root.opened && chatBackend.reportResult === "ok") { root.close(); root.reported() }
+            if (root.opened && Backends.chat.reportResult === "ok") { root.close(); root.reported() }
         }
     }
 
@@ -157,7 +158,7 @@ Popup {
         x: 24.67; y: root.counterTop + 60.67; width: 550.67; height: 32; radius: 4
         color: root.th.surface
         border.color: root.th.stroke; border.width: 0.67
-        Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 0.67; color: root.th.textSecondary }
+        Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: root.th.tableBorder; color: root.th.textSecondary }
         Row {
             x: 12.67; anchors.verticalCenter: parent.verticalCenter
             spacing: 2
@@ -255,7 +256,7 @@ Popup {
             color: root.sending ? root.th.bgDisabled : reportHover.hovered ? root.th.brandHover : root.th.brandFill
             Text { anchors.centerIn: parent; text: qsTr("Report"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, root.sending ? root.th.disabled : "white") }
             HoverHandler { id: reportHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { enabled: !root.sending; onTapped: root.chatThread ? chatBackend.reportMeetingChat(root.chatThread, root.chatIcal, why.text, JSON.stringify(root.chosen.map(p => p.id))) : callBackend.reportMeeting(why.text, JSON.stringify(root.chosen.map(p => p.id))) }
+            TapHandler { enabled: !root.sending; onTapped: root.chatThread ? Backends.chat.reportMeetingChat(root.chatThread, root.chatIcal, why.text, JSON.stringify(root.chosen.map(p => p.id))) : Backends.call.reportMeeting(why.text, JSON.stringify(root.chosen.map(p => p.id))) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Report")
         }

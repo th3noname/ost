@@ -33,6 +33,30 @@ const RECV_BUF: usize = 65536;
 const MAX_MESSAGE: u32 = 64 * 1024;
 const MAX_REASSEMBLY: u32 = 1024 * 1024;
 
+/// The associations a peer may open on one channel (WebRTC peers each
+/// send INIT, so one is the peer's; the rest allow a restart or two).
+/// After the last, new ones are refused before anything is kept for them
+/// (the library's own limit is 100,000 and can't be lowered).
+const MAX_PEER_ASSOCIATIONS: usize = 4;
+
+/// Counts the associations the peer opened, and refuses new ones once
+/// it has opened [`MAX_PEER_ASSOCIATIONS`].
+#[derive(Debug, Default)]
+struct Admission {
+    opened: usize,
+}
+
+impl Admission {
+    /// The peer opened one more association.
+    fn opened(&mut self, endpoint: &mut Endpoint) {
+        self.opened += 1;
+        if self.opened == MAX_PEER_ASSOCIATIONS {
+            tracing::debug!("Data channel: the peer's associations reached the limit; no more");
+            endpoint.reject_new_associations();
+        }
+    }
+}
+
 /// The association's limits ([`MAX_MESSAGE`], [`MAX_REASSEMBLY`]), set here
 /// rather than left to the library's defaults.
 fn transport() -> Arc<TransportConfig> {
@@ -184,6 +208,7 @@ fn run<T: Datagrams>(
     // whichever comes up first carries the channel.
     let mut endpoint = Endpoint::new(Arc::new(endpoint_config), Some(Arc::new(server_config())));
     let mut assocs: HashMap<AssociationHandle, Association> = HashMap::new();
+    let mut admission = Admission::default();
     let (ours, assoc) = endpoint
         .connect(Instant::now(), client_config(), remote)
         .map_err(|e| anyhow::anyhow!("SCTP connect: {e:?}"))?;
@@ -203,6 +228,7 @@ fn run<T: Datagrams>(
             match endpoint.handle(Instant::now(), remote, None, None, packet) {
                 Some((h, DatagramEvent::NewAssociation(a))) => {
                     tracing::debug!("Data channel {label:?}: the peer opened an association");
+                    admission.opened(&mut endpoint);
                     assocs.insert(h, a);
                 }
                 Some((h, DatagramEvent::AssociationEvent(ev))) => {
@@ -385,6 +411,39 @@ mod tests {
             let _ = self.tx.send(packet.to_vec());
             Ok(())
         }
+    }
+
+    /// However many associations a peer opens, past the limit the
+    /// endpoint refuses them before keeping anything (counted, no clock).
+    #[test]
+    fn a_peer_opens_at_most_the_limit_of_associations() {
+        let remote = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 5000);
+        let mut config = EndpointConfig::new();
+        config.max_payload_size(SCTP_MTU);
+        let config = Arc::new(config);
+        let mut ours = Endpoint::new(config.clone(), Some(Arc::new(server_config())));
+        let mut admission = Admission::default();
+        let mut opened = 0;
+        for _ in 0..50 {
+            // Each INIT from a fresh association of the peer's.
+            let mut peer = Endpoint::new(config.clone(), None);
+            let (_, mut assoc) = peer
+                .connect(Instant::now(), client_config(), remote)
+                .unwrap();
+            let init = assoc.poll_transmit(Instant::now()).expect("an INIT");
+            let sctp_proto::Payload::RawEncode(parts) = init.payload else {
+                panic!("not a packet");
+            };
+            for part in parts {
+                if let Some((_, DatagramEvent::NewAssociation(_))) =
+                    ours.handle(Instant::now(), remote, None, None, part)
+                {
+                    opened += 1;
+                    admission.opened(&mut ours);
+                }
+            }
+        }
+        assert_eq!(opened, MAX_PEER_ASSOCIATIONS);
     }
 
     #[test]

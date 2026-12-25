@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // The Meet app of Teams for personal use (TASK-0298), laid out as Teams'
@@ -293,7 +294,7 @@ Item {
                         Text {
                             x: 20; y: 138; text: qsTr("Learn more about meeting links")
                             font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brand
-                            TapHandler { onTapped: backend.openExternal("https://support.microsoft.com/teams/personal/meetings-calls/create-a-meeting-in-microsoft-teams-personal") }
+                            TapHandler { onTapped: Backends.core.openExternal("https://support.microsoft.com/teams/personal/meetings-calls/create-a-meeting-in-microsoft-teams-personal") }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             Accessible.role: Accessible.Link
                             Accessible.name: text

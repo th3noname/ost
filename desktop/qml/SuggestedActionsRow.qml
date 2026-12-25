@@ -1,7 +1,9 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // A bot message's suggested actions and its like / dislike, as Teams draws
@@ -31,6 +33,8 @@ import QtQuick.Controls.Basic
 // open Teams' feedback form.
 Column {
     id: row
+    /// The window's theme, typed: read it as row.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// The message (MessageView) and the Conversation that acts on it
     /// (suggestedAction, botFeedback).
     property var message: ({})
@@ -41,7 +45,7 @@ Column {
     /// The service's strings for a command ({KEY: text}).
     function str(c, key, dflt) { return (c && c.strings && c.strings[key]) || dflt }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onSuggestedInvokeDone(messageId, error) { if (messageId === row.message.id) row.busy = "" }
     }
     /// Lines of items: {type: "action" | "odsl", a, st, si, ai} and the
@@ -56,7 +60,7 @@ Column {
                 if (!c || ["genericBotMention", "createMeeting", "agendaTimer"].indexOf(c.kind) < 0) return
                 // The agenda timer only in its own call (Teams renders null
                 // otherwise).
-                if (c.kind === "agendaTimer" && (callBackend.callState === "" || !c.call_id)) return
+                if (c.kind === "agendaTimer" && (Backends.call.callState === "" || !c.call_id)) return
                 out[out.length - 1].push({ type: "odsl", c: c, st: st, si: si, ai: ai })
                 if (c.kind === "genericBotMention" && c.line_break) out.push([])
             })
@@ -71,6 +75,9 @@ Column {
         row.busy = item.ai + ":" + item.si
         if (row.host) row.host.suggestedAction(row.message, { kind: "odsl", statement: item.st.raw, statementIndex: item.si, suggestedActionIndex: item.ai, result: result })
     }
+
+    /// The Loader that draws one entry; its item reads the entry typed.
+    component EntryLoader: Loader { property var entry }
 
     Repeater {
         id: lineRep
@@ -92,12 +99,12 @@ Column {
                     readonly property real lineH: line.modelData.some(x => x.type === "thumbs" || (x.type === "odsl" && x.c.kind === "createMeeting")) ? 31.3 : 0
                     height: Math.max(lineH, ld.item ? ld.item.height : 0)
                     width: ld.item ? ld.item.width : 0
-                    Loader {
+                    EntryLoader {
                         id: ld
                         y: (slot.height - (item ? item.height : 0)) / 2
                         sourceComponent: slot.modelData.type === "thumbs" ? thumbsComp : slot.modelData.type === "action" ? actionComp
                             : slot.modelData.c.kind === "createMeeting" ? meetingComp : slot.modelData.c.kind === "agendaTimer" ? timerComp : mentionComp
-                        property var entry: slot.modelData
+                        entry: slot.modelData
                     }
                 }
             }
@@ -107,6 +114,8 @@ Column {
     // A small Fluent button.
     component SmallButton: Rectangle {
         id: sb
+        /// The window's theme, typed: read it as sb.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string label
         property string glyph
         property bool wraps: false
@@ -115,13 +124,13 @@ Column {
         width: Math.max(64, Math.min(row.maxWidth, sbRow.implicitWidth + 16))
         height: wraps ? Math.max(24, sbText.implicitHeight + 6) + 1.34 : 23.3
         radius: 4
-        color: !enabled_ ? theme.bgDisabled : sbHover.hovered ? theme.rowHover : theme.surface
-        border.color: !enabled_ ? theme.pick("#E0E0E0", "#424242", "#3FF23F") : theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+        color: !enabled_ ? sb.th.bgDisabled : sbHover.hovered ? sb.th.rowHover : sb.th.surface
+        border.color: !enabled_ ? sb.th.pick("#E0E0E0", "#424242", "#3FF23F") : sb.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
         Row {
             id: sbRow
             anchors.centerIn: parent
             spacing: 6
-            FluentIcon { visible: sb.glyph !== ""; anchors.verticalCenter: parent.verticalCenter; size: 16; name: sb.glyph; color: theme.onFill(sb, theme.text) }
+            FluentIcon { visible: sb.glyph !== ""; anchors.verticalCenter: parent.verticalCenter; size: 16; name: sb.glyph; color: sb.th.onFill(sb, sb.th.text) }
             Text {
                 id: sbText
                 anchors.verticalCenter: parent.verticalCenter
@@ -132,8 +141,8 @@ Column {
                 elide: sb.wraps ? Text.ElideNone : Text.ElideRight
                 horizontalAlignment: sb.wraps ? Text.AlignLeft : Text.AlignHCenter
                 lineHeight: 16; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 12
-                color: sb.enabled_ ? theme.onFill(sb, theme.text) : theme.disabled
+                font.family: sb.th.font; font.pixelSize: 12
+                color: sb.enabled_ ? sb.th.onFill(sb, sb.th.text) : sb.th.disabled
             }
         }
         HoverHandler { id: sbHover; enabled: sb.enabled_; cursorShape: Qt.PointingHandCursor }
@@ -144,7 +153,7 @@ Column {
     Component {
         id: actionComp
         SmallButton {
-            readonly property var e: parent ? parent.entry : null
+            readonly property var e: (parent as EntryLoader)?.entry ?? null
             readonly property var a: e ? e.a : ({})
             label: a.title || ""
             wraps: a.kind === "imBack"
@@ -159,7 +168,7 @@ Column {
     Component {
         id: mentionComp
         SmallButton {
-            readonly property var e: parent ? parent.entry : null
+            readonly property var e: (parent as EntryLoader)?.entry ?? null
             label: e ? e.c.title : ""
             onClicked: if (row.host) row.host.suggestedAction(row.message, { kind: "botMention", text: e.c.content })
         }
@@ -169,7 +178,7 @@ Column {
         // Teams' agenda timer button: "Start timer" / "Stop timer" (a
         // stopped timer offers start).
         SmallButton {
-            readonly property var e: parent ? parent.entry : null
+            readonly property var e: (parent as EntryLoader)?.entry ?? null
             readonly property bool start: !!e && e.c.action !== "stop"
             label: start ? qsTr("Start agenda tracker", "meetingCollaboration:k64xb8s7s") : qsTr("Cancel agenda tracker", "meetingCollaboration:k4w2r3t6u")
             enabled_: !!e && row.busy !== e.ai + ":" + e.si && e.c.status !== "submitted"
@@ -180,7 +189,7 @@ Column {
         id: meetingComp
         Row {
             id: meet
-            readonly property var e: parent ? parent.entry : null
+            readonly property var e: (parent as EntryLoader)?.entry ?? null
             readonly property var c: e ? e.c : ({})
             readonly property bool done: c.status === "SCHEDULED" || c.status === "DISCARDED" || (!!e && row.busy === e.ai + ":" + e.si)
             spacing: 8
@@ -188,14 +197,14 @@ Column {
             Rectangle {
                 id: schedule
                 width: scheduleText.implicitWidth + 24 + 1.34; height: 31.3; radius: 4
-                color: meet.done ? theme.bgDisabled : scheduleHover.hovered ? theme.brandHover : theme.brandFill
+                color: meet.done ? row.th.bgDisabled : scheduleHover.hovered ? row.th.brandHover : row.th.brandFill
                 Text {
                     id: scheduleText
                     anchors.centerIn: parent
                     textFormat: Text.PlainText
                     text: row.str(meet.c, "PROJECT_AGENT_SCHEDULE_MEETING_TEXT", qsTr("Schedule Meeting", "calendar:k65ljmldf"))
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                    color: meet.done ? theme.disabled : theme.onFill(schedule, "white")
+                    font.family: row.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                    color: meet.done ? row.th.disabled : row.th.onFill(schedule, "white")
                 }
                 HoverHandler { id: scheduleHover; enabled: !meet.done; cursorShape: Qt.PointingHandCursor }
                 TapHandler { enabled: !meet.done; onTapped: if (row.host) row.host.scheduleAgentMeeting(row.message, meet.e, meet.c) }
@@ -204,9 +213,9 @@ Column {
             Rectangle {
                 id: meetMore
                 width: 32; height: 31.3; radius: 4
-                color: meet.done ? theme.bgDisabled : moreHover.hovered ? theme.rowHover : theme.surface
-                border.color: meet.done ? theme.pick("#E0E0E0", "#424242", "#3FF23F") : theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                FluentIcon { anchors.centerIn: parent; size: 20; name: "more-horizontal-20"; color: meet.done ? theme.disabled : theme.onFill(meetMore, theme.text) }
+                color: meet.done ? row.th.bgDisabled : moreHover.hovered ? row.th.rowHover : row.th.surface
+                border.color: meet.done ? row.th.pick("#E0E0E0", "#424242", "#3FF23F") : row.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+                FluentIcon { anchors.centerIn: parent; size: 20; name: "more-horizontal-20"; color: meet.done ? row.th.disabled : row.th.onFill(meetMore, row.th.text) }
                 HoverHandler { id: moreHover; enabled: !meet.done; cursorShape: Qt.PointingHandCursor }
                 TapHandler { enabled: !meet.done; onTapped: { meetMenu.parent = meetMore; meetMenu.x = 0; meetMenu.y = meetMore.height + 4; meetMenu.open() } }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("More options")
@@ -239,14 +248,14 @@ Column {
                     FluentIcon {
                         anchors.centerIn: parent; size: 16
                         name: thumb.modelData.icon + (thumb.picked || thumbHover.hovered ? "-filled" : "")
-                        color: thumb.picked ? theme.brand : theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                        color: thumb.picked ? row.th.brand : row.th.pick("#424242", "#D6D6D6", "#FFFFFF")
                     }
                     HoverHandler { id: thumbHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
                         onTapped: {
                             if (!row.host) return
                             const f = Object.assign({}, row.host.botFeedback); f[row.message.id] = thumb.modelData.k; row.host.botFeedback = f
-                            backend.requestFeedback(thumb.modelData.k, row.message.sender || "Bot", "Bot message " + row.message.id)
+                            Backends.core.requestFeedback(thumb.modelData.k, row.message.sender || "Bot", "Bot message " + row.message.id)
                         }
                     }
                     ToolTip.visible: thumbHover.hovered; ToolTip.text: thumb.modelData.tip; ToolTip.delay: 500

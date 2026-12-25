@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' "Report this message" dialog (chat-report-a-concern-v2-dialog,
@@ -30,12 +31,12 @@ Popup {
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
-    readonly property bool sending: chatBackend.reportResult === "sending"
-    readonly property bool failed: chatBackend.reportResult === "error"
+    readonly property bool sending: Backends.chat.reportResult === "sending"
+    readonly property bool failed: Backends.chat.reportResult === "error"
     onOpened: { why.text = ""; why.forceActiveFocus() }
     Connections {
-        target: chatBackend
-        function onReportResultChanged() { if (root.opened && chatBackend.reportResult === "ok") root.close() }
+        target: Backends.chat
+        function onReportResultChanged() { if (root.opened && Backends.chat.reportResult === "ok") root.close() }
     }
 
     Text { x: 25; y: 25; height: 28; verticalAlignment: Text.AlignVCenter; text: qsTr("Report a security concern"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
@@ -77,7 +78,7 @@ Popup {
         text: qsTr("Information about this message will be shared with your IT admin and Microsoft. Microsoft may use the information to improve the accuracy of detection. <0>%1</0>").arg(qsTr("Learn more")).replace("<0>", "<a href=\"https://learn.microsoft.com\">").replace("</0>", "</a>")
         linkColor: root.th.brandForeground2
         font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
-        onLinkActivated: link => backend.openExternal(link)
+        onLinkActivated: link => Backends.core.openExternal(link)
         HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
     }
     Row {
@@ -104,7 +105,7 @@ Popup {
             color: root.sending ? root.th.bgDisabled : reportHover.hovered ? root.th.brandHover : root.th.brandFill
             Text { anchors.centerIn: parent; text: root.sending ? qsTr("Reporting") : qsTr("Report"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.sending ? root.th.disabledStrong : "white") }
             HoverHandler { id: reportHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { enabled: !root.sending; onTapped: chatBackend.reportMessage(root.message.id, why.text) }
+            TapHandler { enabled: !root.sending; onTapped: Backends.chat.reportMessage(root.message.id, why.text) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Report")
         }

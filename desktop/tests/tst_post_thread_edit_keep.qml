@@ -27,6 +27,12 @@ Item {
     CalendarBackend { id: calendarBackend }
     FilesBackend { id: filesBackend }
     AppHostBackend { id: appHostBackend }
+    // The thread reads them through the Backends registry (TASK-0846).
+    Component.onCompleted: {
+        Backends.core = backend; Backends.chat = chatBackend; Backends.call = callBackend
+        Backends.settings = settingsBackend; Backends.calendar = calendarBackend
+        Backends.files = filesBackend; Backends.appHost = appHostBackend
+    }
 
     readonly property string channel: "19:edit-keep@thread.tacv2"
     readonly property string key: channel + ";messageid=100"

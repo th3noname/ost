@@ -14,6 +14,8 @@ import QtQuick.Controls
 // lasts 4 s and fades in 300 ms. Clicking it opens the chat.
 Item {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property var bubble: null   // {mri, name, text, guest}
     signal openChat()
     signal muteBubbles()
@@ -37,8 +39,8 @@ Item {
         width: 318.67
         height: Math.max(68, message.y + message.height + 7.33)
         radius: 8
-        color: theme.pick("#FAFAFA", "#292929", "#000000")
-        border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF"); border.width: 0.67
+        color: root.th.pick("#FAFAFA", "#292929", "#000000")
+        border.color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF"); border.width: 0.67
         TapHandler { onTapped: { root.dismiss(); root.openChat() } }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         Avatar {
@@ -56,22 +58,24 @@ Item {
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: root.bubble ? root.bubble.name : ""
-                font.family: theme.font; font.pixelSize: 12
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 12
+                color: root.th.text
             }
             FluentIcon {
                 visible: !!root.bubble && root.bubble.guest
                 anchors.verticalCenter: parent.verticalCenter
-                name: "person-unverified-16-filled"; size: 16; color: theme.text
+                name: "person-unverified-16-filled"; size: 16; color: root.th.text
             }
         }
         component BubbleButton: Item {
             id: bb
+            /// The window's theme, typed: read it as bb.th.<token> (TASK-0666).
+            readonly property Theme th: theme
             property string icon
             property string tip
             signal clicked()
             width: 20; height: 20
-            FluentIcon { anchors.centerIn: parent; name: bb.icon; size: 20; color: bbh.hovered ? theme.text : theme.textSecondary }
+            FluentIcon { anchors.centerIn: parent; name: bb.icon; size: 20; color: bbh.hovered ? bb.th.text : bb.th.textSecondary }
             HoverHandler { id: bbh; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: bb.clicked() }
             ToolTip.visible: bbh.hovered
@@ -98,9 +102,9 @@ Item {
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.bubble ? root.bubble.text : ""
-            font.family: theme.font; font.pixelSize: 14
+            font.family: root.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.textSecondary
+            color: root.th.textSecondary
         }
     }
     Accessible.role: Accessible.AlertMessage

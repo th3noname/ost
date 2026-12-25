@@ -326,26 +326,62 @@ async fn reserve_and_commit_as_teams() {
         200,
         json!({"isLeader": true, "secret": "s3", "resourceState": "Pending"}),
     );
-    let r = reserve("us", &meeting(), &caller()).await.unwrap();
+    let r = reserve("us", &meeting(), &caller(), Host::InMeeting)
+        .await
+        .unwrap();
     assert!(r.is_leader);
     assert_eq!(r.secret, "s3");
     assert_eq!(r.state, "pending");
     let sent = server.requests_to(reserve_url);
-    assert_eq!(sent[0].json(), reserve_body(&meeting(), &caller()));
+    assert_eq!(
+        sent[0].json(),
+        reserve_body(&meeting(), &caller(), Host::InMeeting)
+    );
     assert_eq!(
         sent[0].header("authorization"),
         Some(format!("Bearer {MINTED_TOKEN}").as_str())
     );
 
     server.json("PATCH", commit_url, 200, json!({"wasSuccessful": true}));
-    commit("us", &meeting(), &caller(), "s3", "https://t/:fl:/p")
-        .await
-        .unwrap();
+    commit(
+        "us",
+        &meeting(),
+        &caller(),
+        "s3",
+        "https://t/:fl:/p",
+        Host::InMeeting,
+    )
+    .await
+    .unwrap();
     let sent = server.requests_to(commit_url);
     assert_eq!(sent[0].method, "PATCH");
     assert_eq!(
         sent[0].json(),
-        commit_body(&meeting(), &caller(), "s3", "https://t/:fl:/p")
+        commit_body(
+            &meeting(),
+            &caller(),
+            "s3",
+            "https://t/:fl:/p",
+            Host::InMeeting
+        )
+    );
+
+    // (An invitation's notes commit as Teams' calendar details page.)
+    server.json("PATCH", commit_url, 200, json!({"wasSuccessful": true}));
+    commit(
+        "us",
+        &meeting(),
+        &caller(),
+        "s4",
+        "https://t/:fl:/q",
+        Host::CalendarDetails,
+    )
+    .await
+    .unwrap();
+    let sent = server.requests_to(commit_url);
+    assert_eq!(
+        sent.last().unwrap().json()["metadata"]["hostClient"],
+        "TeamsCalendarDetailsPage"
     );
 
     // A commit the service says failed, one it refused, and an empty answer.
@@ -355,7 +391,7 @@ async fn reserve_and_commit_as_teams() {
         200,
         json!({"wasSuccessful": false, "statusCode": 6176}),
     );
-    let e = commit("us", &meeting(), &caller(), "s", "u")
+    let e = commit("us", &meeting(), &caller(), "s", "u", Host::InMeeting)
         .await
         .unwrap_err();
     assert!(
@@ -363,12 +399,14 @@ async fn reserve_and_commit_as_teams() {
         "{e:#}"
     );
     server.on("PATCH", commit_url, |_| Reply::status(409));
-    let e = commit("us", &meeting(), &caller(), "s", "u")
+    let e = commit("us", &meeting(), &caller(), "s", "u", Host::InMeeting)
         .await
         .unwrap_err();
     assert!(format!("{e:#}").contains("answered 409"), "{e:#}");
     server.on("PATCH", commit_url, |_| Reply::status(204));
-    commit("us", &meeting(), &caller(), "s", "u").await.unwrap();
+    commit("us", &meeting(), &caller(), "s", "u", Host::InMeeting)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -388,18 +426,24 @@ async fn reserve_waits_while_someone_else_makes_them() {
             ),
         ],
     );
-    let r = reserve("", &meeting(), &caller()).await.unwrap();
+    let r = reserve("", &meeting(), &caller(), Host::InMeeting)
+        .await
+        .unwrap();
     assert!(!r.is_leader);
     assert_eq!(r.location, "https://t/:fl:/made");
     assert_eq!(server.requests_to(url).len(), 2);
 
     // Not a scheduled meeting; a refused reserve.
-    let e = reserve("us", &Meeting::default(), &caller())
+    let e = reserve("us", &Meeting::default(), &caller(), Host::InMeeting)
         .await
         .unwrap_err();
     assert!(format!("{e:#}").contains("Not a scheduled meeting"));
     server.on("POST", url, |_| Reply::status(500));
-    assert!(reserve("us", &meeting(), &caller()).await.is_err());
+    assert!(
+        reserve("us", &meeting(), &caller(), Host::InMeeting)
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]

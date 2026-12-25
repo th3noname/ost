@@ -23,12 +23,14 @@ import QtQuick.Controls.Basic
 //   OK.
 Popup {
     id: dlg
+    /// The window's theme, typed: read it as dlg.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     onAboutToShow: inside.active = true
     property string kind: "archive"
     property string teamName: ""
     property bool checked: false
     signal confirmed(bool checked)
-    readonly property string esc: theme.esc(teamName)
+    readonly property string esc: dlg.th.esc(teamName)
     readonly property var spec: ({
         archive: {
             title: qsTr("Want to archive the %1 team?").arg(teamName),
@@ -63,8 +65,8 @@ Popup {
     property real buttonsBottom: 0
     topPadding: 20; leftPadding: 30.7; rightPadding: 30.7; bottomPadding: 32
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
+    background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
+    Overlay.modal: Rectangle { color: dlg.th.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
     // What it shows, made when it first opens (TASK-0492).
     Loader {
         id: inside
@@ -83,9 +85,9 @@ Popup {
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
                     text: dlg.spec.title
-                    font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
+                    font.family: dlg.th.font; font.pixelSize: 18; font.weight: Font.DemiBold
                     lineHeight: 28; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: dlg.th.text
                 }
                 Text {
                     id: bodyText
@@ -94,9 +96,9 @@ Popup {
                     wrapMode: Text.Wrap
                     textFormat: Text.StyledText
                     text: dlg.spec.body
-                    font.family: theme.font; font.pixelSize: 14
+                    font.family: dlg.th.font; font.pixelSize: 14
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: dlg.th.text
                 }
                 Item {
                     id: check
@@ -106,18 +108,18 @@ Popup {
                     Rectangle {
                         id: hcFill1
                         x: 8; y: 8; width: 16; height: 16; radius: 2
-                        color: dlg.checked ? theme.checkedFill : "transparent"
-                        border.color: dlg.checked ? theme.checkedFill : theme.textSecondary; border.width: 0.67
-                        FluentIcon { visible: dlg.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.onFill(hcFill1, theme.textOnBrand) }
+                        color: dlg.checked ? dlg.th.checkedFill : "transparent"
+                        border.color: dlg.checked ? dlg.th.checkedFill : dlg.th.textSecondary; border.width: 0.67
+                        FluentIcon { visible: dlg.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: dlg.th.onFill(hcFill1, dlg.th.textOnBrand) }
                     }
                     Text {
                         id: checkText
                         x: 36; y: 6
                         textFormat: Text.PlainText
                         text: dlg.spec.check
-                        font.family: theme.font; font.pixelSize: 14
+                        font.family: dlg.th.font; font.pixelSize: 14
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: dlg.checked ? theme.text : theme.textSecondary
+                        color: dlg.checked ? dlg.th.text : dlg.th.textSecondary
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: dlg.checked = !dlg.checked }
@@ -144,19 +146,21 @@ Popup {
 
     component Btn: Rectangle {
         id: btn
+        /// The window's theme, typed: read it as btn.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string text
         property bool primary: false
         signal clicked()
         width: Math.max(96, btnText.implicitWidth + 24); height: 31.3; radius: 4
-        color: !enabled ? theme.bgDisabled : primary ? (btnHover.hovered ? theme.brandHover : theme.brandFill) : (btnHover.hovered ? theme.menuHover : theme.surface)
-        border.color: primary || !enabled ? "transparent" : theme.stroke; border.width: 0.67
+        color: !enabled ? btn.th.bgDisabled : primary ? (btnHover.hovered ? btn.th.brandHover : btn.th.brandFill) : (btnHover.hovered ? btn.th.menuHover : btn.th.surface)
+        border.color: primary || !enabled ? "transparent" : btn.th.stroke; border.width: 0.67
         Text {
             id: btnText
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: btn.text
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.onFill(btn, !btn.enabled ? theme.disabled : btn.primary ? theme.textOnBrand : theme.text)
+            font.family: btn.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: btn.th.onFill(btn, !btn.enabled ? btn.th.disabled : btn.primary ? btn.th.textOnBrand : btn.th.text)
         }
         HoverHandler { id: btnHover; enabled: btn.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: btn.enabled; onTapped: btn.clicked() }

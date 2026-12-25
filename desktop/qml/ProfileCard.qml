@@ -74,6 +74,10 @@ Popup {
     // `who` becomes `id`, named from what's known, and its card loads.
     function load(id, opener) { seed = seedFor(id, opener); who = id; backend.loadProfileCard(id) }
     function show(id, opener) { tab = "overview"; quick.text = ""; history = [id]; historyAt = 0; load(id, opener); open() }
+    // The quick messages to this person that didn't send (Main.qml's
+    // QuickMessageSender, TASK-0951): each kept here until sent again or
+    // deleted.
+    property var quickSender: null
     // The org chart's people: Home, Back to previous profile and Next
     // profile walk this list (Teams' org chart navigation).
     property var history: []
@@ -289,9 +293,16 @@ Popup {
             // ---- Overview and Contact (someone on Teams free) ----
             Column {
                 id: tflOverview
+                objectName: "tflOverview"
                 visible: root.tfl && root.tab !== "linkedin"
                 x: 29.3; y: root.workUser ? 12 : 16; width: 773
                 spacing: 0
+                // Quick messages that didn't send (TASK-0951): a personal
+                // account's and a Teams free person's card has no quick
+                // message box, but a send from elsewhere (a call's Details)
+                // can fail, and this card is where it's kept.
+                UnsentQuickMessages { id: tflUnsent; th: root.th; sender: root.quickSender; mri: root.mri }
+                Item { visible: tflUnsent.messages.length > 0; width: 1; height: 16 }
                 // A work user: "<name> is using Teams with an account
                 // managed by an organization. Learn more" (12), 29 above
                 // the availability box.
@@ -387,6 +398,7 @@ Popup {
             // shows every entry.
             Column {
                 id: overview
+                objectName: "overview"
                 visible: (root.tab === "overview" || root.tab === "profile") && !root.tfl
                 x: 24.7; y: 16; width: 776
                 spacing: 0
@@ -416,6 +428,8 @@ Popup {
                         Accessible.name: qsTr("Send")
                     }
                 }
+                // Quick messages that didn't send (TASK-0951).
+                UnsentQuickMessages { th: root.th; sender: root.quickSender; mri: root.mri }
                 Item { width: 1; height: 16 }
                 AvailabilityBox {
                     id: availBox
@@ -615,7 +629,7 @@ Popup {
                         FluentIcon { size: 16; name: "people-20"; color: root.th.textStrong }
                         Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: String(pc.person.reports || 0); font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
                     }
-                    Rectangle { visible: pc.inFocus; x: 0.67; y: 100; width: parent.width - 1.33; height: 0.67; color: root.th.pick("#F0F0F0", "#2E2E2E", "#FFFFFF") }
+                    Rectangle { visible: pc.inFocus; x: 0.67; y: 100; width: parent.width - 1.33; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#2E2E2E", "#FFFFFF") }
                     Rectangle {
                         id: viewProfile
                         visible: pc.inFocus

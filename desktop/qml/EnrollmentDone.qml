@@ -3,6 +3,7 @@
 
 import QtQuick
 
+import com.ost.desktop
 // Teams' completion step after a voice or face capture (biometric-
 // enrollment `me`, measured on winpc 2026-11-15): 600 x 592.5 at its
 // fullest. Teams' "all set" picture (600 x 160), "Thanks for letting us get
@@ -11,6 +12,8 @@ import QtQuick
 // policy and Get started; Close.
 Item {
     id: done
+    /// The window's theme, typed: read it as done.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property bool voice: false
     property bool face: false
     signal startVoice()
@@ -32,8 +35,8 @@ Item {
         x: 30; y: 180; height: 32
         verticalAlignment: Text.AlignVCenter
         text: qsTr("Thanks for letting us get to know you!")
-        font.family: theme.font; font.pixelSize: 24; font.weight: Font.Bold
-        color: theme.text
+        font.family: done.th.font; font.pixelSize: 24; font.weight: Font.Bold
+        color: done.th.text
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
@@ -66,6 +69,8 @@ Item {
 
     component Section: Item {
         id: sec
+        /// The window's theme, typed: read it as sec.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string title
         property string body
         property string privacyName
@@ -78,24 +83,24 @@ Item {
             height: 22
             textFormat: Text.PlainText
             text: sec.title
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            font.family: sec.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight
+            color: sec.th.text
         }
         FluentIcon {
             visible: sec.enrolled
             x: titleText.implicitWidth + 10; y: 4.5
-            name: "checkmark-20-filled"; size: 13; color: theme.hc("#11910D", "#FFFFFF")
+            name: "checkmark-20-filled"; size: 13; color: sec.th.hc("#11910D", "#FFFFFF")
         }
         Text {
             id: bodyText
             y: 32; width: 538.7
             textFormat: Text.StyledText
             text: sec.body + (sec.enrolled ? "" : " <a href=\"privacy\">" + qsTr("Privacy policy") + "</a>")
-            linkColor: theme.brandForeground1
+            linkColor: sec.th.brandForeground1
             wrapMode: Text.Wrap
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
-            onLinkActivated: backend.openExternal(done.privacyUrl)
+            font.family: sec.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: sec.th.text
+            onLinkActivated: Backends.core.openExternal(done.privacyUrl)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             Accessible.role: Accessible.StaticText
             Accessible.name: sec.body + (sec.enrolled ? "" : " " + sec.privacyName)

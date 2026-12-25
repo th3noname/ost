@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@t398'
 created_date: '2026-11-30T05:43:00Z'
-updated_date: '2026-11-30T07:14:00Z'
+updated_date: '2026-12-24T06:25:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -39,11 +39,11 @@ From the 2026-11-29 parity audit (scope D), which compared Teams desktop 26304 o
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Built so far: TASK-0355 built the history rows, Details pane, row menus and filters for Teams users and group calls; TASK-0354 places the phone call itself (its connected PSTN call waits on ost-test1's phone number) and shows "+1 805-697-1662" in the call window. Nothing names a 4: (phone) peer in CallsView.qml (names(), faces(), the Details pane and the row menu), so phone rows fall back to "Unknown user".
+Built so far: TASK-0355 built the history rows, Details pane, row menus and filters for Teams users and group calls; TASK-0354 places the phone call itself (its connected PSTN call waits on ost-test1's phone number) and shows "+1 805-555-0100" in the call window. Nothing names a 4: (phone) peer in CallsView.qml (names(), faces(), the Details pane and the row menu), so phone rows fall back to "Unknown user".
 
 Research (2026-11-29, Teams 26304 bundles; the Teams web client as ost-test1 in t398's own headless Chrome over CDP; the winpc Teams desktop Calls pop-out captured with PrintWindow, no clicks):
-- Call log: targetParticipant {id: "4:+18056971662", displayName: null}; Teams names it "+1 805-697-1662", trust UNFAMILIAR/PSTN.
-- Row: picture = a data: SVG, Person20Regular white on mediumturquoise (#48D1CC), the same for every number; trust glyph PersonWarning16Filled (#616161) 4 after the name; aria "+1 805-697-1662 External unfamiliar, Outgoing, ...".
+- Call log: targetParticipant {id: "4:+18055550100", displayName: null}; Teams names it "+1 805-555-0100", trust UNFAMILIAR/PSTN.
+- Row: picture = a data: SVG, Person20Regular white on mediumturquoise (#48D1CC), the same for every number; trust glyph PersonWarning16Filled (#616161) 4 after the name; aria "+1 805-555-0100 External unfamiliar, Outgoing, ...".
 - Menu jt(): Call back, Remove from view, Add to speed dial, Add contact, Block (Unblock when blocked), Report call; Block = blocklist/manage {add:[mri]}, failures only logged.
 - Details: picture 70 at 20,61; name 14/700 at 113; External badge (24, radius 4, NeutralForeground3, padding 4/6); buttons 32 at 20,141 with only Audio call enabled; no quick message.
 - Report a concern for a phone number adds a Block checkbox (showBlockCheckbox); ticked, Report then blocks.
@@ -51,13 +51,14 @@ Research (2026-11-29, Teams 26304 bundles; the Teams web client as ost-test1 in 
 
 Live checks (2026-11-29, OST harness build of this branch on linuxlt in its own Xvfb :98, a throwaway config signed in as ost-test1, the virtual mic ost_t398_mic; Teams 26304: the web client as ost-test1 in t398's own headless Chrome, and winpc's Teams desktop Calls window captured with PrintWindow):
 - --calls-pstn-test: header emblem [20,16,28,28,r3], title x 64, caret-down-20-filled at 22. Pixel compare with Teams (same 1x layout): emblem 88-115 = 88-115, tab indicator 207-257 = 207-257, caret 473-478 vs 473-477, title text top 107 vs 106.
-- Row: "+1 805-697-1662 | Outgoing | 4:52 PM", teal picture at the same pixels as Teams (467-496), trust glyph after the name.
+- Row: "+1 805-555-0100 | Outgoing | 4:52 PM", teal picture at the same pixels as Teams (467-496), trust glyph after the name.
 - Menu: Call back, Remove from view, Add to speed dial, Add contact, Block, Report call (= Teams, read the same minute).
 - Details: name, External badge, buttons chat- org- video- call+, no quick message, picture 70.
 - Report a concern offers Block (not once blocked).
-- --calls-pstn-block: Block -> menu reads Unblock (blocked true) -> Unblock -> Block. OST's block showed in the service list; Teams web's Block/Unblock changed the same list (read by OST: ["4:+18056971662"], then []). The number was left unblocked.
-- --calls-pstn-contact: Add contact opens the form with the number (Teams: "+1 805-697-1662" in Phone, so OST passes the shown number).
+- --calls-pstn-block: Block -> menu reads Unblock (blocked true) -> Unblock -> Block. OST's block showed in the service list; Teams web's Block/Unblock changed the same list (read by OST: ["4:+18055550100"], then []). The number was left unblocked.
+- --calls-pstn-contact: Add contact opens the form with the number (Teams: "+1 805-555-0100" in Phone, so OST passes the shown number).
 Not checked live: Call back and the hover Call placing a real PSTN call (no number given for this task); a phone row in dark or high-contrast theme; a non-US number's formatting (Teams' libphonenumber grouping isn't reproduced for other countries: OST shows the E.164 form).
+- (Here the test line's number is written as the reserved example 805-555-0100, digit for digit in each form; the real number stays out of the repository.)
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -66,7 +67,7 @@ Not checked live: Call back and the hover Call placing a real PSTN call (no numb
 Phone-number calls in the Calls history now look and behave as in Teams desktop 26304. The header and History heading are placed as Teams places them.
 
 Changes:
-- Engine (src/api/chat.rs): CallRecord.pstn for a 4: person. Such a call is named by the number as Teams shows it (phone_audio::phone_display: "+1 805-697-1662"); a caller-ID name in the log is kept.
+- Engine (src/api/chat.rs): CallRecord.pstn for a 4: person. Such a call is named by the number as Teams shows it (phone_audio::phone_display: "+1 805-555-0100"); a caller-ID name in the log is kept.
 - Rows (CallsView.qml): Teams' picture for a number (Avatar.phone: Person 20, white on mediumturquoise) and the External-unfamiliar trust glyph after the name. The accessible name carries "External unfamiliar". Hover Call and Call back dial the number, and only with PSTN calling.
 - Menu: Call back | Remove from view | Add to speed dial | Add contact | Block | Report call (Teams' jt order, no Chat).
   - Block and Unblock change Teams' block list (userSettings/blocklist/manage), updated locally on success as Teams does.

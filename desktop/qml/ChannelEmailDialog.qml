@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Get email address (Teams' channel email dialog, measured on winpc
@@ -37,13 +38,13 @@ Popup {
 
     function start(c) {
         channel = c; email = null; advanced = false; busy = true; failure = ""
-        chatBackend.channelAction("email", teamId, c.id, "")
+        Backends.chat.channelAction("email", teamId, c.id, "")
         open()
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.channel !== dlg.channel.id) return
             if (r.op === "email" || r.op === "email-senders") {
                 dlg.busy = false
@@ -127,7 +128,7 @@ Popup {
             Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: field.activeFocus ? 2 : 0; color: dlg.th.brand }
         }
         Item { width: 1; height: 10 }
-        Subtle { icon: "delete-20"; label: qsTr("Remove email address"); enabled: !!dlg.email && !dlg.busy; onClicked: { dlg.busy = true; chatBackend.channelAction("email-remove", dlg.teamId, dlg.channel.id, "") } }
+        Subtle { icon: "delete-20"; label: qsTr("Remove email address"); enabled: !!dlg.email && !dlg.busy; onClicked: { dlg.busy = true; Backends.chat.channelAction("email-remove", dlg.teamId, dlg.channel.id, "") } }
         Item { width: 1; height: 10 }
         Subtle { icon: dlg.advanced ? "chevron-down-20" : "chevron-right-20"; label: qsTr("Advanced settings"); onClicked: dlg.advanced = !dlg.advanced }
         Column {
@@ -190,9 +191,9 @@ Popup {
                     onTapped: {
                         if (dlg.advanced) {
                             dlg.busy = true
-                            chatBackend.channelAction("email-senders", dlg.teamId, dlg.channel.id, JSON.stringify({ allowed: dlg.allowed, domains: dlg.domains.split(/[,;\s]+/).filter(d => d) }))
+                            Backends.chat.channelAction("email-senders", dlg.teamId, dlg.channel.id, JSON.stringify({ allowed: dlg.allowed, domains: dlg.domains.split(/[,;\s]+/).filter(d => d) }))
                         } else {
-                            backend.copyText(dlg.shown)
+                            Backends.core.copyText(dlg.shown)
                             dlg.close()
                         }
                     }

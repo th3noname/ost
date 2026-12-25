@@ -253,6 +253,9 @@ pub enum ControlCommand {
     Terminate,
     /// These data sources left the call.
     Left(Vec<u32>),
+    /// Every data source in the call's roster now: only they (and a 1:1
+    /// call's other side) can be viewers who may ask for control.
+    Roster(Vec<u32>),
     /// Our mouse or keyboard event, for the sharer we control.
     Input(Vec<u8>),
 }
@@ -442,6 +445,14 @@ impl MeetingVideo {
         lock(&self.state).source_id
     }
 
+    /// Whether the call is held here (its words and control input
+    /// dropped).
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub fn is_held(&self) -> bool {
+        lock(&self.state).held
+    }
+
     /// The call is held (or not): see [`State::held`]. Holding also ends
     /// give / take control there: whoever controls our screen loses it
     /// (Take back), and their input is dropped while the call is held.
@@ -553,10 +564,35 @@ fn control_role() -> &'static Mutex<(Option<bool>, Option<u32>)> {
     R.get_or_init(|| Mutex::new((None, None)))
 }
 
+/// The call's roster's data sources (`ControlCommand::Roster`), kept
+/// across media sessions.
+fn control_roster() -> &'static Mutex<std::collections::BTreeSet<u32>> {
+    static R: std::sync::OnceLock<Mutex<std::collections::BTreeSet<u32>>> =
+        std::sync::OnceLock::new();
+    R.get_or_init(Default::default)
+}
+
 /// Give / take control's role while no data channel runs yet (a 1:1
 /// call's comes with Teams' re-offer): taken up once one opens.
 pub fn remember_control_role(c: &ControlCommand) {
     apply_role(&mut lock(control_role()), c);
+    if let ControlCommand::Roster(sources) = c {
+        *lock(control_roster()) = sources.iter().copied().collect();
+    }
+}
+
+/// Who may be a viewer: the roster's data sources, and a 1:1 call's
+/// other side (`peer`: (ours, theirs)).
+fn known_sources(peer: Option<(u32, u32)>) -> std::collections::BTreeSet<u32> {
+    with_peer(lock(control_roster()).clone(), peer)
+}
+
+fn with_peer(
+    mut roster: std::collections::BTreeSet<u32>,
+    peer: Option<(u32, u32)>,
+) -> std::collections::BTreeSet<u32> {
+    roster.extend(peer.map(|(_, theirs)| theirs));
+    roster
 }
 
 /// What a command says of our role: (sharing, and whether we can be
@@ -573,6 +609,7 @@ fn apply_role(r: &mut (Option<bool>, Option<u32>), c: &ControlCommand) {
 /// The call ended: no role to take up in the next one.
 pub fn clear_control_role() {
     *lock(control_role()) = (None, None);
+    lock(control_roster()).clear();
 }
 
 /// Give / take control's wishes: sends on the channel, events for the
@@ -673,7 +710,7 @@ async fn run(
                             session.start_peer(UNKNOWN_SOURCE);
                             lock(&state).source_id = Some(UNKNOWN_SOURCE);
                             tracing::info!(ssrc = id, theirs, "1:1 data channel up");
-                            take_up_control_role(&mut control, &mut session, &sender);
+                            take_up_control_role(&mut control, &mut session, &sender, peer);
                         }
                         None => {
                             lock(&state).source_id = None;
@@ -700,7 +737,7 @@ async fn run(
                         match inc {
                             Incoming::Ack { id } => {
                                 tracing::info!(id, "MCP session up");
-                                take_up_control_role(&mut control, &mut session, &sender);
+                                take_up_control_role(&mut control, &mut session, &sender, peer);
                                 lock(&state).source_id = session.source_id();
                                 sent.clear();
                                 send_requests(&mut session, &mut sent);
@@ -875,6 +912,11 @@ async fn run(
                         ControlCommand::Give(to) => control.give(to, now),
                         ControlCommand::Terminate => control.terminate(now),
                         ControlCommand::Left(list) => control.left(&list),
+                        ControlCommand::Roster(list) => {
+                            // Kept for the call's next session too.
+                            *lock(control_roster()) = list.into_iter().collect();
+                            control.set_known(known_sources(peer))
+                        }
                         ControlCommand::Input(bytes) => {
                             if let Some(to) = control.controlled_sharer()
                                 && let Some(packet) = session.control_input(to, &bytes)
@@ -931,7 +973,12 @@ fn take_up_control_role(
     control: &mut super::screen_control::Session,
     session: &mut Session,
     sender: &DataSender,
+    peer: Option<(u32, u32)>,
 ) {
+    let known = control.set_known(known_sources(peer));
+    if !known.is_empty() {
+        control_out(session, sender, known);
+    }
     let role = *lock(control_role());
     let now = std::time::Instant::now();
     let outs = match role {
@@ -989,6 +1036,23 @@ mod tests {
         assert_eq!(peer_source(Some((7, 28922)), 28922), 28922);
         assert_eq!(peer_source(None, UNKNOWN_SOURCE), UNKNOWN_SOURCE);
         assert_eq!(peer_source(None, 5), 5);
+    }
+
+    /// Who may be a viewer: the roster's data sources and a 1:1 call's
+    /// other side.
+    #[test]
+    fn viewers_are_the_rosters_sources_and_the_peer() {
+        assert!(with_peer(Default::default(), None).is_empty());
+        assert_eq!(
+            with_peer(Default::default(), Some((7, 28922))),
+            [28922].into()
+        );
+        let roster: std::collections::BTreeSet<u32> = [11, 21, 22].into();
+        assert_eq!(with_peer(roster.clone(), None), roster);
+        assert_eq!(
+            with_peer(roster, Some((7, 28922))),
+            [11, 21, 22, 28922].into()
+        );
     }
 
     /// A 1:1 call's data channel comes with a re-offer, after we may
@@ -1368,12 +1432,22 @@ m=x-data 3478 RTP/SAVP 127 126\r\na=x-source-streamid:639\r\na=mid:12\r\n";
             (Some(SHARER), Some(VIEWER))
         );
 
-        // The handshake: the sharer lists the viewer, the viewer may ask.
+        // The handshake: sharing starts right after joining, before the
+        // first roster: the viewer's handshake waits, unanswered, and the
+        // sharer lists the viewer once the roster names them.
         sharer.screen_control(ControlCommand::Sharing {
             on: true,
             enabled: true,
         });
         viewer.screen_control(ControlCommand::Viewing(Some(SHARER)));
+        let before = seen.len();
+        settle(&links, &mut hub, &mut seen).await;
+        let listed = |e: &Event| {
+            control(e)
+                .is_some_and(|b| b["type"] == "controllable" && b["sources"] == json!([VIEWER]))
+        };
+        assert!(!seen[before..].iter().any(listed), "not before the roster");
+        sharer.screen_control(ControlCommand::Roster(vec![SHARER, VIEWER, STRANGER]));
         until(&links, &mut hub, &mut seen, "controllable", |e| {
             control(e)
                 .is_some_and(|b| b["type"] == "controllable" && b["sources"] == json!([VIEWER]))
@@ -1472,6 +1546,120 @@ m=x-data 3478 RTP/SAVP 127 126\r\na=x-source-streamid:639\r\na=mid:12\r\n";
         let before = seen.len();
         settle(&links, &mut hub, &mut seen).await;
         assert!(!seen[before..].iter().any(changed(json!(VIEWER), false)));
+
+        // The call's own Hold. First the gap: the call is held, its end
+        // isn't through yet (the controller is still the controller), and
+        // only the hold drops the input, also from a client that keeps
+        // sending.
+        let before = seen.len();
+        lock(&sharer.state).held = true;
+        viewer.screen_control(ControlCommand::Input(key(b'C', false)));
+        forged(VIEWER, INPUT_DATA_ID, &key(b'C', false), sharer_link);
+        settle(&links, &mut hub, &mut seen).await;
+        assert!(
+            !seen[before..].iter().any(changed(json!(VIEWER), false)),
+            "the gap: still in control"
+        );
+        assert!(
+            !seen[before..].iter().any(input_from(VIEWER)),
+            "input while held, before the end"
+        );
+        // Then the hold ends control (as Take back does): input while held
+        // goes nowhere, and the resume gives nothing back until the sharer
+        // gives control again.
+        let held_from = seen.len();
+        sharer.set_held(true);
+        settle(&links, &mut hub, &mut seen).await;
+        viewer.screen_control(ControlCommand::Input(key(b'D', false)));
+        forged(VIEWER, INPUT_DATA_ID, &key(b'D', false), sharer_link);
+        settle(&links, &mut hub, &mut seen).await;
+        assert!(
+            !seen[held_from..].iter().any(input_from(VIEWER)),
+            "input while held"
+        );
+        sharer.set_held(false);
+        let before = seen.len();
+        viewer.screen_control(ControlCommand::Input(key(b'E', false)));
+        forged(VIEWER, INPUT_DATA_ID, &key(b'E', false), sharer_link);
+        settle(&links, &mut hub, &mut seen).await;
+        assert!(
+            !seen[before..].iter().any(input_from(VIEWER)),
+            "input after the resume, without a new give"
+        );
+        let held_end = ended(json!(VIEWER), reason::SHARER_TERMINATED);
+        let viewer_end = ended(Value::Null, reason::SHARER_TERMINATED);
+        assert!(
+            seen[held_from..].iter().any(held_end) && seen[held_from..].iter().any(viewer_end),
+            "the hold ended control on both sides"
+        );
+        assert!(
+            !seen[before..].iter().any(changed(json!(VIEWER), true)),
+            "control back after the resume, without a new give"
+        );
+        sharer.screen_control(ControlCommand::Give(VIEWER));
+        until(
+            &links,
+            &mut hub,
+            &mut seen,
+            "given after the resume",
+            changed(Value::Null, true),
+        )
+        .await;
+        until(
+            &links,
+            &mut hub,
+            &mut seen,
+            "sharer given after the resume",
+            changed(json!(VIEWER), true),
+        )
+        .await;
+
+        // Stop share mid-control: the sharer is out at once, and the
+        // viewer's input (it still thinks it controls) or a forged one
+        // goes nowhere. Then sharing and control again for what follows.
+        let before = seen.len();
+        sharer.screen_control(ControlCommand::Sharing {
+            on: false,
+            enabled: true,
+        });
+        let stopped = ended(json!(VIEWER), reason::SHARER_TERMINATED);
+        until(&links, &mut hub, &mut seen, "stopped: sharer out", stopped).await;
+        viewer.screen_control(ControlCommand::Input(key(b'F', false)));
+        forged(VIEWER, INPUT_DATA_ID, &key(b'F', false), sharer_link);
+        settle(&links, &mut hub, &mut seen).await;
+        assert!(
+            !seen[before..].iter().any(input_from(VIEWER)),
+            "input after stop share"
+        );
+        viewer.screen_control(ControlCommand::Viewing(None));
+        sharer.screen_control(ControlCommand::Sharing {
+            on: true,
+            enabled: true,
+        });
+        viewer.screen_control(ControlCommand::Viewing(Some(SHARER)));
+        sharer.screen_control(ControlCommand::Roster(vec![SHARER, VIEWER, STRANGER]));
+        until(&links, &mut hub, &mut seen, "controllable again", |e| {
+            control(e)
+                .is_some_and(|b| b["type"] == "controllable" && b["sources"] == json!([VIEWER]))
+        })
+        .await;
+        sharer.screen_control(ControlCommand::Give(VIEWER));
+        until(
+            &links,
+            &mut hub,
+            &mut seen,
+            "given after sharing again",
+            changed(Value::Null, true),
+        )
+        .await;
+        until(
+            &links,
+            &mut hub,
+            &mut seen,
+            "sharer given after sharing again",
+            changed(json!(VIEWER), true),
+        )
+        .await;
 
         // The channel drops mid-control: the sharer stops taking input
         // (its injector ends), the viewer's control ends.

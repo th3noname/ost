@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
+import com.ost.desktop
 // Manage team ▸ Pending requests (Teams' tab, measured on winpc
 // 2026-11-09; docs/spec/chat-list-and-header.md §5.6.5).
 // - None: Teams' illustration (245 x 228.4) centred 70.3 down and "No
@@ -30,22 +31,22 @@ Item {
     readonly property var shown: requests.filter(r => !query || (r.name || "").toLowerCase().indexOf(query) >= 0)
     readonly property bool allAnswered: requests.every(r => answered[r.mri] !== undefined)
 
-    function load() { if (teamThread) { loaded = false; chatBackend.channelAction("join-requests", teamId, teamThread, "") } }
-    function answer(mris, accept) { chatBackend.channelAction("join-answer", teamId, teamThread, JSON.stringify({ mris: mris, accept: accept })) }
+    function load() { if (teamThread) { loaded = false; Backends.chat.channelAction("join-requests", teamId, teamThread, "") } }
+    function answer(mris, accept) { Backends.chat.channelAction("join-answer", teamId, teamThread, JSON.stringify({ mris: mris, accept: accept })) }
     onTeamThreadChanged: { requests = []; answered = ({}); search.text = ""; load() }
     Component.onCompleted: load()
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.channel !== view.teamThread) return
             if (r.op === "join-requests") { view.loaded = true; if (r.ok) view.requests = r.data.requests || [] }
             else if (r.op === "join-answer") {
-                if (!r.ok) { backend.showToast(qsTr("We couldn't update pending member status, please try again later."), "error"); return }
+                if (!r.ok) { Backends.core.showToast(qsTr("We couldn't update pending member status, please try again later."), "error"); return }
                 const a = Object.assign({}, view.answered)
                 r.data.mris.forEach(m => a[m] = r.data.accept)
                 view.answered = a
-                if (r.data.mris.length > 1) backend.showToast(r.data.accept ? qsTr("You have accepted all pending requests.") : qsTr("You have denied all pending requests."), "success")
+                if (r.data.mris.length > 1) Backends.core.showToast(r.data.accept ? qsTr("You have accepted all pending requests.") : qsTr("You have denied all pending requests."), "success")
             }
         }
     }
@@ -162,7 +163,7 @@ Item {
                             font.family: view.th.font; font.pixelSize: 12
                             color: view.th.onFill(row, view.th.text)
                         }
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.th.pick("#EBEBEB", "#333333", "#000000") }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: view.th.tableBorder; color: view.th.pick("#EBEBEB", "#333333", "#000000") }
                     }
                 }
             }

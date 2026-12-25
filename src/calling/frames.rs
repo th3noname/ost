@@ -248,6 +248,26 @@ pub fn publish(key: &str, width: u32, height: u32, rgba: Vec<u8>) {
     put(key, Frame::from_rgba(width, height, rgba));
 }
 
+impl Frame {
+    /// A 4:2:0 picture (from [`YuvBuilder`]) as a frame kept by its
+    /// caller, not published (Style my room's still, TASK-0778); `None`
+    /// when its size doesn't match its buffer.
+    pub fn from_yuv(width: u32, height: u32, yuv: Yuv) -> Option<Frame> {
+        if width == 0 || height == 0 || yuv.planes(width, height).is_none() {
+            return None;
+        }
+        Some(Frame {
+            width,
+            height,
+            seq: 0,
+            pixels: Arc::new(Pixels {
+                yuv: Some(yuv),
+                rgba: OnceLock::new(),
+            }),
+        })
+    }
+}
+
 /// Publish a new 4:2:0 frame for `key` (from [`YuvBuilder`]). Frames
 /// whose size doesn't match their buffer are ignored.
 pub fn publish_yuv(key: &str, width: u32, height: u32, yuv: Yuv) {

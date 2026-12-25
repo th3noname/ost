@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Shapes
+import com.ost.desktop
 
 // Teams' "Customize your reactions & appearance in Teams" dialog
 // (customize-reactions-dialog, measured on winpc): 600 x 392.7, radius 4,
@@ -41,7 +42,7 @@ Popup {
     property int startTone: 0
     property int picking: -1
     readonly property bool changed: tone !== startTone || JSON.stringify(slots) !== JSON.stringify(startSlots)
-    readonly property bool saving: backend.reactionPrefsResult === "saving"
+    readonly property bool saving: Backends.core.reactionPrefsResult === "saving"
     // Teams' names: its emoticon_skintone_* strings, first letter capitalised.
     readonly property var toneNames: [qsTr("none", "messaging:k1e57n758"), qsTr("light", "messaging:kdditzq3h"), qsTr("medium light", "messaging:k1ay2emet"), qsTr("medium", "messaging:kcv8hdqb2"), qsTr("medium dark", "messaging:kbkrx29m7"), qsTr("dark", "messaging:k2kcmet5z")]
         .map(s => s.length ? s[0].toUpperCase() + s.slice(1) : s)
@@ -50,19 +51,19 @@ Popup {
 
     function commonKey(id) { const m = /^(.{1,40})-tone\d$/.exec(id); return m ? m[1] : id }
     onAboutToShow: {
-        const q = backend.quickReactionsJson ? JSON.parse(backend.quickReactionsJson) : ["yes", "heart", "laugh", "surprised"]
+        const q = Backends.core.quickReactionsJson ? JSON.parse(Backends.core.quickReactionsJson) : ["yes", "heart", "laugh", "surprised"]
         startSlots = q.slice(0, maxSlots); slots = startSlots.slice()
-        startTone = backend.skinTone; tone = startTone
+        startTone = Backends.core.skinTone; tone = startTone
         picking = -1
-        backend.reactionPrefsResult = ""
+        Backends.core.reactionPrefsResult = ""
     }
     Connections {
-        target: backend
-        function onReactionPrefsResultChanged() { if (root.opened && backend.reactionPrefsResult === "ok") root.close() }
+        target: Backends.core
+        function onReactionPrefsResultChanged() { if (root.opened && Backends.core.reactionPrefsResult === "ok") root.close() }
     }
     function setTone(t) {
         tone = t
-        slots = slots.map(k => backend.emoticonInTone(root.commonKey(k), t))
+        slots = slots.map(k => Backends.core.emoticonInTone(root.commonKey(k), t))
     }
     function setSlot(i, id) {
         const s = slots.slice()
@@ -109,7 +110,7 @@ Popup {
                     else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) { root.openPicker(slot, slot.index); event.accepted = true }
                 }
                 Accessible.role: Accessible.Button
-                Accessible.name: key ? backend.emoticonName(key) : qsTr("Choose an emoji")
+                Accessible.name: key ? Backends.core.emoticonName(key) : qsTr("Choose an emoji")
                 Accessible.description: key ? qsTr("Use backspace or delete to remove reaction") : ""
             }
         }
@@ -188,7 +189,7 @@ Popup {
             color: !can ? root.th.bgDisabled : saveHover.hovered ? root.th.brandHover : root.th.brandFill
             Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, parent.can ? "white" : root.th.disabledStrong) }
             HoverHandler { id: saveHover; cursorShape: parent.can ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { enabled: parent.can; onTapped: backend.saveReactionPrefs(JSON.stringify(root.slots), root.tone) }
+            TapHandler { enabled: parent.can; onTapped: Backends.core.saveReactionPrefs(JSON.stringify(root.slots), root.tone) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Save")
         }

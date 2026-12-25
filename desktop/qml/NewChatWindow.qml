@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 
 // Starting a chat in a window of its own (Settings ▸ General ▸ Starting
@@ -36,10 +37,10 @@ Window {
         id: form
         anchors { top: titleRow.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         people: win.people
-        suggested: chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({ query: "", items: [] })
+        suggested: Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({ query: "", items: [] })
         chats: chatStore.list
-        myMri: backend.userMri
-        myName: backend.userName
+        myMri: Backends.core.userMri
+        myName: Backends.core.userName
         // No conversation behind it: the window keeps its note and compose.
         allowHistory: false
         onSearch: q => win.search(q)

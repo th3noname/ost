@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import "hover_bar.js" as HoverPlace
@@ -12,6 +13,8 @@ import "bot_menu.mjs" as BotMenu
 import "timeline_nav.mjs" as TimelineNav
 import "message_group.mjs" as MessageGroup
 import "audio_dropin.mjs" as AudioDropIn
+import "returned_files.mjs" as ReturnedFiles
+import "box_card.mjs" as BoxCard
 import "chat_session.mjs" as ChatSession
 
 // The open chat: header with tabs and actions, message list, compose box.
@@ -116,6 +119,9 @@ Rectangle {
     /// The harness: the posts list's picture cut ({id, limit, full, ranges}).
     function postImagesForTest() { return channelPosts.imagesForTest() }
     function postRepliesForTest(rootId) { return channelPosts.repliesForTest(rootId) }
+    // The rename box as shown: open, the name in it, its notice (TASK-1013).
+    function renameBoxForTest() { return { open: renamePopup.opened, text: nameField.text, notice: renameError.visible ? renameError.text : "" } }
+    function openRenameForTest() { renamePopup.open() }
     function channelPeopleForTest() { return { welcome: channelPosts.welcomeForTest(), people: channelPosts.presenceForTest() } }
     /// An agent's meeting (createMeeting): "schedule" or "edit".
     signal agentMeeting(string op, var message, var entry, var command)
@@ -282,7 +288,7 @@ Rectangle {
     property bool posting: false
     // Keyboard shortcuts (Ctrl+R, Ctrl+F, Ctrl+J, Alt+P, Alt+1-9, Alt+Shift+O).
     // The chat's compose editor.
-    readonly property Item input: compose.editor
+    readonly property TextEdit input: compose.editor
     readonly property Item composeBox: compose
     /// The header (Teams' Ctrl+F6 section after the list) and its first
     /// button.
@@ -291,11 +297,13 @@ Rectangle {
     // (Theme through one property: qmllint's baseline counts each bare use.)
     readonly property Theme th: theme
     // The window and its backends (Main.qml's), each read once here.
-    readonly property var app: backend
-    readonly property var chats: chatBackend
-    readonly property var filesApi: filesBackend
-    readonly property var callApi: callBackend
-    readonly property var win: window
+    readonly property var app: Backends.core
+    readonly property var chats: Backends.chat
+    readonly property var filesApi: Backends.files
+    readonly property var callApi: Backends.call
+    // (Not win, as in ComposeBox: a window that is id: win and makes this in
+    // an unbound Component would reach this instead of its own, TASK-0972.)
+    readonly property var mainWindow: window
     function focusCompose() { if (compose.visible) input.forceActiveFocus() }
     /// Teams' Move focus to message pane (Ctrl+M): the newest messages.
     function focusMessages() {
@@ -376,11 +384,11 @@ Rectangle {
         switch (k) {
         case "e": return has("edit") ? () => msgHost.startEdit(m) : null
         case "del":
-            if (has("delete-scheduled")) return () => chatBackend.cancelScheduled(m.draft_id)
+            if (has("delete-scheduled")) return () => Backends.chat.cancelScheduled(m.draft_id)
             return has("delete") ? () => { root.deleteMessage(m.id); root.listAnnounce(qsTr("Message deleted. Press enter to activate the undo button section.")) } : null
         case "p": return has("pin") || has("unpin") ? () => { var pin = has("pin"); root.chats.setMessagePinned(m.id, pin); if (pin) root.openDetailsOnPin() } : null
         case "s": return has("save") || has("unsave") ? () => msgHost.saveMessage(m, has("save")) : null
-        case "u": return has("unread") ? () => { chatBackend.markMessageUnread(m.id, m.client_message_id || ""); root.listAnnounce(qsTr("Message marked as unread", "messaging:k2g4wb4oj")) } : null
+        case "u": return has("unread") ? () => { Backends.chat.markMessageUnread(m.id, m.client_message_id || ""); root.listAnnounce(qsTr("Message marked as unread", "messaging:k2g4wb4oj")) } : null
         case "f": return has("forward") && !root.selecting ? () => msgHost.forwardOne(m) : null
         case "t": return root.threadsLayout && !m.scheduled_at ? () => root.openThread(m.root_id || m.id) : null
         case "q": return has("reply") ? () => msgHost.replyWithQuote(m) : null
@@ -504,8 +512,8 @@ Rectangle {
     // A chat's own tabs (its `tab::` thread properties, after Teams' built-in
     // ones) come the same way, keyed by the chat.
     readonly property var channelTabs: {
-        if (!appHostBackend.channelTabsJson) return []
-        const r = JSON.parse(appHostBackend.channelTabsJson)
+        if (!Backends.appHost.channelTabsJson) return []
+        const r = JSON.parse(Backends.appHost.channelTabsJson)
         if (r.channel !== chatId || !r.tabs) return []
         // Only a chat's own tabs in a chat, a channel's in a channel.
         if ((r.kind === "channel") !== isChannel) return []
@@ -533,7 +541,7 @@ Rectangle {
     // Screen readers hear Teams' "Grabbed …", "Moved after … and before …",
     // "Tab dropped" and "Cancelled".
     property var tabOrderPending: null
-    Connections { target: appHostBackend; function onChannelTabsJsonChanged() { root.tabOrderPending = null } }
+    Connections { target: Backends.appHost; function onChannelTabsJsonChanged() { root.tabOrderPending = null } }
     property int tabDragFrom: -1
     property int tabDragOver: -1
     property bool tabDragAnimate: false
@@ -605,7 +613,7 @@ Rectangle {
             // The place among the channel's stored movable tabs (Teams'
             // stand-in Page isn't stored, so it doesn't count).
             const stored = ids.filter(id => { var t = channelTabs.find(x => x.id === id); return !!t && !!t.draggable && !t.lie })
-            appHostBackend.channelTabChange("to", teamId, chatId, moved, String(stored.indexOf(moved)))
+            Backends.appHost.channelTabChange("to", teamId, chatId, moved, String(stored.indexOf(moved)))
         }
         tabDragFrom = -1; tabDragOver = -1
         tabAnnounce(qsTr("Tab dropped"))
@@ -671,18 +679,18 @@ Rectangle {
         return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => { var r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16) })
     }
     function qnaUrl() {
-        const tid = meeting && meeting.tenant_id ? meeting.tenant_id : backend.tenantId()
+        const tid = meeting && meeting.tenant_id ? meeting.tenant_id : Backends.core.tenantId()
         return "https://web.yammer.com/teamsmeeting/teams-meeting/" + Qt.btoa(JSON.stringify({ _type: "TeamsMeeting", id: meetingIdB64 }))
             + "?client=teams&qnaAppType=native&meetingTenantId=" + encodeURIComponent(tid || "")
             + "&entryPoint=chatTab&appSessionId=" + newGuid()
     }
     function whiteboardUrl() {
-        const tid = meeting && meeting.tenant_id ? meeting.tenant_id : backend.tenantId()
+        const tid = meeting && meeting.tenant_id ? meeting.tenant_id : Backends.core.tenantId()
         return "https://app.whiteboard.microsoft.com/meeting?embed=1&meetingTitle=" + encodeURIComponent(chatName).replace(/%20/g, "+")
             + "&tabStartTime=" + Date.now() + "&correlationId=" + newGuid() + "&culture=en-us&enableReactApp=1"
             + "&isInitiator=" + (meeting && meeting.organizer_id === myOid ? 1 : 0) + "&isEduUser=0&meetingId=" + encodeURIComponent(meetingIdB64)
             + "&teamsEnvV2=prod&client=TeamsModern&userRole=Member&isEU=false&userId=" + encodeURIComponent(myOid)
-            + "&userTenantId=" + encodeURIComponent(backend.tenantId() || tid || "") + "&isNAAEnabled=true"
+            + "&userTenantId=" + encodeURIComponent(Backends.core.tenantId() || tid || "") + "&isNAAEnabled=true"
     }
     // Teams' conversation margins by pane width (measured on winpc at
     // 452-892 px): each row starts 14 in under 480 px, else 32; its icon
@@ -693,7 +701,7 @@ Rectangle {
     // 2026-11-10): no bubbles, every message on the left; a group starts
     // with the 36 px picture at 16 (yours too, with a 2 x 32 brand bar at 4)
     // and "Name  time" (12/16) at 64; the text (14/20) 17 under it.
-    readonly property bool compact: { const s = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}; return !isChannel && !pane && (s.props || {}).messageDensity === "COMPACT" }
+    readonly property bool compact: { const s = Backends.settings.settingsJson ? JSON.parse(Backends.settings.settingsJson) : {}; return !isChannel && !pane && (s.props || {}).messageDensity === "COMPACT" }
     readonly property real gutL: (width < 480 ? 14 : 32) + colShift
     // Teams' message column (TASK-0615, measured in Teams on the web
     // 2026-12-09 at 440-1372 px panes): the list keeps 14 px for its
@@ -743,7 +751,7 @@ Rectangle {
     // `j_`: a blocking extension on the window's next state change): "Discard
     // and leave", Cancel keeps picking, Discard drops the picks and goes on.
     // The post view's picks count too.
-    readonly property bool anySelecting: selecting || (!!postViewLoader.item && postViewLoader.item.selecting)
+    readonly property bool anySelecting: selecting || (!!postViewLoader.item && (postViewLoader.item as PostThread).selecting)
     function guardLeave(go) {
         if (!anySelecting) { go(); return }
         leaveDialog.go = go
@@ -753,7 +761,7 @@ Rectangle {
         id: leaveDialog
         onConfirmed: {
             if (root.selecting) root.stopSelecting()
-            if (postViewLoader.item && postViewLoader.item.selecting) postViewLoader.item.stopSelecting()
+            if (postViewLoader.item && (postViewLoader.item as PostThread).selecting) (postViewLoader.item as PostThread).stopSelecting()
             const g = go; go = null
             if (g) g()
         }
@@ -810,7 +818,7 @@ Rectangle {
     // in a thread pane). Alt+C toggles it; the pane (CopilotPane, the
     // window's) shows `copilotRequest`, and it closes when another chat
     // opens or Find or the details pane take its place.
-    readonly property var copilotState: { try { return JSON.parse(chatBackend.composeCopilotJson || "{}") } catch (e) { return {} } }
+    readonly property var copilotState: { try { return JSON.parse(Backends.chat.composeCopilotJson || "{}") } catch (e) { return {} } }
     // (Not on a chat request: Teams' header there has none, seen for
     // ost-test1 on teams.microsoft.com 2026-11-27.)
     readonly property int copilotButton: !pane && !isChannel && !readOnly && chatId !== "" && !chatRequest && (isMeetingChat ? !!copilotState.meetingChat : !!copilotState.chat) ? 1 : 0
@@ -848,7 +856,7 @@ Rectangle {
         if (!copilotButton) return null
         if (isMeetingChat) {
             const m = (root.messages || []).filter(m => m.kind === "call" && m.call_state === "ended" && !!m.recap).pop()
-            const ref = m ? root.recapRef(m, m.recap) : { thread_id: root.chatId, subject: root.chatTopic || root.chatName, tenant_id: (root.meeting || {}).tenant_id || backend.tenantId(),
+            const ref = m ? root.recapRef(m, m.recap) : { thread_id: root.chatId, subject: root.chatTopic || root.chatName, tenant_id: (root.meeting || {}).tenant_id || Backends.core.tenantId(),
                                                           organizer_id: (root.meeting || {}).organizer_id || "", ical_uid: (root.meeting || {}).ical_uid || "" }
             return { kind: "meeting", chat: root.chatId, recap: ref, transcript: !!(m && m.recap.transcript), live: !!root.liveCall }
         }
@@ -863,7 +871,7 @@ Rectangle {
     property var scheduled: []
     // (A Threads channel's thread pane: its own thread's, from the open
     // channel's scheduled list, TASK-0420.)
-    readonly property var scheduledItems: (root.threadPane ? (chatBackend.scheduledJson ? JSON.parse(chatBackend.scheduledJson) : []).filter(s => s.conversation === root.threadChannel + ";messageid=" + root.threadRoot)
+    readonly property var scheduledItems: (root.threadPane ? (Backends.chat.scheduledJson ? JSON.parse(Backends.chat.scheduledJson) : []).filter(s => s.conversation === root.threadChannel + ";messageid=" + root.threadRoot)
         : root.pane ? [] : root.scheduled.filter(s => s.conversation === root.chatId)).map(s => Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, mine: true, kind: "message", reactions: [] }))
     /// A channel's scheduled replies, in their posts' threads (TASK-0420).
     readonly property var scheduledReplies: root.pane || !root.isChannel ? [] : root.scheduled.filter(s => String(s.conversation).indexOf(root.chatId + ";messageid=") === 0)
@@ -884,7 +892,7 @@ Rectangle {
     readonly property real actionRight: contextLeft - 16 - (meetingDetailsInline ? 32 : 0)
     // Move to section ▸ (Teams' chat ···): Favorites and your sections the
     // chat isn't in, a divider, New section.
-    readonly property var folderList: chatBackend.foldersJson ? (JSON.parse(chatBackend.foldersJson).folders || []) : []
+    readonly property var folderList: Backends.chat.foldersJson ? (JSON.parse(Backends.chat.foldersJson).folders || []) : []
     readonly property string sectionHolder: { const f = folderList.find(f => (f.kind === "Favorites" || f.kind === "UserCreated" || f.kind === "UserDefined") && f.items.indexOf(chatId) >= 0); return f ? f.id : "" }
     function moveTargets() {
         const out = folderList.filter(f => (f.kind === "Favorites" || f.kind === "UserCreated" || f.kind === "UserDefined") && f.id !== sectionHolder)
@@ -903,12 +911,12 @@ Rectangle {
     // its chat, as the main window's is for the chat shown there).
     readonly property var meeting: !isMeetingChat ? null
         : popout ? windowMeeting
-        : chatBackend.chatMeetingJson ? JSON.parse(chatBackend.chatMeetingJson) : null
+        : Backends.chat.chatMeetingJson ? JSON.parse(Backends.chat.chatMeetingJson) : null
     property var windowMeeting: null
     // Its members (with presence) the same way: the roster count, @mentions,
     // urgent messages.
     readonly property var chatMembers: popout || ownRoster ? windowMembers
-        : chatBackend.chatMembersJson ? JSON.parse(chatBackend.chatMembersJson) : []
+        : Backends.chat.chatMembersJson ? JSON.parse(Backends.chat.chatMembersJson) : []
     /// Not the selected chat's conversation (Activity's thread): it doesn't
     /// take the selected chat's roster (or its external-chat limits). A
     /// channel's thread has no roster of its own, as the channel itself
@@ -918,11 +926,11 @@ Rectangle {
     function loadWindowChat() {
         windowMeeting = null; windowMembers = []
         if (!popout) return
-        if (isMeetingChat) backend.eventsRequest("chatMeeting", "convmeeting:" + chatId, JSON.stringify({ thread: chatId }))
-        if (chatId.indexOf("19:") === 0 && !isChannel) backend.eventsRequest("chatMembers", "convmembers:" + chatId, JSON.stringify({ thread: chatId }))
+        if (isMeetingChat) Backends.core.eventsRequest("chatMeeting", "convmeeting:" + chatId, JSON.stringify({ thread: chatId }))
+        if (chatId.indexOf("19:") === 0 && !isChannel) Backends.core.eventsRequest("chatMembers", "convmembers:" + chatId, JSON.stringify({ thread: chatId }))
     }
     Connections {
-        target: root.popout ? backend : null
+        target: root.popout ? Backends.core : null
         function onEventsReply(id, json) {
             const meeting = id === "convmeeting:" + root.chatId
             if (!meeting && id !== "convmembers:" + root.chatId) return
@@ -935,7 +943,7 @@ Rectangle {
     }
     // Teams' Attendance card shows to the meeting's organizer and
     // co-organizers (not for town halls), under each meeting's end.
-    readonly property string myOid: backend.userOid
+    readonly property string myOid: Backends.core.userOid
     readonly property bool canSeeAttendance: !!meeting && meeting.meeting_type !== "Broadcast" && !!myOid
         && (meeting.organizer_id === myOid || (meeting.co_organizer_ids || []).indexOf(myOid) >= 0)
     property bool attendanceTab: false
@@ -973,16 +981,16 @@ Rectangle {
     // (A legacy @thread.skype id is a channel's when the teams list names
     // it, which teamId, read from that list by the id, says.)
     readonly property string tabsKey: (chatId.endsWith("@thread.tacv2") || chatId.endsWith("@thread.skype")) && teamId ? teamId + "|" + chatId : ""
-    onTabsKeyChanged: if (tabsKey) appHostBackend.channelTabsLoad(teamId, chatId, chatName)
+    onTabsKeyChanged: if (tabsKey) Backends.appHost.channelTabsLoad(teamId, chatId, chatName)
     // A chat's own tabs (Add a tab's): its thread properties.
     // (Never for a listed legacy @thread.skype channel, though isChannel may
     // still hold the last conversation's: teamId, read by the id, says so,
     // and its chat load would replace the channel's tabs.)
     readonly property string chatTabsKey: !isChannel && !isSelf && !pane && !popout && chatId.indexOf("19:") === 0
         && !(chatId.endsWith("@thread.skype") && teamId) ? chatId : ""
-    onChatTabsKeyChanged: if (chatTabsKey) appHostBackend.chatTabsLoad(chatId)
+    onChatTabsKeyChanged: if (chatTabsKey) Backends.appHost.chatTabsLoad(chatId)
     /// Teams' "+" (Add a tab): chats, meeting chats and channels.
-    readonly property bool canAddTab: !backend.personalAccount && !pane && (!popout || windowTabs) && !isSelf && chatId.indexOf("19:") === 0
+    readonly property bool canAddTab: !Backends.core.personalAccount && !pane && (!popout || windowTabs) && !isSelf && chatId.indexOf("19:") === 0
     /// The channel's team thread (its General channel), for the picker.
     property string teamThread: ""
     // The tab picker and the Website configuration (Main.qml's).
@@ -1005,7 +1013,7 @@ Rectangle {
     // Teams opens it; any other becomes the open tab.
     function openTabAt(i) {
         const t = channelTabs.find(x => x.name === tabNames[i])
-        if (t && t.opens_in_browser) { if (t.website_url) backend.openExternal(t.website_url); return }
+        if (t && t.opens_in_browser) { if (t.website_url) Backends.core.openExternal(t.website_url); return }
         manageApps = false
         tab = i === 0 ? "" : tabNames[i]
     }
@@ -1020,11 +1028,11 @@ Rectangle {
     // up; Existing page asks for the page's link; Apps opens the picker.
     function addTabChoice(key) {
         if (key === "apps") root.openTabPicker(root.chatId, "channel", root.teamThread)
-        else if (key === "newList" || key === "existingList") appHostBackend.addListTab(root.teamId, root.chatId, key === "existingList")
+        else if (key === "newList" || key === "existingList") Backends.appHost.addListTab(root.teamId, root.chatId, key === "existingList")
         else if (key === "existingPage") existingPageDialog.start(root.teamId, root.chatId)
         // New page: Teams adds an "Untitled page" tab at once and opens it;
         // Loop's page container makes the page.
-        else if (key === "newPage") { root.pendingNewPage = true; appHostBackend.addNewPageTab(root.teamId, root.chatId) }
+        else if (key === "newPage") { root.pendingNewPage = true; Backends.appHost.addNewPageTab(root.teamId, root.chatId) }
     }
     // A tab just added opens, as Teams opens it (not a website tab, which
     // opens in the browser).
@@ -1053,9 +1061,11 @@ Rectangle {
     // isUserMember): once its roster is in and you aren't on it (a chat
     // you left, opened from search), there's none (TASK-0645).
     readonly property bool userMember: isChannel || pane || chatMembers.length === 0
-        || chatMembers.some(m => String(m.mri || "").toLowerCase() === String(backend.userMri || "").toLowerCase())
+        || chatMembers.some(m => String(m.mri || "").toLowerCase() === String(Backends.core.userMri || "").toLowerCase())
     // The message being quoted in the compose box (Reply with quote).
     property var quoting: null
+    // (A quote set or cleared in the open chat is kept with its draft: TASK-0997.)
+    onQuotingChanged: draftSave.restart()
     function replyWithQuote(m) {
         quoting = { message_id: m.id, sender_mri: m.sender_mri || "", sender_name: m.sender || "", preview: m.quote_text || m.text || "" }
         input.forceActiveFocus()
@@ -1090,9 +1100,9 @@ Rectangle {
         // Teams' own links open where Teams desktop opens them (a meeting's
         // pre-join, a chat, a channel, a message, a file: TASK-0369); the
         // rest go to the browser.
-        const t = backend.teamsLinkJson(link)
+        const t = Backends.core.teamsLinkJson(link)
         if (t && ["meeting", "meetingId", "personalMeeting", "chat", "channel", "message", "newChat", "file"].indexOf(JSON.parse(t).kind) >= 0 && window.openTeamsLink(t)) return
-        backend.openExternal(link)
+        Backends.core.openExternal(link)
     }
     signal scheduleMeeting()
     /// A clip's "Reply with a video clip": record one for this chat (only
@@ -1113,13 +1123,60 @@ Rectangle {
         id: clips
         chat: root.clipChat
         defaultBox: compose
-        onStored: box => { if (box === compose && root.sendAfterClip) { root.sendAfterClip = false; root.sendCompose() } }
+        onStored: box => { if (box === compose && root.sendAfterClip && firstClip.storedIn(root.clipChat)) { root.sendAfterClip = false; root.sendCompose() } }
+        onRecordedElsewhere: (chat, clip) => firstClip.holdRecorded(chat, clip)
+    }
+    // A normal quit: the recordings no longer needed go (the boxes', a
+    // recording under way, the held clips'). A clip you pressed Send on
+    // while it was still being stored keeps its recording, for the next
+    // start (TASK-0973). Their text is already each chat's draft (saved as
+    // you type and as you leave a chat; a held message's draft stays until
+    // it's sent) and comes back at the next start. (Not saved again here: a
+    // sign-out quits after removing the account's drafts, and this would
+    // write the box's back.)
+    Connections {
+        target: Qt.application
+        function onAboutToQuit() {
+            // A change not saved yet (in its first second) is kept: a
+            // schedule set just before the quit isn't lost (TASK-0997).
+            // (After a sign-out nothing is written: the drafts are sealed.)
+            if (draftSave.running) { draftSave.stop(); if (root.draftChat && !root.popout) root.saveDraft(root.draftChat) }
+            clips.discardAll(root.sendAfterClip ? compose : null)
+            firstClip.discardAll()
+        }
     }
     /// A clip taken out of a box (its recordings deleted).
     function dropClip(box) { clips.dropClip(box) }
     function retryClip(box) { clips.retryClip(box) }
     /// A new conversation's message waits for its clip to be stored.
     property bool sendAfterClip: false
+    // A new chat's first message held while you were elsewhere
+    // (FirstMessageClip.arriving), back in its box: in place of its own
+    // draft the box loaded, or ahead of a newer one from another device;
+    // its clip waits to be stored again, or is there to send.
+    function restoreFirstMessage(m) {
+        // (A clip recorded for this chat while you were elsewhere: only the
+        // clip; the box's text is its draft, as loaded.)
+        if (m.clipOnly) {
+            compose.videoClip = m.clip
+            if (firstClip.boxWaits(m)) clips.clipWaitingFor(compose)
+            return
+        }
+        // (Its text is RichText's export, back through the importer; one
+        // held before TASK-1020 is the box's own HTML.)
+        const d = { qtHtml: !m.richExport, html: m.html, media: m.media, quote: m.quote, importance: m.importance, scheduleAt: m.scheduleAt }
+        if (m.draftKept) {
+            compose.setDraftState(d)
+            root.restoreSendOptions(d, false)
+        } else root.returnToBox(d)
+        compose.videoClip = m.clip
+        // (Its clip still rendering or uploading: the box waits for it, sent
+        // by itself only if it's a first message waiting.)
+        if (firstClip.boxWaits(m)) clips.clipWaitingFor(compose)
+        if (firstClip.waitingIn === root.draftChat) root.sendAfterClip = true
+    }
+    // Its clip, held for its chat if you leave it first (TASK-0953).
+    FirstMessageClip { id: firstClip; chats: Backends.chat; renderer: Backends.core }
     /// The new chat form's message, once its chat is open here: what was
     /// written ({text, html, media}), its delivery option, files from this
     /// device, cloud files and a recorded clip go as from this chat's own
@@ -1135,10 +1192,11 @@ Rectangle {
         if (p.clip && files) {
             compose.videoClip = Object.assign({}, p.clip, { uploading: true, id: "", url: "", rendering: !!p.clip.spec && !p.clip.path })
             root.sendAfterClip = true
+            firstClip.started(root.clipChat)
             // (Its result finds this box even after a recording for another.)
             clips.clipWaitingFor(compose)
-            if (compose.videoClip.rendering) backend.renderClip(JSON.stringify(compose.videoClip.spec))
-            else chatBackend.videoClipUpload(root.clipChat, compose.videoClip.path, compose.videoClip.thumb)
+            if (compose.videoClip.rendering) Backends.core.renderClip(JSON.stringify(compose.videoClip.spec))
+            else Backends.chat.videoClipUpload(root.clipChat, compose.videoClip.path, compose.videoClip.thumb)
             return
         }
         root.sendCompose()
@@ -1179,7 +1237,7 @@ Rectangle {
         component: Component {
             ChatNotifyFlyout {
                 th: root.th
-                backend: chatBackend
+                backend: Backends.chat
                 chatId: root.chatId
                 muted: root.chatMuted
                 onDone: chatMenu.close()
@@ -1197,7 +1255,7 @@ Rectangle {
         parentItem: root
         component: Component {
             LeaveChatDialog {
-                onConfirmed: removeHistory => { const id = root.chatId; chatBackend.leaveChat(id); if (removeHistory) chatBackend.removeChatHistory(id) }
+                onConfirmed: removeHistory => { const id = root.chatId; Backends.chat.leaveChat(id); if (removeHistory) Backends.chat.removeChatHistory(id) }
             }
         }
     }
@@ -1223,7 +1281,7 @@ Rectangle {
     // group?" 20/28 semibold, [Cancel] [Confirm] 96 x 32; TASK-0606).
     function groupCall(video) {
         if (root.isGroup && root.chatMembers.length > 2
-                && backend.ecsSetting("calling", "enableGroupCallFromChatConfirmationDialog") !== "false") {
+                && Backends.core.ecsSetting("calling", "enableGroupCallFromChatConfirmationDialog") !== "false") {
             groupCallConfirm.video = video
             groupCallConfirm.open()
         } else if (video) root.videoCall()
@@ -1246,7 +1304,7 @@ Rectangle {
         title: qsTr("Remove chat history?")
         body: qsTr("This will remove the chat from your list and search. It affects you only.")
         confirmText: qsTr("Remove")
-        onConfirmed: chatBackend.removeChatHistory(root.chatId)
+        onConfirmed: Backends.chat.removeChatHistory(root.chatId)
     }
     // Teams' compose slash commands for this conversation (Teams web
     // 2026-12-09, OST Test 3): every box has the status, /code, /gif,
@@ -1284,10 +1342,10 @@ Rectangle {
         case "removehistory": removeHistoryAsk.open(); break
         case "leavechat": leaveAsk.get().open(); break
         case "meetnow": if (!root.callsDisabled && root.callApi.callState === "") root.callApi.meetNow(); break
-        case "workflows": if (root.isChannel || root.threadChannel) root.win.openWorkflows(root.threadChannel || root.chatId); else root.win.chatWorkflowsFor(root.chatId, root.chatName); break
+        case "workflows": if (root.isChannel || root.threadChannel) root.mainWindow.openWorkflows(root.threadChannel || root.chatId); else root.mainWindow.chatWorkflowsFor(root.chatId, root.chatName); break
         case "notifications": if (root.isChannel) channelMenu.needNotifyDialog().start(channelMenu.channel); break
-        case "settings": root.win.launchSettingsGeneral(); break
-        case "shortcuts": root.win.needShortcutsDialog().open(); break
+        case "settings": root.mainWindow.launchSettingsGeneral(); break
+        case "shortcuts": root.mainWindow.needShortcutsDialog().open(); break
         }
     }
     // Go to a message (a quote card's target), if it is loaded.
@@ -1331,7 +1389,7 @@ Rectangle {
     readonly property bool historyRow: historyCut && ChatSession.loadedAtOf(chatId) < chatHistoryHidden
     function showHiddenHistory() {
         const r = Object.assign({}, historyRevealed); r[chatId] = chatHistoryHidden; historyRevealed = r
-        chatBackend.setChatHidden(chatId, false)
+        Backends.chat.setChatHidden(chatId, false)
     }
     // Someone in the chat uses Teams free (an 8:live: member): Teams' work
     // client shows them as External, says so in a banner and over the
@@ -1344,7 +1402,7 @@ Rectangle {
     // chat with OST Test 3 shows their address under the name, "OST Test 3
     // is part of an external organization. …", calls off, and no files
     // or pictures in a chat they started).
-    readonly property bool personal: backend.personalAccount
+    readonly property bool personal: Backends.core.personalAccount
     function outsider(mri) { return root.personal ? String(mri || "").indexOf("8:orgid:") === 0 : Mri.isConsumer(mri) }
     readonly property var consumerMembers: root.chatMembers.filter(m => root.outsider(m.mri) && !m.me)
     readonly property bool externalChat: !root.isChannel && !root.isMeetingChat && !root.isSelf
@@ -1364,8 +1422,55 @@ Rectangle {
     /// forgotten: the chat can become a request again, when the other
     /// person deletes you and writes).
     property var requestAnswered: ({})
+    // A message that couldn't go keeps its quote, delivery option and
+    // schedule, also through the box's draft saves (0.6.1); `keep` leaves
+    // the box's own where it has one.
+    function restoreSendOptions(d, keep) {
+        if (!d) return
+        if (d.quote && !(keep && root.quoting)) root.quoting = d.quote
+        if (d.importance && !(keep && compose.importance)) compose.importance = d.importance
+        if (d.scheduleAt > 0 && !(keep && compose.scheduleAt > 0)) compose.scheduleAt = d.scheduleAt
+        // A channel post: its composer open again with its subject,
+        // headline, banner and reply setting (TASK-1024).
+        if (d.post && compose.post && !(keep && root.posting)) { compose.restorePost(d.post); root.posting = true }
+        if (d.quote || d.importance || d.scheduleAt > 0 || d.post) root.sendOptionsFromDraft = true
+    }
+    // Options a draft brought into the box stay with that chat: they go
+    // when another chat's draft loads.
+    property bool sendOptionsFromDraft: false
+    // A message whose pictures couldn't upload, back in this box as at
+    // Send when its chat is shown (0.6.1). What was typed or pasted since
+    // stays whole, after it, pictures and all.
+    function returnToBox(d) {
+        const since = root.plainText().replace(/\uFFFC/g, "").trim() !== "" || compose.mediaInUse().length > 0
+        if (!since) {
+            compose.setDraftState(d)
+            root.restoreSendOptions(d, false)
+            return
+        }
+        // (Qt's own HTML goes in as it is; RichText's export, a message
+        // with files, through the importer with what's there since.)
+        compose.media = (d.media || []).concat(compose.media)
+        compose.prependHtml(d.html || "", !!d.qtHtml)
+        root.restoreSendOptions(d, true)
+    }
     Connections {
-        target: chatBackend
+        target: Backends.chat
+        function onComposeReturned(chatId, draftJson) {
+            // (Taken here: else it goes to that chat's kept draft, and its
+            // files are kept for the box that shows the chat next. Its clip
+            // goes back in the box when the box has none; else its
+            // recording is kept in Downloads. A window's box takes it when
+            // the main window isn't showing that chat; one box only.)
+            if (chatId !== root.draftChat) return
+            if (root.popout && root.chats.currentChatId === chatId) return
+            const d = JSON.parse(draftJson)
+            const clipBack = !root.popout && !!d.clip && !compose.videoClip
+            if (!root.chats.takeReturned(chatId, clipBack)) return
+            root.returnToBox(d)
+            if (clipBack) compose.videoClip = Object.assign({ uploading: false, error: "" }, d.clip)
+            if (d.files && d.files.length) root.addReturnedFiles(d.files)
+        }
         function onChatsJsonChanged() {
             const ids = Object.keys(root.requestAnswered)
             if (ids.length === 0) return
@@ -1396,7 +1501,7 @@ Rectangle {
         // sharing names).
         const mt = root.meeting || {}
         return { thread_id: root.chatId.indexOf("19:meeting_") === 0 ? root.chatId : "", ical_uid: recap.ical_uid || mt.ical_uid || "", organizer_id: mt.organizer_id || "",
-                 tenant_id: mt.tenant_id || backend.tenantId(), call_id: m.call_id || "",
+                 tenant_id: mt.tenant_id || Backends.core.tenantId(), call_id: m.call_id || "",
                  drive_id: rec.drive_id || "", item_id: rec.item_id || "", file_url: rec.odb_url || "", subject: recap.subject || root.chatTopic || root.chatName,
                  start_ms: new Date(recap.start || 0).getTime(), end_ms: new Date(recap.end || recap.start || 0).getTime(),
                  recap_type: recap.transcript && (recap.recordings || []).length ? "RecordingAndTranscript" : recap.transcript ? "Transcript" : "Recording" }
@@ -1422,7 +1527,7 @@ Rectangle {
         // (Its Shared files list Attendance when the meeting has a report,
         // as Teams' meetingThreadProperties.hasAttendanceReport: looked up
         // once the window knows the meeting's organizer.)
-        const w = recapWindow().createObject(null, { recap: Object.assign({ tenant_id: backend.tenantId(), ical_uid: "", organizer_id: "", call_id: "", file_url: "" }, ref), startTab: tab || "", findAttendance: true })
+        const w = recapWindow().createObject(null, { recap: Object.assign({ tenant_id: Backends.core.tenantId(), ical_uid: "", organizer_id: "", call_id: "", file_url: "" }, ref), startTab: tab || "", findAttendance: true })
         w.toast.connect(d => root.toastRequested(d))
         w.openAttendance.connect(() => root.attendanceOf(w.recap.thread_id || "", w.recap.subject || ""))
         w.show(); w.raise(); w.requestActivate()
@@ -1479,7 +1584,7 @@ Rectangle {
     readonly property string chatTopic: chatEntry && chatEntry.topic ? chatEntry.topic : ""
     // Watching the chat's call while we aren't in it (Teams subscribes to
     // its conversation without joining): who is in it, for the header.
-    readonly property var liveRosterPeople: JSON.parse(callBackend.chatLiveRosterJson || "[]")
+    readonly property var liveRosterPeople: JSON.parse(Backends.call.chatLiveRosterJson || "[]")
     // A channel's live meeting (its newest start with no end): watched the
     // same way, for its post's banner.
     readonly property var channelLiveMeeting: !root.isChannel ? null
@@ -1494,8 +1599,8 @@ Rectangle {
     Timer {
         id: watchTimer; interval: 300
         onTriggered: if (!root.pane) root.watchKey
-            ? callBackend.watchChatCall(root.chatId, root.watchTarget.url, root.watchTarget.id)
-            : callBackend.watchChatCall("", "", "")
+            ? Backends.call.watchChatCall(root.chatId, root.watchTarget.url, root.watchTarget.id)
+            : Backends.call.watchChatCall("", "", "")
     }
     /// Join a meeting through Teams' pre-join screen.
     signal joinMeetingRequested(string url, string title)
@@ -1507,14 +1612,14 @@ Rectangle {
     function joinLiveMeetingForTest() { return channelPosts.joinLiveForTest() }
     function seeDetailsForTest() { return channelPosts.seeDetailsForTest() }
     readonly property bool callGoing: !!root.liveCall || root.messages.some(m => m.kind === "call" && m.call_state === "started" && m.call_active)
-    readonly property bool inThisCall: callBackend.callState !== "" && callBackend.callThreadId === root.chatId
+    readonly property bool inThisCall: Backends.call.callState !== "" && Backends.call.callThreadId === root.chatId
     readonly property bool callsDisabled: root.chatMembers.length > 20 || root.externalChat
     /// Your meeting policy turned video off (Teams' isVideoAllowedByPolicy,
     /// Settings' mt.callingPolicy; TASK-0642): as Teams' chat call button
     /// (944031: _isVideoDisabled is true without it), no video call from
     /// the header: its sticky button is the audio call and the menu's Video
     /// call is off.
-    readonly property bool videoPolicyOff: { const s = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}; return ((s.mt || {}).callingPolicy || {}).videoAllowedByPolicy === false }
+    readonly property bool videoPolicyOff: { const s = Backends.settings.settingsJson ? JSON.parse(Backends.settings.settingsJson) : {}; return ((s.mt || {}).callingPolicy || {}).videoAllowedByPolicy === false }
     /// The title area's width (text and badges) when it shares `avail` with
     /// tabs `tabsW` wide, as CSS flex-shrink shares the shortfall.
     // (`tabsW` is the tabs' minimum, which doesn't shrink: the title gives
@@ -1557,7 +1662,7 @@ Rectangle {
     // Card types drawn natively (Teams' supported set, so far).
     /// Link previews show (Teams): Optional connected experiences on and
     /// your messaging policy allowing them.
-    readonly property bool previewsShown: { const st = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}; return (st.props || {}).controllerConnectedServicesEnabled !== "false" && !settingsBackend.urlPreviewsBlocked }
+    readonly property bool previewsShown: { const st = Backends.settings.settingsJson ? JSON.parse(Backends.settings.settingsJson) : {}; return (st.props || {}).controllerConnectedServicesEnabled !== "false" && !Backends.settings.urlPreviewsBlocked }
     readonly property var cardKinds: ["application/vnd.microsoft.card.adaptive", "application/vnd.microsoft.card.hero", "application/vnd.microsoft.card.thumbnail",
         "application/vnd.microsoft.teams.card.list", "application/vnd.microsoft.teams.card.o365connector", "application/vnd.microsoft.card.fluidEmbedCard"]
     function jumpToMessage(id) {
@@ -1642,7 +1747,7 @@ Rectangle {
         requestBusy = false
         meetingsOpen = false
         smartReplies = null
-        if (chatId && !isChannel) chatBackend.loadSmartReplies(chatId)
+        if (chatId && !isChannel) Backends.chat.loadSmartReplies(chatId)
         postViewRoot = ""
         channelAttendance = null
         attendanceTab = false; attendanceCall = ""
@@ -1654,7 +1759,7 @@ Rectangle {
         tabExpanded = false
         tabConversationTab = null
         openedAt = new Date()
-        tab = ""; finding = false; findMark = { id: "", terms: [] }; seekId = ""; participants.visible = false; posting = false
+        tab = ""; finding = false; findMark = { id: "", terms: [] }; seekId = ""; participants.visible = false
         channelPosts.heldPost = ""
         // (Teams closes a chat's Copilot when another chat opens.)
         copilotOpen = false; copilotHistoryOpen = false; copilotUnread = 0
@@ -1663,35 +1768,49 @@ Rectangle {
         editingId = ""
         // A thread view keeps its reply's draft as Teams does (its post's
         // reply chain, "{channel};messageid={post}"), roamed with it.
+        // A new chat's first message still waiting for its clip stays with
+        // its chat: the clip is held for it (sent there once stored, its
+        // text with it), never sent from this chat's box (TASK-0953). Any
+        // other clip in the box stays its chat's too, for its box there.
         if (draftChat) root.saveDraft(draftChat)
-        // Files attached in a chat stay with it (their uploads go on), as
-        // Teams keeps them with the chat's draft (TASK-0618).
-        if (draftChat) {
-            const kept = Object.assign({}, root.filesByChat)
-            // (With each file's name-conflict choice: Reshare older file
-            // or Keep both, a personal account's.)
-            if (root.pendingFiles.length) kept[draftChat] = { chat: root.filesChat, files: root.pendingFiles.slice(), conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies }
-            else delete kept[draftChat]
-            root.filesByChat = kept
-        }
-        draftChat = root.threadRoot ? root.threadChannel + ";messageid=" + root.threadRoot : chatId
-        const savedFiles = root.filesByChat[draftChat] || { files: [] }
-        root.pendingFiles = savedFiles.files
-        root.fileConflicts = savedFiles.conflicts || ({})
-        root.reshared = savedFiles.reshared || ({})
-        root.keptCopies = savedFiles.keptCopies || ({})
-        root.nextConflict()
-        root.filesChat = chatId
+        if (draftChat && firstClip.leaving(draftChat, compose, root.quoting)) { clips.clipDone(compose); compose.videoClip = null; root.sendAfterClip = false }
+        // The box's quote, delivery option and schedule are its chat's, as
+        // Teams' draft keeps them: kept in its draft (back when you return,
+        // and after a restart), never carried into the next chat's message
+        // (0.6.0 and 0.6.1 left them in the box for it) (TASK-0978).
+        if (draftChat) composeSend.keepOptions(draftChat, root.composeState())
+        root.quoting = null; compose.importance = ""; compose.scheduleAt = 0; root.sendOptionsFromDraft = false
+        // A channel post's composer (its subject, headline, banner, reply
+        // setting) is its channel's too, kept with its draft just above,
+        // a draft of its own when it has no text yet (TASK-1024): the next
+        // chat's composer starts empty and closed.
+        compose.resetPost(); root.posting = false
+        if (draftChat) root.leaveBox(draftChat)
+        // (A thread view's chatId is its thread's key already: threadRoot,
+        // bound to the same root, may not have followed it yet, and taken
+        // from it a pane opening another thread showed and kept the last
+        // one's reply there, 0.6.0 and 0.6.1.)
+        draftChat = !chatId || String(chatId).indexOf(";messageid=") >= 0 || !root.threadRoot ? chatId : root.threadChannel + ";messageid=" + root.threadRoot
         root.loadDraft()
+        root.arriveBox(draftChat)
+        // Back in it before then: that message back in its box.
+        const heldMessage = firstClip.arriving(draftChat)
+        if (heldMessage) root.restoreFirstMessage(heldMessage)
         if (root.detailsPaneOpen) root.loadDetailsShared()
-        if (root.perfOn) backend.perfMark("qml: Conversation's onChatIdChanged", Date.now() - perfT, 0)
+        if (root.perfOn) Backends.core.perfMark("qml: Conversation's onChatIdChanged", Date.now() - perfT, 0)
     }
     // The chat's kept draft into the box, and another device's different
     // one (Teams' roamed-draft conflict) onto its banner.
     function loadDraft() {
-        const kept = draftChat ? chatBackend.draftJson(draftChat) : ""
+        const kept = draftChat ? Backends.chat.draftJson(draftChat) : ""
         const d = kept ? JSON.parse(kept) : null
+        if (root.sendOptionsFromDraft) {
+            root.quoting = null; compose.importance = ""; compose.scheduleAt = 0
+            compose.resetPost(); root.posting = false
+            root.sendOptionsFromDraft = false
+        }
         compose.setDraftState(d)
+        root.restoreSendOptions(d)
         compose.conflictDraft = d && d.conflict ? d.conflict : null
         compose.draftConflict = !!(d && d.conflict)
         draftShown = draftKey(compose.draftState())
@@ -1700,11 +1819,15 @@ Rectangle {
     // A channel's new post kept as a draft while its composer is closed
     // (ChannelPosts' "Continue your draft").
     property string postDraftText: ""
-    onPostingChanged: if (!posting && root.isChannel) postDraftText = compose.draftState().text.trim()
+    // (A post composer opened or closed, its fields with it: TASK-1024.)
+    onPostingChanged: {
+        draftSave.restart()
+        if (!root.posting && root.isChannel) postDraftText = compose.draftState().text.trim()
+    }
     // A draft changed on another device (Teams' roamed drafts): the box
     // takes it if you haven't typed since it loaded.
     Connections {
-        target: chatBackend
+        target: Backends.chat
         // A meeting's masking changed (TASK-0642): a window of its own asks
         // for its members again, through the masking (Codex).
         // (Cards bots sent back and the answers under them: BotCardActions
@@ -1727,7 +1850,7 @@ Rectangle {
         function onDraftArrived(chat) {
             if (!root.draftChat || chat !== root.draftChat) return
             if (root.draftKey(compose.draftState()) !== root.draftShown) {
-                const kept = chatBackend.draftJson(chat)
+                const kept = Backends.chat.draftJson(chat)
                 const d = kept ? JSON.parse(kept) : null
                 compose.conflictDraft = d && d.conflict ? d.conflict : null
                 compose.draftConflict = !!(d && d.conflict)
@@ -1745,12 +1868,26 @@ Rectangle {
     // The compose box kept as the chat's draft, formatting and all (Teams
     // keeps a draft's formatting when you switch chats and restart).
     function saveDraft(chat) {
+        const backendChat = Backends.chat
+        // A returned message's quote, flag and schedule as the box has them
+        // now: one cleared here stays cleared (0.6.1).
+        const post = root.postKept()
+        backendChat.setDraftOptions(chat, JSON.stringify({ quote: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt, post: post }))
         const d = compose.draftState()
         const key = draftKey(d)
-        if (key === draftShown) return
-        chatBackend.saveDraft(chat, d.text, d.html, JSON.stringify(d.media))
-        draftShown = key
+        if (key !== draftShown) {
+            backendChat.saveDraft(chat, d.text, d.html, JSON.stringify(d.media))
+            draftShown = key
+        }
+        // A quote, flag or schedule set in the open chat is kept with its
+        // draft at once, not only when you leave the chat: a quit before
+        // then lost it, and a schedule lost sends at once (TASK-0997).
+        if (root.quoting || compose.importance || compose.scheduleAt > 0 || post) composeSend.keepOptions(chat, root.composeState())
     }
+    // The open post composer's fields, kept with its channel's draft
+    // (TASK-1024), files attached or not; null when no post is being
+    // written.
+    function postKept() { return root.posting && compose.post ? JSON.parse(compose.postFields()) : null }
     // Keep the draft current while typing (so it survives a quit): saved
     // 400 ms after the last change, Teams' compose draft debounce.
     Timer {
@@ -1898,16 +2035,17 @@ Rectangle {
     property var loadSource: null
     readonly property string loadError: loadSource ? loadSource.messagesError : ""
     readonly property real loadRetryAt: loadSource ? loadSource.messagesRetryAt : 0
+    readonly property bool loadBusy: loadSource ? !!loadSource.messagesLoading : false
     // A thread pane's replies (its "{N} replies" divider).
     readonly property int threadReplies: root.threadPane ? root.messages.filter(m => m.id !== root.threadRoot && m.kind === "message").length : 0
-    readonly property bool perfOn: perfTimed && backend.perfEnabled()
+    readonly property bool perfOn: perfTimed && Backends.core.perfEnabled()
     property int perfDelegates: 0
     property double perfModelAt: 0
     Connections {
         target: root.perfOn ? root.Window.window : null
         function onFrameSwapped() {
             if (root.perfModelAt === 0) return
-            backend.perfMark("qml: first frame after model (delegates made)", Date.now() - root.perfModelAt, root.perfDelegates)
+            Backends.core.perfMark("qml: first frame after model (delegates made)", Date.now() - root.perfModelAt, root.perfDelegates)
             root.perfModelAt = 0
         }
     }
@@ -1926,7 +2064,7 @@ Rectangle {
         // Teams' retention notice (212529 `an`, TASK-0614): over the whole
         // chat once its oldest page is in (or when nothing is left), while
         // the org's retention policy has deleted older messages.
-        if (root.chatRetention > 0 && !root.isChannel && !root.threadPane && !cut && (!chatBackend.messagesHasOlder || out.length === 0))
+        if (root.chatRetention > 0 && !root.isChannel && !root.threadPane && !cut && (!Backends.chat.messagesHasOlder || out.length === 0))
             out.unshift({ id: "retention_deleted", kind: "event", event: { kind: "RetentionDeleted" }, text: "", sender: "", mine: false,
                           time: out.length > 0 ? out[0].time : new Date().toISOString() })
         let unreadSeen = false, lastReadPlaced = false
@@ -1994,7 +2132,7 @@ Rectangle {
             visible: root.liveBand
             anchors.fill: parent
             color: root.th.hc("#2F2F4A", "#000000")
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
         }
         // Where the toolbar starts (its leftmost shown item, less Teams'
         // 4 px toolbar padding): the tabs fit before it.
@@ -2142,7 +2280,7 @@ Rectangle {
             x: 20; anchors.verticalCenter: parent.verticalCenter; size: 32
             // Teams' header starts with the picture (Ctrl+F6 lands there;
             // Enter opens a person's card).
-            Keys.onReturnPressed: if (headerAvatar.opensProfile) backend.requestProfile(headerAvatar.photoId, headerAvatar.knownName, headerAvatar.presence)
+            Keys.onReturnPressed: if (headerAvatar.opensProfile) Backends.core.requestProfile(headerAvatar.photoId, headerAvatar.knownName, headerAvatar.presence)
             name: root.chatName; presence: root.chatPresence
             // A group chat: Teams' merged picture of its members (32 px).
             photoId: root.chatPhotoId || (root.isGroup && !root.isMeetingChat && root.chatId.indexOf("19:") === 0 ? "chat:" + root.chatId : "")
@@ -2165,6 +2303,9 @@ Rectangle {
             HoverHandler { id: picHover; enabled: parent.canChangePicture; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: parent.canChangePicture; onTapped: groupPictureDialog.start(root.chatId, root.chatName) }
             ToolTip.visible: canChangePicture && picHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Change profile picture")
+            // (An F6 stop: named and given a role, TASK-1109.)
+            Accessible.role: opensProfile || canChangePicture ? Accessible.Button : Accessible.Graphic
+            Accessible.name: qsTr("Profile picture of %1.").arg(root.chatName)
         }
         GroupPictureDialog {
             id: groupPictureDialog
@@ -2181,6 +2322,8 @@ Rectangle {
             name: root.teamName
             initialsText: root.teamName.split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
             photoId: root.teamId ? "team:" + root.teamId : ""
+            Accessible.role: Accessible.Graphic
+            Accessible.name: qsTr("Profile picture of %1.").arg(root.teamName)
         }
         // The keyboard ring on the header's picture (2 px, outside it).
         Rectangle {
@@ -2299,7 +2442,34 @@ Rectangle {
                 height: 16 + 20 + 4 + 32 + (renameError.visible ? 4 + 16 : 0) + 16 + 32 + 16
                 focus: true
                 background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
-                onOpened: { nameField.text = root.chatName; nameField.selectAll(); nameField.forceActiveFocus() }
+                onOpened: { nameField.text = renamePopup.failedText || root.chatName; openedText = nameField.text; nameField.selectAll(); nameField.forceActiveFocus() }
+                // A rename that wasn't saved (throttled, no network): the box
+                // opens again with the name typed, saying why; the header
+                // shows the old name again (ChatBackend, TASK-1013).
+                // A box open again with another name being typed keeps it,
+                // and says which name didn't go (`named`). Only the window
+                // whose box sent the rename, showing that chat, answers
+                // (a pop-out shows another; Codex on #908).
+                property string sentFor: ""
+                function send() { sentFor = root.chatId; Backends.chat.renameChat(nameField.text); close() }
+                property string failedText: ""
+                property string failedWhy: ""
+                property string openedText: ""
+                onClosed: { failedText = ""; failedWhy = "" }
+                Connections {
+                    target: Backends.chat
+                    function onRenameFailed(chat, typed, why, named) {
+                        if (chat !== root.chatId || renamePopup.sentFor !== chat) return
+                        if (renamePopup.opened && nameField.text !== renamePopup.openedText) {
+                            renamePopup.failedWhy = named
+                            return
+                        }
+                        renamePopup.failedText = typed
+                        renamePopup.failedWhy = why
+                        if (renamePopup.opened) { nameField.text = typed; renamePopup.openedText = typed }
+                        else renamePopup.open()
+                    }
+                }
                 readonly property string error: nameField.text.length > 250 ? qsTr("Your group name can't be longer than %1 characters.").arg(250)
                     : nameField.text.indexOf(":") >= 0 ? qsTr("'%1' is not a valid character in group names.").arg(":") : ""
                 Text { x: 16; y: 16; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Group name"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
@@ -2307,18 +2477,18 @@ Rectangle {
                     x: 16; y: 40; width: parent.width - 32; height: 32; radius: 4
                     color: root.th.surface
                     border.color: nameField.activeFocus ? root.th.brand : root.th.stroke; border.width: 0.67
-                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: nameField.activeFocus ? 2 : 0.67; color: nameField.activeFocus ? root.th.brand : root.th.textSecondary }
+                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: nameField.activeFocus ? 2 : root.th.tableBorder; color: nameField.activeFocus ? root.th.brand : root.th.textSecondary }
                     TextInput {
                         id: nameField
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
                         font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
                         Text { visible: !nameField.text; text: qsTr("Type a group name"); font: nameField.font; color: root.th.textSecondary }
-                        Keys.onReturnPressed: if (!renamePopup.error && nameField.text.trim()) { chatBackend.renameChat(nameField.text); renamePopup.close() }
+                        Keys.onReturnPressed: if (!renamePopup.error && nameField.text.trim()) renamePopup.send()
                         Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Group name")
                     }
                 }
-                Text { id: renameError; visible: !!renamePopup.error; x: 16; y: 76; textFormat: Text.PlainText; text: renamePopup.error; font.family: root.th.font; font.pixelSize: 12; color: root.th.redForeground1 }
+                Text { id: renameError; visible: !!(renamePopup.error || renamePopup.failedWhy); x: 16; y: 76; width: parent.width - 32; elide: Text.ElideRight; textFormat: Text.PlainText; text: renamePopup.error || renamePopup.failedWhy; font.family: root.th.font; font.pixelSize: 12; color: root.th.redForeground1 }
                 Row {
                     anchors.right: parent.right; anchors.rightMargin: 16
                     y: parent.height - 16 - 32
@@ -2340,7 +2510,7 @@ Rectangle {
                         color: !can ? root.th.bgDisabled : rsHover.hovered ? root.th.brandHover : root.th.brandFill
                         Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, parent.can ? "white" : root.th.disabledStrong) }
                         HoverHandler { id: rsHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { enabled: parent.can; onTapped: { chatBackend.renameChat(nameField.text); renamePopup.close() } }
+                        TapHandler { enabled: parent.can; onTapped: renamePopup.send() }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Save")
                     }
@@ -2470,7 +2640,7 @@ Rectangle {
                         onTapped: {
                             const t = tabItem.channelTab
                             // Teams opens website tabs in the browser; they never become the selected tab.
-                            if (t && t.opens_in_browser) { if (t.website_url) backend.openExternal(t.website_url); return }
+                            if (t && t.opens_in_browser) { if (t.website_url) Backends.core.openExternal(t.website_url); return }
                             if (tabItem.menuable) { tabMenu.show(t, t.menu, tabItem, 0, tabItem.height); return }
                             root.manageApps = false; root.tab = tabItem.index === 0 ? "" : tabItem.modelData
                         }
@@ -2698,7 +2868,7 @@ Rectangle {
             id: callPrimary
             visible: !root.isSelf && !root.isChannel && !root.isGroup && !root.callHidden
             x: oneToOnePeople.x - 48; width: 24; height: 31.3
-            readonly property bool video: callBackend.headerCallVideo && !root.videoPolicyOff
+            readonly property bool video: Backends.call.headerCallVideo && !root.videoPolicyOff
             icon: callPrimary.video ? "video-20" : "call-20"
             off: root.callsDisabled; offTip: root.callsOffTip
             onClicked: callPrimary.video ? root.videoCall() : root.call()
@@ -2753,7 +2923,7 @@ Rectangle {
             readonly property var callers: {
                 const out = []
                 if (root.inThisCall) {
-                    for (const p of (callBackend.callRosterJson ? JSON.parse(callBackend.callRosterJson) : []))
+                    for (const p of (Backends.call.callRosterJson ? JSON.parse(Backends.call.callRosterJson) : []))
                         if (p.active) out.push({ mri: p.id, name: p.name || root.memberName(p.id) })
                 } else if (root.liveRosterPeople.length > 0) {
                     for (const p of root.liveRosterPeople)
@@ -2841,7 +3011,7 @@ Rectangle {
                         onRing: people => { if (!root.inThisCall) return; for (var i = 0; i < people.length; i++) root.callApi.inviteToCall(people[i].id, people[i].name) }
                     }
                 }
-                Rectangle { visible: !root.inThisCall; width: 0.67; height: 32; color: root.th.stroke }
+                Rectangle { visible: !root.inThisCall; width: root.th.tableBorder; height: 32; color: root.th.stroke }
                 Rectangle {
                     id: hcFill4
                     visible: !root.inThisCall
@@ -2850,7 +3020,7 @@ Rectangle {
                     color: joinHover.hovered ? root.th.hover : root.th.surface
                     Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, joinHover.hovered ? root.th.brand : root.th.textStrong) }
                     HoverHandler { id: joinHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { enabled: callBackend.callState === ""; onTapped: root.callApi.joinGroupCall() }
+                    TapHandler { enabled: Backends.call.callState === ""; onTapped: root.callApi.joinGroupCall() }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Join")
                 }
@@ -2869,7 +3039,7 @@ Rectangle {
                 Text { visible: meetNow.wide; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Meet now"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(meetNow, root.callsDisabled ? root.th.disabled : meetHover.hovered ? root.th.brand : root.th.textStrong) }
             }
             HoverHandler { id: meetHover; cursorShape: root.callsDisabled ? Qt.ArrowCursor : Qt.PointingHandCursor }
-            TapHandler { enabled: !root.callsDisabled && callBackend.callState === ""; onTapped: callBackend.meetNow() }
+            TapHandler { enabled: !root.callsDisabled && Backends.call.callState === ""; onTapped: Backends.call.meetNow() }
             ToolTip {
                 visible: meetHover.hovered && (!meetNow.wide || root.callsDisabled); delay: 500
                 y: parent.height + 4; padding: 8
@@ -2955,13 +3125,13 @@ Rectangle {
         Rectangle {
             id: meetingJoin
             visible: root.isMeetingChat && !!root.meeting && !root.meeting.cancelled
-            readonly property bool can: !root.inThisCall && callBackend.callState === ""
+            readonly property bool can: !root.inThisCall && Backends.call.callState === ""
             x: rosterCount.leftEdge - 8 - width; anchors.verticalCenter: parent.verticalCenter
             width: meetingJoinText.implicitWidth + 16; height: 31.3; radius: 4
             color: !can ? root.th.bgDisabled : meetingJoinHover.hovered ? root.th.brandHover : root.th.brandFill
             Text { id: meetingJoinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(meetingJoin, meetingJoin.can ? "white" : root.th.disabledStrong) }
             HoverHandler { id: meetingJoinHover; cursorShape: meetingJoin.can ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { enabled: meetingJoin.can; onTapped: callBackend.joinMeeting(root.meeting.join_url, root.meeting.subject || root.chatName) }
+            TapHandler { enabled: meetingJoin.can; onTapped: Backends.call.joinMeeting(root.meeting.join_url, root.meeting.subject || root.chatName) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Join")
         }
@@ -2982,7 +3152,7 @@ Rectangle {
             Row {
                 anchors.centerIn: parent; spacing: 2
                 FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "people-add-20"; size: 20; color: root.th.onFill(rosterCount, root.hdrStrong) }
-                Text { id: countLabel; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.count; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Bold; color: root.th.onFill(rosterCount, root.hdrStrong) }
+                Text { id: countLabel; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rosterCount.count; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Bold; color: root.th.onFill(rosterCount, root.hdrStrong) }
             }
             HoverHandler { id: rosterHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: participants.visible = !participants.visible }
@@ -3017,7 +3187,7 @@ Rectangle {
                 x: channelPeople.width - width; y: channelPeople.height + 16
                 teamId: root.teamId; teamName: root.teamName
                 channelId: root.chatId
-                teamPeople: { const t = JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === root.teamId); return t ? (t.people || 0) : 0 }
+                teamPeople: { const t = JSON.parse(Backends.chat.teamsJson || "[]").find(t => t.id === root.teamId); return t ? (t.people || 0) : 0 }
                 onSeeAll: root.manageTeamMembers(root.teamId)
                 onAddAgents: root.openAgentStore(root.chatId, true)
                 onOpenBot: id => root.openAppDetails(id)
@@ -3032,7 +3202,7 @@ Rectangle {
         HeaderAction {
             id: channelMeet
             visible: root.isChannel && !root.pane
-            readonly property bool blocked: callBackend.callState !== ""
+            readonly property bool blocked: Backends.call.callState !== ""
             x: root.channelMeetLeft
             icon: channelMeetMenu.opened ? "calendar-video-20-filled" : "calendar-video-20"
             iconColor: channelMeetMenu.opened ? root.th.brand : root.hdrStrong
@@ -3184,7 +3354,7 @@ Rectangle {
                 readonly property bool calls: !root.isSelf && !root.isMeetingChat
                 readonly property bool groupNotify: !!root.chatEntry && !!root.chatEntry.isGroup && !root.chatEntry.peerMri && !root.isSelf && !root.isMeetingChat
                 // (The roster once loaded, else the chat list's count.)
-                readonly property bool canLeave: groupNotify && (root.chatMembers.length || Number((chatBackend.chatMemberCountsJson ? JSON.parse(chatBackend.chatMemberCountsJson) : {})[root.chatId] || 0)) >= 3
+                readonly property bool canLeave: groupNotify && (root.chatMembers.length || Number((Backends.chat.chatMemberCountsJson ? JSON.parse(Backends.chat.chatMemberCountsJson) : {})[root.chatId] || 0)) >= 3
                 items: (moved.length ? moved.concat([{ separator: true }]) : []).concat([
                     root.copilotButton ? { key: "copilotHistory", label: qsTr("View Copilot history"), icon: "history-copilot-20" } : null,
                     root.copilotButton ? { separator: true } : null,
@@ -3213,23 +3383,23 @@ Rectangle {
                     else if (k === "find") root.toggleFind()
                     else if (k === "copilotHistory") root.copilotHistoryOpen = true
                     else if (k === "meetingDetails") root.openMeetingDetails(root.meeting.join_url, root.meeting.ical_uid, root.meeting.start || "")
-                    else if (k === "mute") chatBackend.setChatMuted(root.chatId, !root.chatMuted)
+                    else if (k === "mute") Backends.chat.setChatMuted(root.chatId, !root.chatMuted)
                     else if (k === "meeting") root.scheduleMeeting()
-                    else if (k === "link") chatBackend.copyChatLink()
-                    else if (k === "unread") { const m = root.messages.filter(m => m.kind === "message").pop(); if (m) chatBackend.markMessageUnread(m.id, m.client_message_id || ""); header.Accessible.announce(qsTr("Chat marked as unread", "chatList:k1kdnps48")) }
+                    else if (k === "link") Backends.chat.copyChatLink()
+                    else if (k === "unread") { const m = root.messages.filter(m => m.kind === "message").pop(); if (m) Backends.chat.markMessageUnread(m.id, m.client_message_id || ""); header.Accessible.announce(qsTr("Chat marked as unread", "chatList:k1kdnps48")) }
                     else if (k === "window") root.openInNewWindow()
                     else if (k === "share") root.shareScreen()
-                    else if (k === "removeFrom") chatBackend.folderAction("remove", JSON.stringify({ item: root.chatId, from: root.sectionHolder }))
+                    else if (k === "removeFrom") Backends.chat.folderAction("remove", JSON.stringify({ item: root.chatId, from: root.sectionHolder }))
                     else if (k === "report") root.reportConcern()
                     else if (k === "removeHistory") removeHistoryAsk.open()
                     else if (k === "leave") leaveAsk.get().open()
                 }
                 onFlyoutRequested: (i, r) => { if (i < 0 || !r) chatNotify.get().close(); else root.showChatNotify(r) }
-                onClosed: if (chatNotify.item) chatNotify.item.close()
+                onClosed: if (chatNotify.item) (chatNotify.item as ChatNotifyFlyout).close()
                 onSubPicked: (i, j) => {
                     const t = items[i].submenu[j]
                     if (t.newSection) headerSectionDialog.create(root.chatId, root.sectionHolder)
-                    else if (t.to) chatBackend.folderAction("move", JSON.stringify({ item: root.chatId, to: t.to, from: root.sectionHolder }))
+                    else if (t.to) Backends.chat.folderAction("move", JSON.stringify({ item: root.chatId, to: t.to, from: root.sectionHolder }))
                 }
             }
         }
@@ -3253,7 +3423,7 @@ Rectangle {
         anchors.bottomMargin: root.posting && !newestAtTop && !root.selecting ? 12 : 0
         selection: fsel
         // See new posts at top: the composer opens in the list's top card.
-        newestAtTop: chatBackend.channelPostsAtTop
+        newestAtTop: Backends.chat.channelPostsAtTop
         composerHeight: compose.boxHeight + compose.bannerShownH
         myPresence: root.myPresence
         channel: root.channelInfo
@@ -3262,7 +3432,7 @@ Rectangle {
         messages: root.isChannel ? root.messages : []
         // Teams' L1 horizon: where you'd read the channel to when it
         // opened (the open channel's; a window's own channel has none).
-        channelReadTo: root.chatId === chatBackend.currentChatId ? (Number(chatBackend.chatReadTo) || 0) : 0
+        channelReadTo: root.chatId === Backends.chat.currentChatId ? (Number(Backends.chat.chatReadTo) || 0) : 0
         myName: root.myName
         channelName: root.chatName
         liveRoster: root.liveRosterPeople
@@ -3270,7 +3440,7 @@ Rectangle {
         onJoinMeeting: (url, title) => root.joinMeetingRequested(url, title)
         onSeeDetails: rootId => root.openPostView(rootId)
         onOpenReplies: rootId => root.openPostView(rootId)
-        onRepliesRead: (rootId, newestId) => chatBackend.setThreadRead(rootId, "read", newestId)
+        onRepliesRead: (rootId, newestId) => Backends.chat.setThreadRead(rootId, "read", newestId)
         onOpenMeetingDetails: (url, start) => root.openMeetingPage(url, start)
         busy: root.busy
         onReply: (id, text) => root.sendReply(id, text)
@@ -3346,7 +3516,7 @@ Rectangle {
     // message (Teams' default; its "Last read" line in the middle of the
     // view when there's more than fits: Teams' scroll target alignment
     // "center", measured on the web 2026-12-09) or the newest.
-    readonly property bool landOnLastRead: { const s = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}; const m = (((s.props || {}).userPersonalSettings || {}).messagingSettings || {}); return m.navigateToLastReadMessage !== false }
+    readonly property bool landOnLastRead: { const s = Backends.settings.settingsJson ? JSON.parse(Backends.settings.settingsJson) : {}; const m = (((s.props || {}).userPersonalSettings || {}).messagingSettings || {}); return m.navigateToLastReadMessage !== false }
     property bool landing: false
     // An open lands once its messages are in (not the cached ones shown
     // while they load: their "Last read" line is from the last visit).
@@ -3383,15 +3553,15 @@ Rectangle {
     /// calling_call_ended_aria_label; an ad hoc meeting's "Meeting ended at
     /// {time} after {duration}"); a missed one or a start, what it shows.
     function callRowAria(m, shown) {
-        const plain = String(shown || "").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ")
+        const plain = root.th.plain(shown)
         const time = root.stamp(m.time)
         if (m.call_state === "missed") return plain
         if (m.call_state === "started" || root.meetingStartRow(m)) return time + " " + plain
-        const full = backend.durationText("full", m.call_seconds || 0)
+        const full = Backends.core.durationText("full", m.call_seconds || 0)
         if (m.call_huddle && !root.backroom && !root.isMeetingChat) return qsTr("Meeting ended at %1 after %2", "messaging:k706les27").arg(time).arg(full)
         // (The row's text without its duration: "Meeting ended:" keeps its
         // colon, as Teams reads it.)
-        const what = String(shown || "").split("&nbsp;<b>")[0].replace(/<[^>]*>/g, "")
+        const what = root.th.plain(String(shown || "").split("&nbsp;<b>")[0])
         return qsTr("%1 at %2 after %3", "messaging:k8wz1fjxn").arg(what).arg(time).arg(full)
     }
     function editedTip(m) { return m && m.edit_time > 0 ? qsTr("Edited %1").arg(root.th.messageStampLong(m.edit_time)) : qsTr("Edited") }
@@ -3402,7 +3572,7 @@ Rectangle {
     onDeleteMessage: id => root.clearDeleteFailed(id)
     function clearDeleteFailed(id) { if (root.deleteFailedIds[id]) { const o = Object.assign({}, root.deleteFailedIds); delete o[id]; root.deleteFailedIds = o } }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onDeleteFailed(id) { const o = Object.assign({}, root.deleteFailedIds); o[id] = true; root.deleteFailedIds = o }
     }
     onLandOnLastReadChanged: navSoon()
@@ -3501,7 +3671,7 @@ Rectangle {
         const t = root.perfOn ? Date.now() : 0
         if (root.postsLayout) return []
         const out = root.annotate((root.threadsLayout ? root.threadStarters(root.messages) : root.messages).concat(root.scheduledItems))
-        if (root.perfOn) backend.perfMark("qml: annotate", Date.now() - t, out.length)
+        if (root.perfOn) Backends.core.perfMark("qml: annotate", Date.now() - t, out.length)
         return out
     }
     // (Once the change is complete: a chat switch changes the chat, then
@@ -3581,8 +3751,8 @@ Rectangle {
         if (fresh && list.keepId === "") list.positionViewAtBeginning()
         else if (added > 0 && (wasAtNewest || ownAdded) && list.keepId === "") list.positionViewAtBeginning()
         if (root.perfOn) {
-            backend.perfMark(fresh ? "qml: rows set afresh" : "qml: rows updated (changed)", Date.now() - t, fresh ? added : changed)
-            backend.perfMark("qml: delegates made for the rows", Date.now() - t, root.perfDelegates)
+            Backends.core.perfMark(fresh ? "qml: rows set afresh" : "qml: rows updated (changed)", Date.now() - t, fresh ? added : changed)
+            Backends.core.perfMark("qml: delegates made for the rows", Date.now() - t, root.perfDelegates)
             root.perfDelegates = 0
             root.perfModelAt = Date.now()
         }
@@ -3625,7 +3795,7 @@ Rectangle {
         // request, and after.
         footer: Item {
             readonly property bool shown: root.personal && !root.isGroup && !root.isSelf && !root.isMeetingChat
-                && root.chatIsCreator && !chatBackend.messagesHasOlder && root.chatName.length > 0
+                && root.chatIsCreator && !Backends.chat.messagesHasOlder && root.chatName.length > 0
             width: list.width
             height: shown ? startCol.height + 64 : 0
             visible: shown
@@ -3679,11 +3849,11 @@ Rectangle {
             if (safeZone.holding !== "") safeZone.end()
             if (root.rowsDirty) return
             const i = topIndex()
-            if (i >= 0 && i >= count - 3 && chatBackend.messagesHasOlder && !chatBackend.messagesLoadingOlder && keepId === "" && !root.historyCut) {
+            if (i >= 0 && i >= count - 3 && Backends.chat.messagesHasOlder && !Backends.chat.messagesLoadingOlder && keepId === "" && !root.historyCut) {
                 const m = root.listRows[i]
                 const item = itemAtIndex(i)
                 if (m && item) { keepId = m.id; keepOffset = item.y - contentY }
-                chatBackend.loadOlderMessages()
+                Backends.chat.loadOlderMessages()
             }
         }
         function rowsSynced() { if (keepId !== "") Qt.callLater(() => {
@@ -3711,7 +3881,7 @@ Rectangle {
             z: actions.shown ? 2 : 1
             readonly property alias bubbleForTest: bubble
             readonly property bool barUpForTest: actions.shown
-            function focusReactions() { actions.made = true; actions.item.focusReactions() }
+            function focusReactions() { actions.made = true; (actions.item as HoverBar).focusReactions() }
             // The keyboard (root.messageKey): the message takes the focus,
             // its ring around the bubble (or the row), its bar up.
             Keys.onPressed: e => root.messageKey(msg, e)
@@ -3723,10 +3893,10 @@ Rectangle {
             // Teams' message: a group named by its sender, text and time.
             Accessible.role: Accessible.Grouping
             Accessible.focusable: true
-            Accessible.name: isRow ? (rowLoader.item ? rowLoader.item.label : "") : [modelData.sender || "", modelData.deleted ? qsTr("This message has been deleted.") : (modelData.text || ""), root.stamp(modelData.time)].filter(x => x).join(", ")
+            Accessible.name: isRow ? (rowLoader.item ? rowLoader.item.spoken : "") : [modelData.sender || "", modelData.deleted ? qsTr("This message has been deleted.") : (modelData.text || ""), root.stamp(modelData.time)].filter(x => x).join(", ")
             // (A control or call row as shown, for the harness.)
             function rowForTest() { return { kind: modelData.kind, event: modelData.event ? modelData.event.kind : "", state: modelData.call_state || "", time: isCall || recordingRow ? root.stamp(modelData.time) : "", text: rowLoader.item ? rowLoader.item.label : "", attendance: attendanceCard } }
-            readonly property bool reactionsFocused: !!actions.item && actions.item.activeFocus
+            readonly property bool reactionsFocused: !!actions.item && (actions.item as HoverBar).activeFocus
             // In channels every post is a left-aligned card, yours included.
             readonly property bool mine: modelData.mine && !root.postsLayout
             readonly property bool isCall: modelData.kind === "call"
@@ -3798,7 +3968,7 @@ Rectangle {
             readonly property real rowTextH: rowLoader.item ? rowLoader.item.rowHeight : 0
             readonly property real callExtra: isCall ? Math.max(0, rowTextH - 16) : 0
             height: isRow ? topPad + (isCall ? (recapCard ? 28 + 14 + 162 : attendanceCard ? 28 + 49.3 : 36) + callExtra : Math.max(28, rowTextH + (root.paneRows ? 8 : 12)))
-                : editingThis ? topPad + (editLoader.item ? editLoader.item.height : 0)
+                : editingThis ? topPad + (editLoader.item ? (editLoader.item as ComposeBox).height : 0)
                 : bubbleY + bubble.height + (reactions.length > 0 ? reactionRow.height - 4.3 + 4 : 0) + threadLineH + repliesDivH
             readonly property real bubbleHeight: bubble.height
             readonly property int maxBubble: root.postsLayout ? Math.min(900, list.width - 144) : root.compact ? list.width - 64 - root.gutR
@@ -3873,7 +4043,11 @@ Rectangle {
                 id: rowLoader
                 active: msg.isRow
                 sourceComponent: Item {
+                id: rowItem
                 readonly property string label: rowLabel.rowText
+                // What a screen reader reads: the text as shown (theme.plain
+                // only for markup: a plain text's "<" is its own, TASK-1109).
+                readonly property string spoken: rowLabel.textFormat === Text.PlainText ? rowLabel.rowText : root.th.plain(rowLabel.rowText)
                 // (Pane rows: 20 a line, whatever the text's format; rich
                 // text's first line is 16, the others 20, and its lineCount
                 // reads 1.)
@@ -3906,7 +4080,7 @@ Rectangle {
                 // "Call ended at 3:04 PM after 2 minutes 6 seconds"; a
                 // missed call, its text alone (TASK-0616).
                 Accessible.role: Accessible.StaticText
-                Accessible.name: msg.isCall ? root.callRowAria(msg.modelData, rowLabel.text) : rowLabel.text.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ")
+                Accessible.name: msg.isCall ? root.callRowAria(msg.modelData, rowLabel.text) : rowItem.spoken
                 Text {
                     id: rowStamp
                     visible: msg.isCall || msg.recordingRow
@@ -3942,10 +4116,10 @@ Rectangle {
                     // opens its player's About panel, which is web content).
                     onLinkActivated: link => {
                         const who = link.startsWith("ost:person:") ? rowLabel.people[Number(link.slice(11))] : null
-                        if (who) { if (root.th.hoverCard) root.th.hoverCard.close(); backend.requestProfile(who.mri, who.name || "", "") }
+                        if (who) { if (root.th.hoverCard) root.th.hoverCard.close(); Backends.core.requestProfile(who.mri, who.name || "", "") }
                         else if (link === "ost:notes-tab") root.tab = "Notes"
                         else if (link === "ost:show-history") root.showHiddenHistory()
-                        else backend.openExternal(link)
+                        else Backends.core.openExternal(link)
                     }
                     onLinkHovered: link => {
                         const who = link.startsWith("ost:person:") ? rowLabel.people[Number(link.slice(11))] : null
@@ -3998,7 +4172,7 @@ Rectangle {
                         // Teams leaves out whole days ("d.hh:mm:ss" reads as
                         // its hours): a 25h 28m meeting shows "1h 28m 28s".
                         // Teams' tmp_calling_duration_mf ("11m", "11Min.", "١١د").
-                        const parts = root.escapeHtml(backend.durationText("call", s))
+                        const parts = root.escapeHtml(Backends.core.durationText("call", s))
                         // A meeting chat says "Meeting ended: {duration}" (seen in OST
                         // calendar test on winpc, 2026-11-10).
                         if (brTitle) return (root.backroom === "event" ? qsTr("%1 has ended.", "messaging:kqok16p0").arg(brTitle) : qsTr("%1 has ended.", "messaging:k3flolqwp").arg(brTitle)) + "&nbsp;<b>" + parts + "</b>"
@@ -4128,7 +4302,7 @@ Rectangle {
                     font.underline: reportHover.hovered
                     color: root.th.brandLink
                     HoverHandler { id: reportHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.requestFeedback("problem", "Chat", "Message didn't send (CONVERSATION_DELETED)") }
+                    TapHandler { onTapped: Backends.core.requestFeedback("problem", "Chat", "Message didn't send (CONVERSATION_DELETED)") }
                     Accessible.role: Accessible.Link
                     Accessible.name: text
                     }
@@ -4160,7 +4334,7 @@ Rectangle {
                         sourceComponent: Item {
                     TextMetrics { id: senderMetrics; font: metaText.font; text: msg.modelData.sender || "" }
                     HoverHandler { id: senderHover; cursorShape: senderHover.point.position.x <= senderMetrics.advanceWidth ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler { onTapped: ev => { if (ev.position.x <= senderMetrics.advanceWidth) { if (root.th.hoverCard) root.th.hoverCard.close(); backend.requestProfile(msg.modelData.sender_mri, msg.modelData.sender || "", "") } } }
+                    TapHandler { onTapped: ev => { if (ev.position.x <= senderMetrics.advanceWidth) { if (root.th.hoverCard) root.th.hoverCard.close(); Backends.core.requestProfile(msg.modelData.sender_mri, msg.modelData.sender || "", "") } } }
                     // Hovering the name opens the compact card, as in Teams.
                     Item {
                         id: senderSpot
@@ -4247,15 +4421,16 @@ Rectangle {
                 Loader {
                     active: metaText.agentTag || metaText.externalTag
                     sourceComponent: Text {
+                    id: agentMeta
                     textFormat: Text.PlainText
                     text: root.stamp(msg.modelData.time) + (msg.modelData.edited ? "   " + qsTr("Edited") : "") + (root.cardUpdated(msg.modelData.id) ? "   " + qsTr("Updated") : "")
                     font.family: root.th.font; font.pixelSize: root.th.small
                     color: root.th.textSecondary
                     Accessible.role: Accessible.StaticText
                     Accessible.name: metaText.longStamp + "."
-                    TextMetrics { id: agentTimeMetrics; font: parent.font; text: root.stamp(msg.modelData.time) }
-                    TextMetrics { id: agentEditedMetrics; font: parent.font; text: qsTr("Edited") }
-                    TextMetrics { id: agentGapMetrics; font: parent.font; text: "   " }
+                    TextMetrics { id: agentTimeMetrics; font: agentMeta.font; text: root.stamp(msg.modelData.time) }
+                    TextMetrics { id: agentEditedMetrics; font: agentMeta.font; text: qsTr("Edited") }
+                    TextMetrics { id: agentGapMetrics; font: agentMeta.font; text: "   " }
                     Item {
                         width: agentTimeMetrics.advanceWidth; height: parent.height
                         HoverHandler { id: agentTimeHover }
@@ -4327,10 +4502,10 @@ Rectangle {
                         font.underline: suggestTrHover.hovered
                         color: root.th.brand
                         HoverHandler { id: suggestTrHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: chatBackend.translateMessage(msg.modelData.id, true) }
+                        TapHandler { onTapped: Backends.chat.translateMessage(msg.modelData.id, true) }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Translate")
-                        Accessible.onPressAction: chatBackend.translateMessage(msg.modelData.id, true)
+                        Accessible.onPressAction: Backends.chat.translateMessage(msg.modelData.id, true)
                     }
                     Rectangle { width: 1; height: 20; y: suggestTranslate.y + 3.3; color: root.th.quoteBorder }
                     Text {
@@ -4355,7 +4530,7 @@ Rectangle {
                     sourceComponent: FluentIcon {
                     name: "translate-16"; size: 16; color: root.th.textSecondary
                     HoverHandler { id: trHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: chatBackend.translateMessage(msg.modelData.id, false) }
+                    TapHandler { onTapped: Backends.chat.translateMessage(msg.modelData.id, false) }
                     Loader {
                         active: trHover.hovered
                         sourceComponent: ToolTip {
@@ -4419,10 +4594,10 @@ Rectangle {
                     onClipRemoved: root.dropClip(editBox)
                     onClipRetry: root.retryClip(editBox)
                     onSubmit: {
-                        if (msg.scheduledMsg) chatBackend.editScheduled(msg.modelData.draft_id, msg.modelData.client_message_id || "", editBox.formattedText(), JSON.stringify(editBox.mediaInUse()), String(Math.round(editBox.scheduleAt)), editBox.quote ? JSON.stringify(editBox.quote) : "", editBox.editExtras())
+                        if (msg.scheduledMsg) Backends.chat.editScheduled(msg.modelData.draft_id, msg.modelData.client_message_id || "", editBox.formattedText(), JSON.stringify(editBox.mediaInUse()), String(Math.round(editBox.scheduleAt)), editBox.quote ? JSON.stringify(editBox.quote) : "", editBox.editExtras())
                         else {
                             if (editBox.editWaiting) return
-                            chatBackend.editMessageWith(msg.modelData.id, editBox.formattedText(), editBox.quote ? JSON.stringify(editBox.quote) : "", JSON.stringify(editBox.mediaInUse()), editBox.editExtras())
+                            Backends.chat.editMessageWith(msg.modelData.id, editBox.formattedText(), editBox.quote ? JSON.stringify(editBox.quote) : "", JSON.stringify(editBox.mediaInUse()), editBox.editExtras())
                             editBox.editSent()
                         }
                         root.editingId = ""
@@ -4530,11 +4705,11 @@ Rectangle {
                 // (A plain <pre> box keeps the bubble's own width; only Teams'
                 // code block card spans it, TASK-0711.)
                 readonly property bool hasCode: flow.some(p => !!p.code && p.code.header !== false)
-                readonly property real picsH: hasPics && pics.item ? pics.item.implicitHeight : 0
+                readonly property real picsH: hasPics && pics.item ? (pics.item as Item).implicitHeight : 0
                 // The text, pictures and an agent's command cards end here,
                 // before and after the see-more cut.
                 readonly property real rawEnd: hasPics ? picsEnd : body.y + bodyH
-                readonly property real odslCardsH: !!odslCards.item && odslCards.item.shown ? odslCards.item.height : 0
+                readonly property real odslCardsH: !!odslCards.item && (odslCards.item as OdslCards).shown ? (odslCards.item as OdslCards).height : 0
                 readonly property real textEnd: rawEnd + odslCardsH + seeExtra
                 readonly property real filesTop: hasPics || showBody ? textEnd + 8 : 8
                 // Measured: a card sits 8 under the bubble's top (or the text),
@@ -4547,15 +4722,15 @@ Rectangle {
                 // Under whatever the message holds (a Channel Agent's answer
                 // carries a quote and a Loop page too).
                 readonly property bool hasActions: !msg.mine && !msg.modelData.deleted && !bare && !botCard
-                    && (suggested.length > 0 || !!msg.modelData.feedback_loop || (!!actionsRow.item && actionsRow.item.shown))
-                readonly property real actionsH: hasActions ? Math.max(31.3, actionsRow.item ? actionsRow.item.implicitHeight : 0) + 8 : 0
+                    && (suggested.length > 0 || !!msg.modelData.feedback_loop || (!!actionsRow.item && (actionsRow.item as SuggestedActionsRow).shown))
+                readonly property real actionsH: hasActions ? Math.max(31.3, actionsRow.item ? (actionsRow.item as SuggestedActionsRow).implicitHeight : 0) + 8 : 0
                 // An agent's ODSL statements (its reasoning, or Teams' note
                 // that some can't be shown): 8 under the actions.
-                readonly property bool hasOdsl: !msg.mine && !msg.modelData.deleted && !bare && !botCard && !!odslBlock.item && odslBlock.item.shown
-                readonly property real odslH: hasOdsl ? odslBlock.item.height + 8 : 0
+                readonly property bool hasOdsl: !msg.mine && !msg.modelData.deleted && !bare && !botCard && !!odslBlock.item && (odslBlock.item as OdslBlock).shown
+                readonly property real odslH: hasOdsl ? (odslBlock.item as OdslBlock).height + 8 : 0
                 // Where the content ends (the actions and statements follow).
                 readonly property real contentEnd: cards.length > 0 ? cardsTop + cardCol.height
-                    : files.length > 0 ? filesTop + (fileCol.item ? fileCol.item.implicitHeight : 0)
+                    : files.length > 0 ? filesTop + (fileCol.item ? (fileCol.item as Item).implicitHeight : 0)
                     : hasPics ? textEnd
                     : urlPreview ? textEnd + 6 + 96
                     : textEnd
@@ -4575,12 +4750,12 @@ Rectangle {
                 width: root.postsLayout ? msg.maxBubble
                     : botCard ? cardCol.width
                     : cards.length > 0 ? Math.max(cardCol.width + 2 * (linkCardFirst ? 15.67 : 17.3), showBody ? Math.min(msg.maxBubble, body.implicitWidth + padH) : 0)
-                    : hasCode || (!!odslCards.item && odslCards.item.shown) ? msg.maxBubble
-                    : Math.min(msg.maxBubble, Math.max(urlPreview ? 460 + padH : 0, hasActions && actionsRow.item ? actionsRow.item.implicitWidth : 0, hasOdsl ? odslBlock.item.wanted : 0, msg.sharedHead && sharedRow.item ? sharedRow.item.implicitWidth : 0, msg.scheduledMsg && scheduleLine.item ? scheduleLine.item.implicitWidth : 0, subjectLine.item ? subjectLine.item.implicitWidth : 0, showBody ? body.implicitWidth + (msg.modelData.deleted && msg.mine ? 12 + undoMetrics.advanceWidth : 0) : 0, pics.item ? pics.item.implicitWidth : 0, files.length > 0 && fileCol.item ? fileCol.item.implicitWidth : 0, msg.modelData.quote && quoteCard.item ? quoteCard.item.width : 0, msg.modelData.forward ? fwdCard.width : 0) + padH)
+                    : hasCode || (!!odslCards.item && (odslCards.item as OdslCards).shown) ? msg.maxBubble
+                    : Math.min(msg.maxBubble, Math.max(urlPreview ? 460 + padH : 0, hasActions && actionsRow.item ? (actionsRow.item as SuggestedActionsRow).implicitWidth : 0, hasOdsl ? (odslBlock.item as OdslBlock).wanted : 0, msg.sharedHead && sharedRow.item ? (sharedRow.item as Item).implicitWidth : 0, msg.scheduledMsg && scheduleLine.item ? (scheduleLine.item as Item).implicitWidth : 0, subjectLine.item ? (subjectLine.item as Item).implicitWidth : 0, showBody ? body.implicitWidth + (msg.modelData.deleted && msg.mine ? 12 + undoMetrics.advanceWidth : 0) : 0, pics.item ? (pics.item as Item).implicitWidth : 0, files.length > 0 && fileCol.item ? (fileCol.item as Item).implicitWidth : 0, msg.modelData.quote && quoteCard.item ? (quoteCard.item as QuoteCard).width : 0, msg.modelData.forward ? fwdCard.width : 0) + padH)
                 height: botCard ? cardCol.height
                     : cards.length > 0 ? cardsTop + cardCol.height + (linkCardFirst ? 8.67 : 10.7) + actionsH + odslH
                     : bare && files.length === 0 ? (bigEmoticons ? bodyH : picsH)
-                    : files.length > 0 ? filesTop + (fileCol.item ? fileCol.item.implicitHeight : 0) + 8 + actionsH + odslH
+                    : files.length > 0 ? filesTop + (fileCol.item ? (fileCol.item as Item).implicitHeight : 0) + 8 + actionsH + odslH
                     : hasPics ? textEnd + (endsInText || (showBody && !inFlow) ? 9 : 8) + actionsH + odslH
                     : urlPreview ? textEnd + 6 + 96 + (root.compact ? 2 : 14.6) + actionsH + odslH
                     : root.compact ? textEnd + 2 + actionsH + odslH
@@ -4696,10 +4871,10 @@ Rectangle {
                                     id: msgLoop
                                     mode: "message"
                                     width: bubble.cardW
-                                    componentUrl: String((modelData.content || {}).componentUrl || "")
-                                    Component.onCompleted: appHostBackend.loopHostRequest("pageName", "msgloop:" + msg.modelData.id, JSON.stringify({ url: componentUrl }))
+                                    componentUrl: String((cardLoader.modelData.content || {}).componentUrl || "")
+                                    Component.onCompleted: Backends.appHost.loopHostRequest("pageName", "msgloop:" + msg.modelData.id, JSON.stringify({ url: componentUrl }))
                                     Connections {
-                                        target: appHostBackend
+                                        target: Backends.appHost
                                         function onLoopHostReply(id, json) {
                                             if (id !== "msgloop:" + msg.modelData.id) return
                                             let r = {}
@@ -4720,7 +4895,7 @@ Rectangle {
                                     readonly property var override: root.cardOverrides[cardKey] || null
                                     readonly property var footerState: root.cardFooters[cardKey] || null
                                     onAction: (a, inputs) => botCards.cardAction(msg.modelData, cardLoader.index, a, inputs)
-                                    Component.onCompleted: botCards.maybeRefreshCard(msg.modelData, cardLoader.index, modelData.content)
+                                    Component.onCompleted: botCards.maybeRefreshCard(msg.modelData, cardLoader.index, cardLoader.modelData.content)
                                     CardResponseBar {
                                         visible: !!ac.footerState
                                         anchors.bottom: parent.bottom
@@ -4732,9 +4907,9 @@ Rectangle {
                                     }
                                     // A shared app's card (Teams' app-store link preview):
                                     // 16 from the top and Teams' links and buttons under it.
-                                    readonly property string sharedApp: String(modelData.app_id).toUpperCase() === "08648EF4-F8B6-45DA-AB44-74F21AABD840"
-                                        && modelData.content && modelData.content.selectAction ? String(modelData.content.selectAction.id || "") : ""
-                                    content: override || modelData.content
+                                    readonly property string sharedApp: String(cardLoader.modelData.app_id).toUpperCase() === "08648EF4-F8B6-45DA-AB44-74F21AABD840"
+                                        && cardLoader.modelData.content && cardLoader.modelData.content.selectAction ? String(cardLoader.modelData.content.selectAction.id || "") : ""
+                                    content: override || cardLoader.modelData.content
                                     cardWidth: sharedApp ? 356 : (list.width >= 720 ? 448 : 360)
                                     bottomExtra: footerState ? 28.67 : 0
                                     topInset: sharedApp ? 16 : 26
@@ -4760,7 +4935,7 @@ Rectangle {
                             Component {
                                 id: linkComp
                                 AppLinkCard {
-                                    appCard: modelData
+                                    appCard: cardLoader.modelData
                                     width: list.width >= 720 ? 452 : 360
                                     onOpenLink: link => root.openLink(link)
                                 }
@@ -4768,7 +4943,7 @@ Rectangle {
                             Component {
                                 id: listComp
                                 ListCard {
-                                    content: modelData.content
+                                    content: cardLoader.modelData.content
                                     cardWidth: list.width >= 720 ? 452 : 360
                                     onImBack: b => botCards.imBackButton(b, msg.modelData, cardLoader.index, "")
                                 }
@@ -4776,7 +4951,7 @@ Rectangle {
                             Component {
                                 id: connectorComp
                                 ConnectorCard {
-                                    content: modelData.content
+                                    content: cardLoader.modelData.content
                                     cardWidth: list.width >= 720 ? 452 : 360
                                 }
                             }
@@ -4786,8 +4961,8 @@ Rectangle {
                                     id: hc
                                     readonly property string cardKey: msg.modelData.id + ":" + cardLoader.index
                                     readonly property var footerState: root.cardFooters[cardKey] || null
-                                    content: modelData.content
-                                    thumbnail: modelData.content_type === "application/vnd.microsoft.card.thumbnail"
+                                    content: cardLoader.modelData.content
+                                    thumbnail: cardLoader.modelData.content_type === "application/vnd.microsoft.card.thumbnail"
                                     cardWidth: list.width >= 720 ? 452 : 360
                                     bottomExtra: footerState ? 28.67 : 0
                                     onImBack: b => botCards.imBackButton(b, msg.modelData, cardLoader.index, "")
@@ -4838,9 +5013,9 @@ Rectangle {
                             // sits 4 below it (the GIF's margin); text follows
                             // a picture directly; a code card 6 under text.
                             readonly property real gap: !bubble.inFlow ? 0 : isVideo ? 2 : isPic && (index > 0 || bubble.showBody) ? 4 : isCode && (index > 0 || bubble.showBody) ? (modelData.flowCode.header === false ? 10 : 6) : 0
-                            width: isText ? flowText.width : isQuote ? quoteBox.width : isCode ? codeCard.width : isVideo ? (clipCard.item ? 2 + clipCard.item.width : 0) : isLoop ? msg.maxBubble - bubble.padH : pic.width
+                            width: isText ? flowText.width : isQuote ? quoteBox.width : isCode ? codeCard.width : isVideo ? (clipCard.item ? 2 + (clipCard.item as VideoClipCard).width : 0) : isLoop ? msg.maxBubble - bubble.padH : pic.width
                             height: gap + (isText ? (richText ? flowText.contentHeight : Math.max(1, flowText.lineCount) * 20)
-                                : isQuote ? 7 + quoteBox.height + 7 : isCode ? codeCard.height + (modelData.flowCode.header === false ? 11 : 0) : isVideo ? (clipCard.item ? clipCard.item.height + 2 : 0) : isLoop ? 9 + 372 + 7 : pic.height)
+                                : isQuote ? 7 + quoteBox.height + 7 : isCode ? codeCard.height + (modelData.flowCode.header === false ? 11 : 0) : isVideo ? (clipCard.item ? (clipCard.item as VideoClipCard).height + 2 : 0) : isLoop ? 9 + 372 + 7 : pic.height)
                             Loader {
                                 active: part.isLoop
                                 y: 9
@@ -4851,9 +5026,9 @@ Rectangle {
                                     width: msg.maxBubble - bubble.padH
                                     componentUrl: String(part.modelData.flowLoop || "")
                                     onPinRequested: root.pinEmbedded(msg.modelData.id)
-                                    Component.onCompleted: appHostBackend.loopHostRequest("pageName", "embedloop:" + msg.modelData.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
+                                    Component.onCompleted: Backends.appHost.loopHostRequest("pageName", "embedloop:" + msg.modelData.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
                                     Connections {
-                                        target: appHostBackend
+                                        target: Backends.appHost
                                         function onLoopHostReply(id, json) {
                                             if (id !== "embedloop:" + msg.modelData.id + ":" + part.index) return
                                             let r = {}
@@ -4963,13 +5138,13 @@ Rectangle {
                             property string pinnedUrl: ""
                             function pinFun() {
                                 if (pic.pinnedUrl === pic.funUrl) return
-                                if (pic.pinnedUrl) backend.pinFunImage(pic.pinnedUrl, false)
+                                if (pic.pinnedUrl) Backends.core.pinFunImage(pic.pinnedUrl, false)
                                 pic.pinnedUrl = pic.funUrl
-                                if (pic.pinnedUrl) backend.pinFunImage(pic.pinnedUrl, true)
+                                if (pic.pinnedUrl) Backends.core.pinFunImage(pic.pinnedUrl, true)
                             }
                             onFunUrlChanged: pic.pinFun()
                             Component.onCompleted: pic.pinFun()
-                            Component.onDestruction: if (pic.pinnedUrl) backend.pinFunImage(pic.pinnedUrl, false)
+                            Component.onDestruction: if (pic.pinnedUrl) Backends.core.pinFunImage(pic.pinnedUrl, false)
                             Image {
                                 visible: !pic.fun
                                 anchors.fill: parent
@@ -4991,7 +5166,7 @@ Rectangle {
                                 id: funImage
                                 visible: pic.fun
                                 anchors.fill: parent
-                                source: { backend.emoticonsVersion; return pic.fun ? backend.funImage(pic.modelData.url || "") : "" }
+                                source: { Backends.core.emoticonsVersion; return pic.fun ? Backends.core.funImage(pic.modelData.url || "") : "" }
                                 fillMode: Image.PreserveAspectFit
                                 asynchronous: true
                                 cache: false
@@ -5054,7 +5229,7 @@ Rectangle {
                     onOpenOriginal: {
                         const f = msg.modelData.forward
                         if (f.thread_id === root.chatId) root.showMessage(f.message_id)
-                        else if (f.thread_id) chatBackend.selectChat(f.thread_id, "")
+                        else if (f.thread_id) Backends.chat.selectChat(f.thread_id, "")
                     }
                     }
                 }
@@ -5232,7 +5407,7 @@ Rectangle {
                     font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold
                     color: root.th.onFill(bubble, root.th.brandLink)
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: chatBackend.undoDeleteMessage(msg.modelData.id) }
+                    TapHandler { onTapped: Backends.chat.undoDeleteMessage(msg.modelData.id) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Undo")
                     }
@@ -5249,7 +5424,7 @@ Rectangle {
                     // (Not before it's sent: the service's copy is what
                     // Remove changes.)
                     removable: msg.mine && !msg.sendPending && !msg.sendFailed
-                    onRemoveRequested: chatBackend.removeUrlPreview(msg.modelData.id)
+                    onRemoveRequested: Backends.chat.removeUrlPreview(msg.modelData.id)
                     }
                 }
                 // File cards (FileCard: Teams' card with its location, Share
@@ -5301,7 +5476,7 @@ Rectangle {
                                         background: bubble.color
                                         videoClip: ({ id: "pv-" + Qt.md5(fc.modelData.share_url || ""), url: fc.modelData.share_url || "", name: fc.modelData.name || "",
                                                  thumb_local: fc.modelData.preview_local || "", width: 364, height: 205 })
-                                        onOpenInBrowser: backend.openExternal(fc.modelData.share_url || fc.modelData.object_url)
+                                        onOpenInBrowser: Backends.core.openExternal(fc.modelData.share_url || fc.modelData.object_url)
                                     }
                                 }
                                 Item { id: videoPlayer; width: parent.width; height: videoLoader.height }
@@ -5311,7 +5486,7 @@ Rectangle {
                                     compact: true; footer: true
                                     width: parent.width
                                     file: fc.modelData
-                                    onOpenRequested: backend.openExternal(fc.modelData.share_url || fc.modelData.object_url)
+                                    onOpenRequested: Backends.core.openExternal(fc.modelData.share_url || fc.modelData.object_url)
                                     onMenuRequested: anchor => root.openFileCardMenu(fc.modelData, anchor)
                                 }
                                 function playerForTest() { return videoLoader.item }
@@ -5367,11 +5542,11 @@ Rectangle {
                                 file: fc.modelData
                                 thumbnail: {
                                     root.thumbsRev
-                                    return fc.tabLink || root.personal ? "" : backend.fileThumbnail(fc.modelData.object_url || "")
+                                    return fc.tabLink || root.personal ? "" : Backends.core.fileThumbnail(fc.modelData.object_url || "")
                                 }
                                 // Teams free opens a file in the browser (its
                                 // OneDrive page, through the chat's link).
-                                onOpenRequested: root.personal ? backend.openExternal(fc.modelData.share_url || fc.modelData.object_url) : root.openFileRequested(fc.modelData)
+                                onOpenRequested: root.personal ? Backends.core.openExternal(fc.modelData.share_url || fc.modelData.object_url) : root.openFileRequested(fc.modelData)
                                 onShareRequested: root.fileCardAct(fc.modelData, "Share")
                                 onMenuRequested: anchor => root.openFileCardMenu(fc.modelData, anchor)
                                 Component.onCompleted: if (!fc.tabLink) root.cardViewsForTest[fc.modelData.object_url] = fileCard
@@ -5395,7 +5570,7 @@ Rectangle {
                                 FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 4 }
                                 Image {
                                     x: 11.2; y: 7.1; width: 38; height: 38
-                                    source: { backend.emoticonsVersion; return backend.appPicture(fc.linked ? fc.linked.icon : "") }
+                                    source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(fc.linked ? fc.linked.icon : "") }
                                     asynchronous: true; sourceSize: Qt.size(76, 76)
                                     RoundedCorners { anchors.fill: parent; radius: 4; background: root.th.surface }
                                 }
@@ -5568,7 +5743,7 @@ Rectangle {
                 readonly property bool can: !msg.isRow && !msg.modelData.deleted && !msg.sendPending && !msg.sendFailed && !msg.editingThis && !root.selecting
                     && (safeZone.holding === "" || safeZone.holding === msg.modelData.id) && root.userMember
                 readonly property bool wanted: can && (msgHover.hovered || safeZone.holding === msg.modelData.id || (!!msgHost.messageMenu && (msgHost.messageMenu.opened || msgHost.messageMenu.closing) && !msgHost.messageMenu.rightClick && msgHost.messageMenu.message && msgHost.messageMenu.message.id === msg.modelData.id) || root.forceBarId === msg.modelData.id || msg.activeFocus || actions.activeFocus)
-                readonly property bool shown: !!item && item.visible
+                readonly property bool shown: !!item && (item as HoverBar).visible
                 property bool made: false
                 onWantedChanged: if (wanted) made = true
                 active: made || wanted
@@ -5668,8 +5843,8 @@ Rectangle {
                         HoverHandler { id: failHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
                             onTapped: failBtn.modelData.key === "retry"
-                                ? chatBackend.retryFailedMessage(msg.modelData.client_message_id)
-                                : chatBackend.deleteFailedMessage(msg.modelData.client_message_id)
+                                ? Backends.chat.retryFailedMessage(msg.modelData.client_message_id)
+                                : Backends.chat.deleteFailedMessage(msg.modelData.client_message_id)
                         }
                         Loader {
                             active: failHover.hovered
@@ -5747,7 +5922,7 @@ Rectangle {
     // Clicking one sends it.
     property var smartReplies: null
     readonly property bool smartRepliesOn: {
-        const s = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}
+        const s = Backends.settings.settingsJson ? JSON.parse(Backends.settings.settingsJson) : {}
         const v = ((s.props || {}).suggestedRepliesSettings || {}).suggestionsEnabled
         return v !== false
     }
@@ -5780,7 +5955,7 @@ Rectangle {
             const w = workflows.find(r => r.target === newest.id)
             let v = null
             try { v = w ? JSON.parse(w.value) : null } catch (e) {}
-            if (v && v.toolExecutorName === backend.userName && ["schedule_meeting", "create_planner_task", "remind_me"].indexOf(v.recommendedToolName) >= 0)
+            if (v && v.toolExecutorName === Backends.core.userName && ["schedule_meeting", "create_planner_task", "remind_me"].indexOf(v.recommendedToolName) >= 0)
                 special = [Object.assign({}, w, { workflow: v })]
         } else if (meetings.length) {
             special = meetings.filter(r => oneOnOne ? forTop3(r) : forNewest(r))
@@ -5789,7 +5964,7 @@ Rectangle {
     }
     readonly property bool smartRepliesShown: smartReplyRow.visible
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onSmartRepliesReady(chatId, json) { if (chatId === root.chatId) root.smartReplies = JSON.parse(json) }
     }
     // Suggested replies are read when the chat opens; after that they come
@@ -5878,7 +6053,7 @@ Rectangle {
                         : wf.recommendedToolName === "create_planner_task" ? qsTr("Would you like to create a Planner task?") : qsTr("Would you like a reminder to follow up?"))
                     : modelData.value
                 icon: modelData.kind === "file_sharing" ? "document-20" : modelData.kind === "meeting" ? "calendar-add-20" : ""
-                iconSource: { backend.emoticonsVersion; return wf ? backend.cardImage("https://res.cdn.office.net/teamsappdata/app-assets/ring0/c3a1996d-db0f-4857-a6ea-7aabf0266b00/c3a1996d-db0f-4857-a6ea-7aabf0266b00_largeImage.png?v=2.1.5") : "" }
+                iconSource: { Backends.core.emoticonsVersion; return wf ? Backends.core.cardImage("https://res.cdn.office.net/teamsappdata/app-assets/ring0/c3a1996d-db0f-4857-a6ea-7aabf0266b00/c3a1996d-db0f-4857-a6ea-7aabf0266b00_largeImage.png?v=2.1.5") : "" }
                 tip: wf ? ((wf.prefilledInputs || {}).title || (wf.prefilledInputs || {}).message || "") : ""
                 onClicked: root.smartSuggestionClicked(modelData, special)
             }
@@ -5929,12 +6104,12 @@ Rectangle {
             const set = root.smartReplies || { replies: [] }
             const m = root.newestMessage
             let r = {}
-            try { r = JSON.parse(backend.smartReplyFeedbackUrl(JSON.stringify({ categories: categories, comment: comment, kinds: kinds,
+            try { r = JSON.parse(Backends.core.smartReplyFeedbackUrl(JSON.stringify({ categories: categories, comment: comment, kinds: kinds,
                 attach: attach, suggestions: set.replies.map(r => r.title || r.value), last_message: m ? (m.html || m.text || "") : "" }))) } catch (e) {}
-            if (r.url) backend.openExternal(r.url)
+            if (r.url) Backends.core.openExternal(r.url)
             // The details (and your message, when attached) stay on this
             // device in a file you review and drop in yourself.
-            if (r.folder) backend.openLocalPath(r.folder)
+            if (r.folder) Backends.core.openLocalPath(r.folder)
             root.toastRequested({ text: qsTr("Finish on GitHub: review the details in the folder that opened, drop them in if you want, and select Create.") })
         }
     }
@@ -5965,7 +6140,7 @@ Rectangle {
         id: appPanel
         conversation: root.chatId
         onCommandPicked: c => root.runComposeCommand(appPanel.app, c, appPanel.anchorItem)
-        onResultPicked: a => root.insertAppAttachment(appPanel.app, a)
+        onResultPicked: a => root.insertAppAttachment(appPanel.app, a, root.appPickedIn)
     }
     property var appTask: null
     /// The app task request this conversation waits on: its own id per
@@ -5980,10 +6155,11 @@ Rectangle {
     property var appBox: null
     function runComposeCommand(app, cmd, anchor, box) {
         root.appBox = box !== undefined ? box : (root.appBox || compose)
+        root.appPickedIn = root.draftChat
         console.info("COMPOSEAPP command", app.name, cmd ? cmd.id + " " + cmd.type : "(list)")
         if (!cmd || cmd.type === "query") { appPanel.openFor(app, cmd, anchor); return }
-        root.appTask = { app: app, cmd: cmd, chat: root.chatId }
-        if (cmd.fetchTask) appHostBackend.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "fetchTask", command: cmd.id, args: {}, conversation: root.chatId }))
+        root.appTask = { app: app, cmd: cmd, chat: root.chatId, pickedIn: root.draftChat }
+        if (cmd.fetchTask) Backends.appHost.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "fetchTask", command: cmd.id, args: {}, conversation: root.chatId }))
         else if (cmd.taskInfo && cmd.taskInfo.url) root.openAppTask(app, cmd, cmd.taskInfo)
     }
     /// An app's message action (More actions ▸): Teams' message
@@ -5992,25 +6168,46 @@ Rectangle {
     /// (TASK-0645).
     function runMessageAction(app, cmd, m) {
         root.appBox = compose
+        root.appPickedIn = root.draftChat
         console.info("COMPOSEAPP message action", app.name, cmd.id)
         const msg = { id: m.id, time: m.time, sender: m.sender || "", sender_mri: m.sender_mri || "", html: m.html || "", root_id: m.root_id || "", importance: m.importance || "" }
-        root.appTask = { app: app, cmd: cmd, chat: root.chatId, message: msg }
-        if (cmd.fetchTask) appHostBackend.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "fetchTask", command: cmd.id, args: { message: msg }, conversation: root.chatId }))
+        root.appTask = { app: app, cmd: cmd, chat: root.chatId, message: msg, pickedIn: root.draftChat }
+        if (cmd.fetchTask) Backends.appHost.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "fetchTask", command: cmd.id, args: { message: msg }, conversation: root.chatId }))
         else if (cmd.taskInfo && cmd.taskInfo.url) root.openAppTask(app, cmd, cmd.taskInfo)
     }
-    function insertAppAttachment(app, a) {
+    /// The box's chat an app's command was picked in (its draft's key).
+    property string appPickedIn: ""
+    /// An app's card into the box it was picked in (TASK-0956): while the
+    /// box still shows that chat; else into that chat's kept box (the
+    /// compose box's: back there when you return), or dropped (a post's
+    /// reply box, which keeps nothing). Never into another chat's box.
+    function insertAppAttachment(app, a, pickedIn) {
         // (Its box went, a reply sent or closed meanwhile: dropped.)
         const box = root.appBox
         if (!a || !a.contentType || !box) return
-        box.appCard = { url: "", app_id: String(app.id), app_name: String(app.name || ""), app_icon: String(app.icon || ""), content_type: a.contentType, content: a.content || {}, anonymous: false, fromApp: true }
-        box.focusEditor()
+        const card = { url: "", app_id: String(app.id), app_name: String(app.name || ""), app_icon: String(app.icon || ""), content_type: a.contentType, content: a.content || {}, anonymous: false, fromApp: true }
+        const where = BoxCard.place(pickedIn, root.draftChat)
+        if (where === "box") { box.appCard = card; box.focusEditor(); return }
+        if (where === "kept" && box === compose) {
+            const k = keptBoxes.take(pickedIn) || { files: [], conflicts: ({}), reshared: ({}), keptCopies: ({}), uploaded: ({}) }
+            k.card = card
+            keptBoxes.keep(pickedIn, k)
+        }
+        console.info("COMPOSEAPP card for another chat:", where === "kept" && box === compose ? "kept with it" : "dropped")
     }
     function appAnswer(json) {
         let r = {}
         try { r = JSON.parse(json) } catch (e) {}
         const t = root.appTask
-        // (The chat changed meanwhile: dropped.)
-        if (!t || t.chat !== root.chatId) return
+        if (!t) return
+        // (The chat changed meanwhile: a card goes to the chat it was
+        // picked for, kept there; anything else is dropped.)
+        if (t.chat !== root.chatId) {
+            const ce = r.composeExtension
+            if (!r.error && !r.errorCode && ce && (ce.type === "result" || ce.type === "botMessagePreview"))
+                root.insertAppAttachment(t.app, ce.type === "botMessagePreview" ? ((ce.activityPreview || {}).attachments || [])[0] : (ce.attachments || [])[0], t.pickedIn)
+            return
+        }
         console.info("COMPOSEAPP answer", JSON.stringify(Object.keys(r)), r.task ? r.task.type : "", r.composeExtension ? r.composeExtension.type : "")
         if (r.error || r.errorCode) { root.toastRequested({ text: qsTr("Unable to reach app. Please try again.") }); return }
         if (r.task && r.task.type === "continue" && r.task.value) { root.openAppTask(t.app, t.cmd, r.task.value); return }
@@ -6019,11 +6216,11 @@ Rectangle {
         if (ce && ce.type === "message" && ce.text) { root.toastRequested({ text: String(ce.text) }); return }
         if (ce && (ce.type === "result" || ce.type === "botMessagePreview")) {
             const a = ce.type === "botMessagePreview" ? ((ce.activityPreview || {}).attachments || [])[0] : (ce.attachments || [])[0]
-            root.insertAppAttachment(t.app, a)
+            root.insertAppAttachment(t.app, a, t.pickedIn)
         }
     }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onComposeAppReply(id, json) {
             if (RequestIds.isAnswerTo(id, root.appReqId)) { root.appReqId = ""; root.appAnswer(json) }
             else if (RequestIds.isAnswerTo(id, root.botConfigReq)) { root.botConfigReq = ""; root.botConfigAnswer(json) }
@@ -6051,7 +6248,7 @@ Rectangle {
         const b = root.botConfig
         if (!b) return
         root.botConfigReq = root.appReqSeed + "config" + (++root.appReqSeq)
-        appHostBackend.composeAppRequest("invoke", root.botConfigReq, JSON.stringify({ bot: b.bot, appId: b.appId, kind: kind, command: "", args: args, conversation: b.thread }))
+        Backends.appHost.composeAppRequest("invoke", root.botConfigReq, JSON.stringify({ bot: b.bot, appId: b.appId, kind: kind, command: "", args: args, conversation: b.thread }))
     }
     function botConfigAnswer(json) {
         let r = {}
@@ -6089,7 +6286,7 @@ Rectangle {
         d.finished.connect((callId, error, result) => {
             console.info("COMPOSEAPP task closed", error ? String(error) : "submitted")
             if (!error && result !== undefined && result !== null)
-                appHostBackend.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "submitAction", command: cmd.id,
+                Backends.appHost.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "submitAction", command: cmd.id,
                     args: root.appTask && root.appTask.message ? { data: result, message: root.appTask.message } : { data: result }, conversation: root.chatId }))
             Qt.callLater(() => d.destroy())
         })
@@ -6168,16 +6365,17 @@ Rectangle {
                 Repeater {
                     model: 3
                     Rectangle {
+                        id: typingDot
                         required property int index
                         width: 6; height: 6; radius: 3
                         color: root.th.hc("#C8C6C4", "#000000")
                         SequentialAnimation on color {
                             running: typingRow.visible
                             loops: Animation.Infinite
-                            PauseAnimation { duration: index * 200 }
+                            PauseAnimation { duration: typingDot.index * 200 }
                             ColorAnimation { to: root.th.brand; duration: 200 }
                             ColorAnimation { to: "#C8C6C4"; duration: 200 }
-                            PauseAnimation { duration: (2 - index) * 200 + 200 }
+                            PauseAnimation { duration: (2 - typingDot.index) * 200 + 200 }
                         }
                     }
                 }
@@ -6250,7 +6448,7 @@ Rectangle {
     readonly property var peoplePresences: {
         if (isChannel) return ({})
         const out = {}
-        try { const m = JSON.parse(chatBackend.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
+        try { const m = JSON.parse(Backends.chat.peoplePresenceJson || "{}"); for (const k in m) out[k.toLowerCase()] = m[k] } catch (e) {}
         return out
     }
     readonly property var senderPresences: {
@@ -6289,7 +6487,7 @@ Rectangle {
         const asked = Object.assign({}, root.presenceAsked)
         for (const k of ask) asked[k] = true
         root.presenceAsked = asked
-        chatBackend.loadPresences(JSON.stringify(ask.map(k => want[k])))
+        Backends.chat.loadPresences(JSON.stringify(ask.map(k => want[k])))
     }
     function marked(id, html) { return id && id === findMark.id ? root.th.markTerms(html, findMark.terms) : html }
 
@@ -6332,7 +6530,7 @@ Rectangle {
     // The open channel as the team list has it (its menu's state).
     readonly property var channelInfo: {
         if (!isChannel) return ({})
-        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+        const teams = Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
         for (const t of teams) { const c = (t.channels || []).find(c => c.id === root.chatId); if (c) return c }
         return ({ id: root.chatId, name: root.chatName })
     }
@@ -6349,7 +6547,7 @@ Rectangle {
             ChannelCard {
                 th: root.th
                 channel: root.channelInfo
-                team: { const t = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => t.id === root.teamId); return t || ({ id: root.teamId, name: root.teamName }) }
+                team: { const t = (Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []).find(t => t.id === root.teamId); return t || ({ id: root.teamId, name: root.teamName }) }
                 onOpenTeam: root.manageTeamChannels(root.teamId)
                 onManageChannel: root.manageChannel(root.chatId)
                 onManageNotifications: channelMenu.showNotifyAt(title)
@@ -6368,7 +6566,7 @@ Rectangle {
         channel: root.channelInfo
         teamId: root.teamId; teamName: root.teamName
         newestPost: { const posts = root.messages.filter(m => m.kind === "message" && (!m.root_id || m.root_id === m.id)); return posts.length ? posts[posts.length - 1].id : "" }
-        postsAtBottom: !chatBackend.channelPostsAtTop
+        postsAtBottom: !Backends.chat.channelPostsAtTop
         movedItems: root.contextInline < 2 && root.threadsButton ? [{ key: "details", label: qsTr("Open channel details"), icon: "panel-right-expand-20", keys: "Alt+P" }] : []
         onOpenDetails: participants.visible = !participants.visible
         onOpenInNewWindow: root.openChannelWindow(root.chatId)
@@ -6396,14 +6594,14 @@ Rectangle {
         expandedAbout = null
         tabExpanded = true
         takeExpandedAbout()
-        if (t.app_id && !expandedAbout) appHostBackend.appAboutLoad(t.app_id)
+        if (t.app_id && !expandedAbout) Backends.appHost.appAboutLoad(t.app_id)
     }
     function takeExpandedAbout() {
-        const r = appHostBackend.appAboutJson ? JSON.parse(appHostBackend.appAboutJson) : null
+        const r = Backends.appHost.appAboutJson ? JSON.parse(Backends.appHost.appAboutJson) : null
         if (r && root.expandedTab && r.app === root.expandedTab.app_id && r.about) root.expandedAbout = r.about
     }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         enabled: root.tabExpanded && !root.expandedAbout
         function onAppAboutJsonChanged() { root.takeExpandedAbout() }
     }
@@ -6442,7 +6640,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Collapse tab")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
     }
     // Open tab in new window: the tab in a window of its own.
     Component { id: tabWindowComponent; TabWindow {} }
@@ -6455,10 +6653,10 @@ Rectangle {
     // Reload tab: Teams renders the tab again (its own state goes).
     function reloadTabView(t) {
         if (t.kind === "StaticExtension") { if (channelFiles) channelFiles.reset() }
-        else if (t.kind === "ChannelPage" && webTabLoader.item) webTabLoader.item.reload()
-        else if (hostedTabLoader.item && hostedTabLoader.shown && hostedTabLoader.shown.id === t.id) hostedTabLoader.item.reload()
+        else if (t.kind === "ChannelPage" && webTabLoader.item) (webTabLoader.item as ChannelPageTab).reload()
+        else if (hostedTabLoader.item && hostedTabLoader.shown && hostedTabLoader.shown.id === t.id) (hostedTabLoader.item as WebApp).reload()
         // The Channel calendar: its week read again.
-        else if (t.app_id === calendarTabApp && channelCalendarLoader.item) channelCalendarLoader.item.load()
+        else if (t.app_id === calendarTabApp && channelCalendarLoader.item) (channelCalendarLoader.item as ChannelCalendarTab).load()
     }
 
     function channelFilesForTest() { return channelFiles }
@@ -6477,10 +6675,10 @@ Rectangle {
             teamId: root.teamId
             channelId: root.isChannel ? root.chatId : ""
             channelName: root.chatName
-            reply: filesBackend.channelFilesJson ? JSON.parse(filesBackend.channelFilesJson) : ({})
-            busy: filesBackend.channelFilesBusy
-            onLoad: (t, c, d, i) => filesBackend.channelFilesLoad(t, c, d, i)
-            onChange: (op, d, i, arg) => filesBackend.channelFilesChange(op, d, i, arg)
+            reply: Backends.files.channelFilesJson ? JSON.parse(Backends.files.channelFilesJson) : ({})
+            busy: Backends.files.channelFilesBusy
+            onLoad: (t, c, d, i) => Backends.files.channelFilesLoad(t, c, d, i)
+            onChange: (op, d, i, arg) => Backends.files.channelFilesChange(op, d, i, arg)
         }
     }
     // Shared: everything shared in this chat, from Teams' service
@@ -6492,7 +6690,7 @@ Rectangle {
         visible: wanted
         anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
         sourceComponent: ChatSharedTab {
-            ui: root.th; mainApi: backend; filesApi: filesBackend; chatApi: chatBackend
+            ui: root.th; mainApi: Backends.core; filesApi: Backends.files; chatApi: Backends.chat
             chatId: root.chatId
             canUpload: compose.filesAllowed && !root.readOnly && !root.composeDisabled
             shown: sharedPane.wanted
@@ -6550,7 +6748,7 @@ Rectangle {
             // A Page tab without a page: Teams makes it (yours, or one with
             // no maker named).
             create: !!webTabLoader.shown && !webTabLoader.shown.content_url
-                    && (root.newPageTabs.indexOf(webTabLoader.shown.id) >= 0 || !webTabLoader.shown.creator || webTabLoader.shown.creator === backend.userMri)
+                    && (root.newPageTabs.indexOf(webTabLoader.shown.id) >= 0 || !webTabLoader.shown.creator || webTabLoader.shown.creator === Backends.core.userMri)
             onPageCreated: root.reloadTabs()
         }
     }
@@ -6559,7 +6757,7 @@ Rectangle {
     // docs/spec/app-host.md), filling the tab under the channel's header.
     // A chat's own app tabs (another app added with "+") too.
     readonly property var hostedTab: channelTabs.find(t => t.name === tab && (t.kind === "Extension" || t.kind === "OneNote") && !!t.content_template) || null
-    function reloadTabs() { if (isChannel) appHostBackend.channelTabsLoad(teamId, chatId, chatName); else appHostBackend.chatTabsLoad(chatId) }
+    function reloadTabs() { if (isChannel) Backends.appHost.channelTabsLoad(teamId, chatId, chatName); else Backends.appHost.chatTabsLoad(chatId) }
     function hostedTabForTest() { return hostedTabLoader.item }
     function messageHostForTest() { return msgHost }
     Loader {
@@ -6606,7 +6804,7 @@ Rectangle {
         }
     }
     // A meeting chat's Attendance tab.
-    function attendanceViewForTest() { return attendanceTabLoader.item || (channelAttendanceLoader.item ? channelAttendanceLoader.item.children[0] : null) }
+    function attendanceViewForTest() { return attendanceTabLoader.item || (channelAttendanceLoader.item ? (channelAttendanceLoader.item as Item).children[0] : null) }
     Loader {
         id: attendanceTabLoader
         active: root.isMeetingChat && root.tab === "Attendance" && !!root.meeting
@@ -6653,7 +6851,7 @@ Rectangle {
             // parameters; Whiteboard's changeWhiteboardUrl is kept for it.
             meetingBoard: root.meeting ? { organizer: root.meeting.organizer_id || "", title: root.chatName, params: {
                 tabStart: Date.now(), correlation: root.newGuid(), initiator: root.meeting.organizer_id === root.myOid, meetingId: root.meetingIdB64,
-                user: root.myOid, tenant: backend.tenantId() || "" } } : null }
+                user: root.myOid, tenant: Backends.core.tenantId() || "" } } : null }
     }
     // The built-in chat tabs (docs/spec/chat-tabs.md). Notes: the chat's
     // Loop page under Teams' own header; Recap: drawn by Teams; Storyline:
@@ -6722,13 +6920,13 @@ Rectangle {
         onPicked: i => root.tabAction(entries[i].key, tab)
     }
     function tabAction(key, t) {
-        if (key === "copyLink") appHostBackend.copyTabLink(root.teamId, root.chatId, JSON.stringify(t))
-        else if (key === "goToWebsite") { if (t.website_url) backend.openExternal(t.website_url) }
+        if (key === "copyLink") Backends.appHost.copyTabLink(root.teamId, root.chatId, JSON.stringify(t))
+        else if (key === "goToWebsite") { if (t.website_url) Backends.core.openExternal(t.website_url) }
         else if (key === "renameTab") renameDialog.start(t)
         else if (key === "updateTab") root.updateTabRequested(t)
         else if (key === "removeTab") removeDialog.start(t)
-        else if (key === "moveLeft") appHostBackend.channelTabChange("left", root.teamId, root.chatId, t.id, "")
-        else if (key === "moveRight") appHostBackend.channelTabChange("right", root.teamId, root.chatId, t.id, "")
+        else if (key === "moveLeft") Backends.appHost.channelTabChange("left", root.teamId, root.chatId, t.id, "")
+        else if (key === "moveRight") Backends.appHost.channelTabChange("right", root.teamId, root.chatId, t.id, "")
         else if (key === "reloadTab") root.reloadTabView(t)
         else if (key === "expandTab") root.expandTab(t)
         else if (key === "popOut" || key === "popOutChannelPage") root.popOutTab(t)
@@ -6814,7 +7012,7 @@ Rectangle {
         function save() {
             if (error || saving) return
             saving = true
-            appHostBackend.channelTabChange("rename", root.teamId, root.chatId, tab.id, renameField.text.trim())
+            Backends.appHost.channelTabChange("rename", root.teamId, root.chatId, tab.id, renameField.text.trim())
         }
         onOpened: { renameField.forceActiveFocus(); renameField.cursorPosition = renameField.text.length }
         Item { width: 1; height: 20 }
@@ -6892,7 +7090,7 @@ Rectangle {
                 anchors.right: parent.right
                 label: removeDialog.removing ? qsTr("Removing") : qsTr("Remove")
                 enabled: !removeDialog.removing
-                onClicked: { removeDialog.removing = true; appHostBackend.channelTabChange("remove", root.teamId, root.chatId, removeDialog.tab.id, "") }
+                onClicked: { removeDialog.removing = true; Backends.appHost.channelTabChange("remove", root.teamId, root.chatId, removeDialog.tab.id, "") }
             }
         }
     }
@@ -6903,9 +7101,9 @@ Rectangle {
     function existingPageDialogForTest() { return existingPageDialog }
     // A tab change's outcome: close its dialog, or show Teams' failure text.
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onChannelTabResultChanged() {
-            const r = JSON.parse(appHostBackend.channelTabResult || "{}")
+            const r = JSON.parse(Backends.appHost.channelTabResult || "{}")
             if (r.op === "rename" && renameDialog.tab && r.tab === renameDialog.tab.id) {
                 if (r.ok) { if (root.tab === renameDialog.tab.name) root.tab = renameField.text.trim(); renameDialog.close() }
                 else { renameDialog.saving = false; renameDialog.failure = qsTr("Unable to save %1 tab configuration.").arg(renameDialog.tab.name) }
@@ -6955,10 +7153,10 @@ Rectangle {
     function tabActionForTest(name, key) { const t = root.channelTabs.find(x => x.name === name); if (t) root.tabAction(key, t); return t ? JSON.stringify({ website: t.website_url || "" }) : "" }
     function tabAboutForTest(name) { const t = root.channelTabs.find(x => x.name === name); if (t) aboutDialog.start(t); return !!t }
     function tabAboutCloseForTest() { aboutDialog.close() }
-    function tabAboutStateForTest() { return JSON.stringify({ visible: aboutDialog.visible, opened: aboutDialog.opened, w: aboutDialog.width, h: aboutDialog.height, json: (appHostBackend.appAboutJson || "").slice(0, 120) }) }
+    function tabAboutStateForTest() { return JSON.stringify({ visible: aboutDialog.visible, opened: aboutDialog.opened, w: aboutDialog.width, h: aboutDialog.height, json: (Backends.appHost.appAboutJson || "").slice(0, 120) }) }
     function tabDialogCloseForTest() { renameDialog.close(); removeDialog.close() }
     function tabDialogForTest(kind, name) { const t = root.channelTabs.find(x => x.name === name); if (!t) return false; if (kind === "rename") renameDialog.start(t); else removeDialog.start(t); return true }
-    function tabChangeForTest(op, name, arg) { const t = root.channelTabs.find(x => x.name === name); if (t) appHostBackend.channelTabChange(op, root.teamId, root.chatId, t.id, arg || ""); return !!t }
+    function tabChangeForTest(op, name, arg) { const t = root.channelTabs.find(x => x.name === name); if (t) Backends.appHost.channelTabChange(op, root.teamId, root.chatId, t.id, arg || ""); return !!t }
 
     // Participants (Teams' roster flyout, measured on winpc): "People (n)",
     // you first with "You" under your name, each 48 tall with a 32 px
@@ -7061,7 +7259,7 @@ Rectangle {
         }
         Rectangle {
             visible: participants.canAdd
-            x: 16.7; y: rows.y + rows.height + 7; width: 218; height: 0.67
+            x: 16.7; y: rows.y + rows.height + 7; width: 218; height: root.th.tableBorder
             color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000")
         }
         // Add people (chat-add-members): person-add at 24.3, the label at 60.3.
@@ -7100,7 +7298,7 @@ Rectangle {
     }
     AddPeopleDialog {
         id: addPeople
-        onAccepted: (people, days) => chatBackend.addChatMembers(JSON.stringify(people.map(p => p.mri)), days)
+        onAccepted: (people, days) => Backends.chat.addChatMembers(JSON.stringify(people.map(p => p.mri)), days)
     }
     function addPeopleForTest() { return addPeople }
     // Teams' remove-user-dialog: 600 wide, radius 8; the title 20/28
@@ -7156,7 +7354,7 @@ Rectangle {
         function confirm() {
             const m = member
             close()
-            if (m) chatBackend.removeChatMember(m.mri)
+            if (m) Backends.chat.removeChatMember(m.mri)
         }
     }
     function memberRemoveDialogForTest() { return memberRemoveDialog }
@@ -7164,9 +7362,8 @@ Rectangle {
     function wrapSelection(tag) { compose.wrapSelection(tag) }
     // Files picked to send with the next message (local paths).
     property var pendingFiles: []
-    // Attached files kept for the chats not open now ({draft chat: {chat,
-    // files}}), and the chat the open box's files upload for.
-    property var filesByChat: ({})
+    // The chat the open box's files upload for (TASK-0618; kept boxes
+    // below keep theirs).
     property string filesChat: ""
     // The box's files' uploads (Teams uploads as it attaches): {path:
     // {progress, done, error}}.
@@ -7176,6 +7373,68 @@ Rectangle {
         const out = {}
         for (const p of root.pendingFiles) { const u = all[(root.filesChat || root.chatId) + "\n" + p]; if (u) out[p] = u }
         return out
+    }
+    // The box's files are its chat's (TASK-0978): kept for it while another
+    // chat is open, back when you return (KeptBoxes, CloudAttach.kept: a
+    // cloud file still being read is finished there), never sent with the
+    // next chat's message as 0.6.0 and 0.6.1 did. (The same backends as the
+    // clip's.)
+    KeptBoxes {
+        id: keptBoxes
+        chats: firstClip.chats
+        session: firstClip.renderer
+        onForgotten: chat => cloudAttach.forget(chat)
+        // (Deleted or left while it's open: what its box holds goes now,
+        // so the box it leaves next is empty and the chat keeps nothing.)
+        onRemoved: chat => { if (root.draftChat && keptBoxes.belongs(String(root.draftChat), chat)) root.dropBox() }
+    }
+    /// What the box holds besides its draft, gone: its files and an app's
+    /// card (TASK-0956).
+    function dropBox() {
+        // (Their uploads stop too, as the box's Discard does, TASK-0618.)
+        for (const p of root.pendingFiles) root.chats.cancelAttachUpload(root.filesChat || root.chatId, p)
+        root.clearAttachments()
+        BoxCard.leave(compose)
+    }
+    // An app's card in the box (a poll picked here) is its chat's too, kept
+    // with its files (TASK-0956): 0.6.4 left it in the box, and the next
+    // chat's Send sent it there.
+    function leaveBox(chat) {
+        // (Their uploads go on, for the chat they were attached in:
+        // TASK-0618.)
+        const k = { chat: root.filesChat, files: root.pendingFiles, conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies, uploaded: root.uploaded }
+        k.card = BoxCard.leave(compose)
+        if (cloudAttach.leave(chat) || k.files.length || k.card) keptBoxes.keep(chat, k)
+        else keptBoxes.take(chat)
+        root.pendingFiles = []
+    }
+    function arriveBox(chat) {
+        cloudAttach.arrive(chat)
+        // (The box's files upload for the chat now open, TASK-0618.)
+        root.filesChat = root.chatId
+        const k = keptBoxes.take(chat)
+        if (k) BoxCard.arrive(compose, k.card)
+        if (!k || !k.files.length) { root.fileConflicts = ({}); root.reshared = ({}); root.keptCopies = ({}); root.uploaded = ({}); root.nextConflict() }
+        else {
+            root.fileConflicts = k.conflicts; root.reshared = k.reshared; root.keptCopies = k.keptCopies
+            root.uploaded = k.uploaded || ({})
+            root.pendingFiles = k.files
+            root.nextConflict()
+        }
+        // The files of a message to it that didn't go while no box showed
+        // it (TASK-1014).
+        const back = chat ? root.chats.takeReturnedFiles(chat) : ""
+        if (back) root.addReturnedFiles(JSON.parse(back))
+    }
+    /// A message's files that didn't go, back in the box after what it
+    /// holds (TASK-1014): those uploaded already go as their records on the
+    /// next Send, not uploaded again.
+    function addReturnedFiles(lines) {
+        const m = ReturnedFiles.merge({ files: root.pendingFiles, uploaded: root.uploaded, reshared: root.reshared, cloud: cloudAttach.pending },
+                                      lines, () => ++cloudAttach.seq)
+        root.uploaded = m.uploaded; root.reshared = m.reshared
+        root.pendingFiles = m.files
+        if (m.cloud.length) cloudAttach.pending = cloudAttach.pending.concat(m.cloud)
     }
     /// Drop what is attached but not sent (local files and cloud files).
     function clearAttachments() { pendingFiles = []; cloudAttach.clear(); dropLinked() }
@@ -7195,9 +7454,12 @@ Rectangle {
     /// What the backend sends: local paths, then "cloud:" and each read
     /// cloud file.
     function fileLines() {
-        return pendingFiles.map(p => root.reshared[p] ? "reshare:" + JSON.stringify({ id: root.reshared[p].id, path: p }) : p)
+        return pendingFiles.map(p => ReturnedFiles.lineFor(p, root.uploaded, root.reshared))
             .concat(cloudAttach.lines()).join("\n")
     }
+    /// Files uploaded for a message that didn't go (path: its record,
+    /// TASK-1014): sent as they are, not uploaded again.
+    property var uploaded: ({})
     // Teams free's compose box uploads a file as it is picked; when your
     // chat files already hold its name, the copy gets "name 1.ext" and the
     // yellow banner "Uploading a copy because a file with the same name is
@@ -7213,7 +7475,7 @@ Rectangle {
     readonly property string conflictTag: "conv-conflict-" + Math.floor(Math.random() * 1e9) + ":"
     function checkFileConflicts(paths) {
         if (!root.personal) return
-        for (const p of paths) filesBackend.driveAction(root.conflictTag + "personal_compose_conflict", "{}", JSON.stringify({ chat: root.chatId, path: p }))
+        for (const p of paths) Backends.files.driveAction(root.conflictTag + "personal_compose_conflict", "{}", JSON.stringify({ chat: root.chatId, path: p }))
     }
     // Conflicts closed with the banner's Close (their copies upload).
     property var keptCopies: ({})
@@ -7247,6 +7509,7 @@ Rectangle {
         if (Object.keys(fileConflicts).some(k => pendingFiles.indexOf(k) < 0)) fileConflicts = keep(fileConflicts)
         if (Object.keys(reshared).some(k => pendingFiles.indexOf(k) < 0)) reshared = keep(reshared)
         if (Object.keys(keptCopies).some(k => pendingFiles.indexOf(k) < 0)) keptCopies = keep(keptCopies)
+        if (Object.keys(uploaded).some(k => pendingFiles.indexOf(k) < 0)) uploaded = ReturnedFiles.only(uploaded, pendingFiles)
         if (conflictPath && pendingFiles.indexOf(conflictPath) < 0) nextConflict()
     }
     function fileConflictForTest() { return { path: root.conflictPath, conflicts: root.fileConflicts, reshared: root.reshared, lines: root.fileLines() } }
@@ -7292,7 +7555,7 @@ Rectangle {
     }
     BotCardActions {
         id: botCards
-        threadId: root.chatId; chatApi: chatBackend; appApi: backend
+        threadId: root.chatId; chatApi: Backends.chat; appApi: Backends.core
         onSend: text => root.send(text)
     }
     readonly property var cardOverrides: botCards.cardOverrides
@@ -7301,8 +7564,8 @@ Rectangle {
     /// messages in these languages" (Settings ▸ General ▸ Translation).
     function neverTranslate(code) {
         if (!code) return
-        const s = JSON.parse(settingsBackend.translationSettingsJson())
-        if (s.known.indexOf(code) < 0) settingsBackend.setSetting("translationKnown", JSON.stringify(s.known.concat([code])))
+        const s = JSON.parse(Backends.settings.translationSettingsJson())
+        if (s.known.indexOf(code) < 0) Backends.settings.setSetting("translationKnown", JSON.stringify(s.known.concat([code])))
     }
     function senderLabel(m) { return m.on_behalf_of ? m.on_behalf_of + " via " + (m.sender || "") : (m.sender || "") }
     function cardUpdated(id) { for (const k in root.cardOverrides) if (k.indexOf(id + ":") === 0) return true; return false }
@@ -7337,11 +7600,11 @@ Rectangle {
     property var cardPending: null
     readonly property string cardTag: "conv-card-" + Math.floor(Math.random() * 1e9) + ":"
     Connections {
-        target: backend
+        target: Backends.core
         function onThumbnailReady(url) { root.thumbsRev++ }
     }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, error) {
             if (op === root.detailsSharedTag + "s" + root.detailsSharedReq + ":chat_shared") {
                 if (error) { console.warn("chat details shared:", error); return }
@@ -7357,6 +7620,10 @@ Rectangle {
             if (op.startsWith(root.conflictTag)) {
                 const v = result ? JSON.parse(result) : {}
                 if (error) console.warn("compose file conflict:", error)
+                // (A file kept with its chat while another is open: its answer
+                // is kept with it.)
+                const away = v.older && v.chat !== root.chatId ? keptBoxes.boxes[v.chat] : null
+                if (away && away.files.indexOf(v.path) >= 0) away.conflicts = Object.assign({}, away.conflicts, { [v.path]: { copy: v.copy, older: v.older } })
                 if (!v.older || v.chat !== root.chatId || root.pendingFiles.indexOf(v.path) < 0) return
                 const c = Object.assign({}, root.fileConflicts); c[v.path] = { copy: v.copy, older: v.older }; root.fileConflicts = c
                 // (The newest conflict shows; the others follow it.)
@@ -7404,7 +7671,7 @@ Rectangle {
     }
     function lookUpCard(file) {
         if (root.personal) return
-        if (file.object_url) filesBackend.driveAction(root.cardTag + "card_item", "{}", JSON.stringify({ url: file.object_url }))
+        if (file.object_url) Backends.files.driveAction(root.cardTag + "card_item", "{}", JSON.stringify({ url: file.object_url }))
     }
     /// Teams' menu, its top-right under the ··· button.
     /// `gap`: room under the button (the viewer's menu sits 4 below it).
@@ -7420,14 +7687,14 @@ Rectangle {
     function setCardFavorite(file, on) {
         const known = root.cardItems[file.object_url]
         const site = file.site_url || (known && known.item ? known.item.sp_site : "")
-        filesBackend.driveAction(root.cardTag + "card_favorite", "{}", JSON.stringify({ url: file.object_url, site: site, name: file.name, on: on }))
+        Backends.files.driveAction(root.cardTag + "card_favorite", "{}", JSON.stringify({ url: file.object_url, site: site, name: file.name, on: on }))
     }
     function fileCardAct(file, label) {
-        if (label === "Open in Browser") { backend.openExternal(file.share_url || file.object_url); return }
-        if (label === "Download") { filesBackend.downloadFile(JSON.stringify(file)); return }
+        if (label === "Open in Browser") { Backends.core.openExternal(file.share_url || file.object_url); return }
+        if (label === "Download") { Backends.files.downloadFile(JSON.stringify(file)); return }
         if (label === "Favorite" || label === "Unfavorite") { root.setCardFavorite(file, label === "Favorite"); return }
         // Teams free copies the chat's link.
-        if (label === "Copy link" && root.personal) { backend.copyText(file.share_url || file.object_url); root.toastRequested({ text: qsTr("Link copied"), intent: "success" }); return }
+        if (label === "Copy link" && root.personal) { Backends.core.copyText(file.share_url || file.object_url); root.toastRequested({ text: qsTr("Link copied"), intent: "success" }); return }
         // Share and Copy link need the file's SharePoint address.
         const known = root.cardItems[file.object_url]
         if (!known) { root.cardPending = { file: file, label: label }; root.lookUpCard(file); return }
@@ -7488,38 +7755,43 @@ Rectangle {
         compose.storageFull = false
         root.checkFileConflicts(added)
     }
-    // Send what's in the compose box: text, files, or both.
-    function sendCompose() {
-        // The first link's preview goes with the message (Teams'
-        // properties.links), shown or removed.
-        chatBackend.setNextUrlPreview(compose.previewForSend())
-        chatBackend.setNextAppCard(compose.appCardForSend())
-        chatBackend.setNextLoop(compose.loopForSend())
-        if (root.popout) {
-            // A chat window sends to its own chat.
-            if (root.hasFiles) {
-                chatBackend.sendChatWindowFiles(root.chatId, root.fileLines(), root.plainText())
-                root.clearFiles()
-                // (The file message can't carry it: a Loop component in
-                // the box goes after the files, on its own.)
-                if (compose.loopForSend()) chatBackend.sendChatWindowMessage(root.chatId, "", "[]", "")
-            } else if (root.plainText().trim().length > 0 || compose.mediaInUse().length > 0 || compose.loop) {
-                // (A Loop component goes even with no text, as Teams'.)
-                chatBackend.sendChatWindowMessage(root.chatId, root.plainText().trim().length > 0 || compose.mediaInUse().length > 0 ? compose.formattedText() : "", JSON.stringify(compose.mediaInUse()), root.quoting ? JSON.stringify(root.quoting) : "")
-            }
-            // (The component goes with this message only.)
-            chatBackend.setNextLoop("")
-            if (compose.loop) compose.loopSent()
-            root.dropInflightLinks(); compose.clear()
-            root.quoting = null
-            compose.formatting = false
-            return
+    /// The box as Send takes it (ComposeSend.go): its text, HTML,
+    /// pictures, files, Loop component, link preview or app card, clip,
+    /// quote, delivery option, schedule and post fields.
+    function composeState() {
+        const c = compose.videoClip
+        return {
+            popout: root.popout, chatId: root.chatId,
+            hasFiles: root.hasFiles, fileLines: root.hasFiles ? root.fileLines() : "",
+            text: root.plainText(), formatted: compose.formattedText(),
+            media: compose.mediaInUse(), picturesLost: compose.picturesLost(), loop: !!compose.loop, loopJson: compose.loopForSend(),
+            appCardFromApp: !!(compose.appCard && compose.appCard.fromApp),
+            // (A files message carries no link preview or link card, and
+            // the box shows none beside files; an app's own card is
+            // refused at Send with files.)
+            preview: root.hasFiles ? "" : compose.previewForSend(),
+            appCard: root.hasFiles && !(compose.appCard && compose.appCard.fromApp) ? "" : compose.appCardForSend(),
+            clip: c ? { id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" } : null,
+            quoting: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt, postKept: root.postKept(),
+            post: compose.post && !root.hasFiles ? compose.postFields() : root.threadsLayout ? JSON.stringify({ threads: true, subject: compose.formatting ? compose.subject : "" }) : ""
         }
+    }
+    ComposeSend {
+        id: composeSend
+        chats: Backends.chat
+        onSendText: text => root.send(text)
+    }
+    function sendCompose() {
         if (root.threadRoot) {
             // A thread pane replies in its thread: in a Threads channel's
             // pane with its delivery option, Loop component, scheduled time
-            // and clip, as Teams' (TASK-0420).
-            if (!compose.sendAsReply(root.threadChannel, root.threadRoot, root.hasFiles ? root.fileLines().split("\n") : [], compose.sendTo === "channel")) return
+            // and clip, as Teams' (TASK-0420). (The box asks the backend's
+            // check before it lets go, as below.)
+            if (!compose.sendAsReply(root.threadChannel, root.threadRoot, root.hasFiles ? root.fileLines().split("\n") : [], compose.sendTo === "channel")) {
+                // (Kept in the box: its options in its draft too, TASK-0978.)
+                if (root.draftChat) { root.saveDraft(root.draftChat); composeSend.keepOptions(root.draftChat, root.composeState()) }
+                return
+            }
             root.clearFiles()
             root.dropInflightLinks()
             // Teams goes back to "thread only" after each reply.
@@ -7529,53 +7801,38 @@ Rectangle {
         }
         // A recorded clip goes once it is stored (Teams shows
         // "Processing..." until then).
-        if (compose.videoClip && !compose.videoClip.id) return
-        // Teams' tracked action: a message sent in a threads channel's main
-        // view (it ends the threads-layout banner).
-        if (root.threadsLayout && !root.pane) backend.recordEngagementAction("ThreadedChannelInteraction")
-        // (By the message's id: the backend quotes it as stored, TASK-0642.)
-        chatBackend.setReplyQuote(root.quoting ? root.quoting.message_id : "")
-        chatBackend.setNextImportance(compose.importance)
-        // A scheduled message goes to Teams' drafts instead (not with files).
-        chatBackend.setNextSchedule(compose.scheduleAt > 0 && !root.hasFiles ? String(Math.round(compose.scheduleAt)) : "")
-        compose.scheduleAt = 0
-        // A new channel post: Teams' subject, headline and banner colour.
-        chatBackend.setNextPost(compose.post && !root.hasFiles
-            ? compose.postFields() : root.threadsLayout ? JSON.stringify({ threads: true, subject: compose.formatting ? compose.subject : "" }) : "")
-        if (compose.videoClip) {
-            const c = compose.videoClip
-            chatBackend.sendWithClip(JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height }), input.getFormattedText(0, input.length), JSON.stringify(compose.mediaInUse()))
-            compose.videoClip = null
-        } else if (root.hasFiles) {
-            // Formatted text (or a mention) goes with the files as Teams
-            // HTML, as without files.
-            const fhtml = compose.formattedText()
-            if (root.plainText().trim() && /<(b|i|u|s|ul|ol|h[123]|hr|blockquote|pre|code|span|a|table)[ >]|margin-left/.test(fhtml)) chatBackend.sendFilesHtml(root.fileLines(), fhtml)
-            else chatBackend.sendFiles(root.fileLines(), root.plainText())
-            root.clearFiles()
-            // (The file message can't carry it: a Loop component in the
-            // box goes after the files, on its own.)
-            if (compose.loopForSend()) chatBackend.sendRich("")
-        } else if (compose.mediaInUse().length > 0) {
-            // Picked emoticons, GIFs and stickers go in Teams' own form.
-            chatBackend.sendRichMedia(input.getFormattedText(0, input.length), JSON.stringify(compose.mediaInUse()))
-        } else if (compose.loop || (compose.appCard && compose.appCard.fromApp)) {
-            // A Loop component goes as Teams' HTML (the text, then the
-            // FluidEmbedCard span), even with no text.
-            chatBackend.sendRich(root.plainText().trim().length > 0 ? compose.formattedText() : "")
-        } else if (root.plainText().trim().length > 0) {
-            // Formatted text goes as Teams HTML; plain text as before.
-            // Formatting goes as Teams HTML; plain text as before.
-            const html = compose.formattedText()
-            if (/<(b|i|u|s|ul|ol|h[123]|hr|blockquote|pre|code|span|a|table)[ >]|margin-left/.test(html)) chatBackend.sendRich(html)
-            else root.send(root.plainText())
-        }
+        if (!root.popout && compose.videoClip && !compose.videoClip.id) return
+        // Refused (the backend's check, asked before anything goes), the
+        // box keeps it all, with why (0.6.2).
+        const refused = composeSend.sendFrom({ current: root.composeState, sent: root.composeWent })
+        if (!refused) return
+        // Its quote, delivery option and schedule in its chat's draft too
+        // (saved first), or the box says the schedule stays only while the
+        // chat is open (TASK-0978).
+        if (!root.popout && root.draftChat) root.saveDraft(root.draftChat)
+        const lost = root.popout ? "" : composeSend.keepOptions(root.draftChat, root.composeState())
+        compose.showBanner(lost ? refused + " " + lost : refused, false, lost ? 6000 : 3000, false)
+    }
+    /// The box's message went (`path`, ComposeSend.plan's): the box is
+    /// emptied for the next. A clip's message carries no files, so the box
+    /// keeps its attached files for the next message (as main kept them).
+    function composeWent(path) {
+        if (root.hasFiles && path !== "clip") root.clearFiles()
+        // (The clip is the message's now.)
+        if (!root.popout) compose.videoClip = null
         // The component is the message's now: Teams names its file.
         if (compose.loop) compose.loopSent()
         root.dropInflightLinks(); compose.clear()
         root.quoting = null
         compose.formatting = false
+        // Its delivery option was this message's, in a chat's own window too
+        // (it sends it since 0.6.4): the next goes as usual.
         compose.importance = ""
+        if (root.popout) return
+        // Teams' tracked action: a message sent in a threads channel's main
+        // view (it ends the threads-layout banner).
+        if (root.threadsLayout && !root.pane) Backends.core.recordEngagementAction("ThreadedChannelInteraction")
+        compose.scheduleAt = 0
         compose.resetPost()
         root.posting = false
         root.composeSent()
@@ -7588,7 +7845,7 @@ Rectangle {
     // the preview (12 semibold) 15 after it, the date (12 semibold) at the
     // right, then ··· (View in chat, Unpin for everyone). Clicking it goes
     // to the message.
-    readonly property var pinnedBanner: chatBackend.pinnedJson ? JSON.parse(chatBackend.pinnedJson) : null
+    readonly property var pinnedBanner: Backends.chat.pinnedJson ? JSON.parse(Backends.chat.pinnedJson) : null
     function pinnedStamp(iso) {
         const d = new Date(iso), now = new Date()
         if (d.toDateString() === now.toDateString()) return root.th.time(d)
@@ -7641,7 +7898,7 @@ Rectangle {
             onPicked: i => {
                 if (items[i].key === "view") root.showMessage(root.pinnedBanner.id)
                 else if (items[i].key === "all") { root.detailsPaneOpen = true; root.pinnedSeeAll() }
-                else chatBackend.setMessagePinned(root.pinnedBanner.id, false)
+                else Backends.chat.setMessagePinned(root.pinnedBanner.id, false)
             }
         }
     }
@@ -7711,8 +7968,8 @@ Rectangle {
         // (Teams free's longer text wraps onto a second line.)
         height: visible ? Math.max(40, extText.implicitHeight + 16) : 0
         color: root.th.pick("#F0F0F0", "#2E2E2E", "#000000")
-        Rectangle { width: parent.width; height: 0.67; color: root.th.divider }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
         Text {
             id: extText
             x: 16; width: parent.width - 16 - 44; anchors.verticalCenter: parent.verticalCenter
@@ -7723,7 +7980,7 @@ Rectangle {
                 + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2167727\">" + qsTr("Learn more") + "</a>"
             font.family: root.th.font; font.pixelSize: 12
             color: root.th.text
-            onLinkActivated: link => backend.openExternal(link)
+            onLinkActivated: link => Backends.core.openExternal(link)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             Accessible.role: Accessible.StaticText
             Accessible.name: externalBanner.text
@@ -7760,11 +8017,11 @@ Rectangle {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: root.requestPreview ? previewHeight : parent.height - header.height
         onPreview: root.requestPreview = true
-        onAccept: { root.requestBusy = true; chatBackend.answerChatRequest(root.chatId, requestView.person.mri || "", "accept") }
-        onBlock: { root.requestBusy = true; chatBackend.answerChatRequest(root.chatId, requestView.person.mri || "", "block") }
+        onAccept: { root.requestBusy = true; Backends.chat.answerChatRequest(root.chatId, requestView.person.mri || "", "accept") }
+        onBlock: { root.requestBusy = true; Backends.chat.answerChatRequest(root.chatId, requestView.person.mri || "", "block") }
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         // (Recorded whichever chat is open by then.)
         function onChatRequestAnswered(chatId, action, ok) {
             if (chatId === root.chatId) root.requestBusy = false
@@ -7824,6 +8081,8 @@ Rectangle {
     }
     ComposeBox {
         id: compose
+        // (What Send sends from it, for the backend's check.)
+        sendPlan: () => root.threadRoot ? compose.replyPlan() : composeSend.plan(root.composeState())
         // Link previews: Optional connected experiences on, your messaging
         // policy allowing them, and not in your notes to self (work Teams;
         // Teams free previews links there too: testpc2, 2026-11-29).
@@ -7832,7 +8091,7 @@ Rectangle {
         // (Names a sent Loop component without a title.)
         chatTitle: root.chatTopic || root.chatName
         // Teams' "Saved draft": Discard or "Use this version".
-        onConflictResolved: useIt => { if (root.draftChat) { root.saveDraft(root.draftChat); chatBackend.resolveDraftConflict(root.draftChat, useIt) } }
+        onConflictResolved: useIt => { if (root.draftChat) { root.saveDraft(root.draftChat); Backends.chat.resolveDraftConflict(root.draftChat, useIt) } }
         // The app card's settings button: Settings ▸ Privacy (Teams).
         onAppCardSettingsRequested: root.openPrivacySettings()
         onAppCardPermissionsRequested: id => root.openAppDetails(id)
@@ -7844,6 +8103,10 @@ Rectangle {
         // bottom, or in the list's top card.
         y: atTop ? channelPosts.y + channelPosts.composerY : parent.height - height - bottomGap
         readonly property real bottomGap: post ? 27.7 : 6
+        // Room above it for 7.5rem of messages at least (Teams 26334's
+        // messagePaneLayout min-height): the box scrolls inside past that
+        // (TASK-0994).
+        maxHeight: post ? Infinity : parent.height - bottomGap - (externalBanner.visible ? externalBanner.y + externalBanner.height : header.y + header.height) - 75
         // Teams' post composer (a new channel post) lines up with the post
         // cards, 27.7 above the bottom.
         post: root.postsLayout && !root.threadRoot && !root.pane
@@ -7863,8 +8126,10 @@ Rectangle {
         threadSubject: root.threadsLayout
         tierWidth: root.width
         // Teams offers it in chats and channels and a Threads channel's
-        // thread pane (TASK-0420), not in your own chat.
-        scheduleAllowed: !root.isSelf && (root.threadPane || (!root.threadRoot && !root.pane))
+        // thread pane (TASK-0420), not in your own chat. Not in a chat's
+        // own window yet: its sends take no schedule (one from the chat's
+        // draft still shows there, to clear; Send refuses it).
+        scheduleAllowed: !root.isSelf && !root.popout && (root.threadPane || (!root.threadRoot && !root.pane))
         placeholder: root.composeDisabled ? root.composeDisabledText : root.threadRoot ? qsTr("Reply in thread") : root.threadsLayout ? qsTr("Message in %1").arg(root.chatName) : qsTr("Type a message")
         // Teams' "Replying to external participants." over the box of a
         // chat with someone on Teams free (dismissible), and no files there.
@@ -7926,6 +8191,7 @@ Rectangle {
             root.dropClip(compose)
             // (Nothing waits for it any more.)
             root.sendAfterClip = false
+            firstClip.cancel()
         }
         onClipRetry: root.retryClip(compose)
         onSettingsRequested: root.openChatSettings()
@@ -7957,7 +8223,8 @@ Rectangle {
         readonly property var atTeam: {
             const id = mentionChannel
             if (!id) return null
-            return (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => (t.channels || []).some(c => c.id === id)) || null
+            const teamsJson = Backends.chat.teamsJson
+            return (teamsJson ? JSON.parse(teamsJson) : []).find(t => (t.channels || []).some(c => c.id === id)) || null
         }
         channelMention: {
             if (!mentionChannel) return null
@@ -7984,7 +8251,8 @@ Rectangle {
             return general ? { id: general.id, name: t.name, groupId: t.id } : null
         }
         tagMentions: {
-            const all = chatBackend.teamTagsJson ? JSON.parse(chatBackend.teamTagsJson) : {}
+            const tagsJson = Backends.chat.teamTagsJson
+            const all = tagsJson ? JSON.parse(tagsJson) : {}
             return teamMention ? (all[teamMention.id] || []) : []
         }
         readonly property var roster: root.chatMembers
@@ -8006,6 +8274,22 @@ Rectangle {
         // A Loop component put in or taken out (a box with one keeps no
         // draft).
         onLoopChanged: draftSave.restart()
+        // Its quote, delivery option or schedule set or cleared: kept too
+        // (TASK-0997).
+        onImportanceChanged: draftSave.restart()
+        onScheduleAtChanged: draftSave.restart()
+        // A new post's fields (postFields: its subject, headline, banner,
+        // reply setting and other channels) set or cleared: kept too, so a
+        // quit before the next save of the text doesn't lose them
+        // (TASK-1024).
+        onSubjectChanged: draftSave.restart()
+        onHeadlineChanged: draftSave.restart()
+        onAnnouncementChanged: draftSave.restart()
+        onBannerThemeChanged: draftSave.restart()
+        onBannerImageChanged: draftSave.restart()
+        onReplyPermissionChanged: draftSave.restart()
+        onCrossPostChanged: draftSave.restart()
+        onCrossChannelsChanged: draftSave.restart()
         onLoopLinkRequested: (fileRef, fileName, scope, edit) => cloudAttach.openLoopLink(compose, fileRef, fileName, scope, edit)
     }
     // A channel meeting's Attendance view, over the channel (Teams leaves
@@ -8052,6 +8336,32 @@ Rectangle {
             onJoinMeeting: (url, title) => root.joinMeetingRequested(url, title)
             onOpenMeetingDetails: (url, start) => root.openMeetingPage(url, start)
         }
+    }
+    // Loading with nothing to show yet (a first visit, or a read waiting
+    // out the chat service's hold): a spinner in the middle of the pane,
+    // not an empty pane (TASK-1029). Only after 300 ms, so a quick load
+    // doesn't flash it; gone at once when the load ends. "Nothing shown"
+    // is what the pane draws: the list's rows in a chat or a Threads-layout
+    // channel (after annotate's filters); in a Posts-layout channel, whose
+    // list is hidden without rows, ChannelPosts draws its posts or, when a
+    // kept message makes none (a member change), its welcome: either one
+    // from the first message on.
+    readonly property bool loadWaiting: root.chatOpen && root.tab === "" && root.loadBusy && (root.postsLayout ? root.messages.length === 0 : list.count === 0) && root.loadError.length === 0
+    property bool loadSpinnerDue: false
+    onLoadWaitingChanged: if (!loadWaiting) loadSpinnerDue = false
+    Timer {
+        interval: 300
+        running: root.loadWaiting && !root.loadSpinnerDue
+        onTriggered: root.loadSpinnerDue = true
+    }
+    BusyIndicator {
+        objectName: "messagesLoading"
+        anchors.centerIn: root.postsLayout ? channelPosts : list
+        width: 32; height: 32
+        running: root.loadWaiting && root.loadSpinnerDue
+        visible: running
+        Accessible.role: Accessible.Indicator
+        Accessible.name: qsTr("Loading messages")
     }
     // Couldn't load: the cause, the automatic retry and Retry, over the
     // message list (a bar over a kept timeline, else in its middle).

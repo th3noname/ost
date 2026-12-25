@@ -90,7 +90,7 @@ QtObject {
                 else if (c === "refused") console.warn("RQ refused", JSON.stringify(needNewChat().refused), "composing", window.composing, "status", backend.statusText)
                 // (The form as chatBackend.newChatRefused leaves it, for a look
                 // without the service's 403: refused-show <mri> <name>.)
-                else if (c === "refused-show") { const sp = arg.indexOf(" "); window.newChatAsked = { people: [{ id: arg.slice(0, sp), name: arg.slice(sp + 1), mail: "" }], topic: "" }; window.newGroupMessage = JSON.stringify({ text: "OST TEST 389 refused look" }); chatBackend.newChatRefused() }
+                else if (c === "refused-show") { const sp = arg.indexOf(" "); newChatMessages.ask(arg.slice(0, sp), [{ id: arg.slice(0, sp), name: arg.slice(sp + 1), mail: "" }], "", JSON.stringify({ text: "OST TEST 389 refused look" })); chatBackend.newChatRefused(); chatBackend.newChatAnswered(arg.slice(0, sp), "", "refused") }
                 else if (c === "accept") chatBackend.answerChatRequest(conversation.chatId, (conversation.chatEntry || {}).inviter || "", "accept")
             }
         }

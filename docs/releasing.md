@@ -24,8 +24,13 @@ its files are signed and checked is in
      Unreleased (Added, Changed, Deprecated, Removed, Fixed, Security;
      entries by pull request, then task; duplicates once), empties
      Unreleased and deletes the fragments in
-     [changelog.d](../changelog.d/README.md). Read it through, then add
-     the release's summary and thanks above its sections by hand.
+     [changelog.d](../changelog.d/README.md). Read it through, then write
+     the release's summary by hand: one paragraph right under the
+     section's heading, above its first list or `###` heading, with any
+     thanks. It is required: the release page opens with it, and
+     release.yml's version job stops the release without one
+     (`node tools/ci/changelog-summary.mjs X.Y.Z HEAD` shows it, or says
+     what's missing).
      (`python3 tools/ci/changelog.py preview` shows the section first
      without changing anything.) CI refuses a version change while
      fragments are left.

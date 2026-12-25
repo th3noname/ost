@@ -791,8 +791,8 @@ Rectangle {
                                    text: chipPop.mode === "task" ? root.taskLine(clip.modelData) : root.mentionLine(clip.modelData) }
                             HoverHandler { id: cph; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { const md = chipPop.mode, mt = chipPop.m; chipPop.close(); root.openRecapOf(mt, md === "mention" ? "mentions" : "") } }
-                            Accessible.role: Accessible.Button; Accessible.name: clipText.text.replace(/<[^>]*>/g, "") }
-                        Rectangle { width: 312; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+                            Accessible.role: Accessible.Button; Accessible.name: root.th.plain(clipText.text) }
+                        Rectangle { width: 312; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
                     }
                 }
             }
@@ -1769,7 +1769,7 @@ Rectangle {
                                 TapHandler { enabled: !mrow.blocked; onTapped: { const p = genDialog.picked.filter(t => t !== mrow.modelData.threadId); if (!mrow.on) p.push(mrow.modelData.threadId); genDialog.picked = p } }
                                 Component.onCompleted: root.wantThumb(modelData.recording)
                                 Accessible.role: Accessible.CheckBox; Accessible.name: modelData.subject; Accessible.checked: on
-                                Rectangle { visible: mrow.index < grp.modelData.items.length - 1; width: parent.width; height: 0.67; anchors.bottom: parent.bottom; color: root.th.dividerSoft }
+                                Rectangle { visible: mrow.index < grp.modelData.items.length - 1; width: parent.width; height: root.th.tableBorder; anchors.bottom: parent.bottom; color: root.th.dividerSoft }
                             }
                         }
                     }

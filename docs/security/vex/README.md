@@ -31,7 +31,7 @@ and filter graph).
 
 | Package | Covered | Not covered, and why |
 |---|---|---|
-| AppImage, tarball, AUR `ost-bin` | The Ubuntu 26.04 packages they bundle, exactly as the release's `ost-<version>-bundled-libraries.cdx.json` lists them, the FFmpeg they build from its upstream release (`pkg:generic/ffmpeg@<version>`, [`build-ffmpeg.sh`](../../../desktop/packaging/build-ffmpeg.sh)), Qt's own binaries (`pkg:generic/qtbase@<version>` and the other modules, [`fetch-qt.sh`](../../../desktop/packaging/fetch-qt.sh)), and the Chromium in their QtWebEngine | The runtime's own components (no known vulnerabilities in OSV) |
+| AppImage, tarball, AUR `ost-bin` | The Ubuntu 26.04 packages they bundle, exactly as the release's `ost-<version>-bundled-libraries.cdx.json` lists them, the FFmpeg they build from its upstream release (`pkg:generic/ffmpeg@<version>`, [`build-ffmpeg.sh`](../../../desktop/packaging/build-ffmpeg.sh)), Qt's own binaries (`pkg:generic/qtbase@<version>` and the other modules, [`fetch-qt.sh`](../../../desktop/packaging/fetch-qt.sh)), and the Chromium in their QtWebEngine. That includes the OpenSSL 3 they carry for systems without one (`libssl3t64`), which AppRun uses only there | The runtime's own components (no known vulnerabilities in OSV) |
 | Flatpak | The Chromium in the QtWebEngine it bundles (Flathub's `io.qt.qtwebengine.BaseApp`; `pkg:generic/qt/qtwebengine` purls) | The KDE runtime, which Flathub ships and updates apart from OST |
 | .deb, .rpm | Nothing: they use the distribution's libraries, which the distribution's own security tracker covers | |
 | The crates in `ost-desktop` and `teams-cli` | Nothing here: the Dependency audit (cargo deny and cargo audit against RustSec) blocks any known-vulnerable crate, and OSV.dev listed none of the 508 crates in 0.5.0's SBOMs on 2026-12-09 | |
@@ -116,6 +116,22 @@ upstream releases:
 - **FFmpeg 9.1, built from upstream source:** 254 records, 6 affected, 50
   fixed in the release, 198 not affected (most of them in code the build
   doesn't compile).
+
+### The QtWebEngine part on 2026-12-22 (QtWebEngine 6.140.1, for 0.6.2)
+
+Only the QtWebEngine statements were regenerated, from v0.6.1's published SBOM
+with its QtWebEngine component moved to 6.140.1 (the one library this update
+changes; compared in its PR with the release dry run's own SBOM):
+the statements on the AppImage's QtWebEngine and on the Flatpak's were
+replaced by the new run's, and the rest (Ubuntu packages, Qt's other modules,
+FFmpeg) kept as above. A full run that day also found 92 new OSV records,
+88 of them FFmpeg's, not yet triaged; they wait for the next full refresh.
+
+- **QtWebEngine 6.140.1 (Chromium 158.0.8127.89 security level):** it lacks
+  190 Chromium fixes, and 171 of them affect OST (6.140.0: 458 and 341
+  then). Qt's own records: 8 not affected, CVE-2026-124750 fixed.
+- **The Flatpak's QtWebEngine 6.11.3:** 934 statements of its own (620
+  affected), besides the ones it shares with the AppImage's.
 
 ## How it's made and kept current
 

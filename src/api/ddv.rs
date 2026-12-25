@@ -50,16 +50,31 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// $XDG_CONFIG_HOME/ost/ddv.json (per device, beside desktop.json).
+/// $XDG_CONFIG_HOME/ost/ddv.json (per device, beside desktop.json); a
+/// harness run's in its own folder.
 fn state_path() -> Option<std::path::PathBuf> {
     #[cfg(test)]
     if let Some(p) = net_tests::state_path() {
         return Some(p);
     }
+    if let Some(own) = own_folder(std::env::var_os("OST_HARNESS_CONFIG")) {
+        return Some(own);
+    }
     std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
         .map(|b| b.join("ost").join("ddv.json"))
+}
+
+/// ddv.json in the run's own config folder (`dir`, OST_HARNESS_CONFIG,
+/// TASK-1047), never the device's: for a harness run, and for another
+/// account's window that a run started (no harness run, but isolated too).
+fn own_folder(dir: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
+    if !crate::api::harness_guard::config_isolated() {
+        return None;
+    }
+    dir.filter(|d| !d.is_empty())
+        .map(|d| std::path::PathBuf::from(d).join("ddv.json"))
 }
 
 /// The viewer's state (kept on this device, as Teams' host keeps it).

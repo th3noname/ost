@@ -14,3 +14,16 @@ export function joinThread(url) {
     try { t = decodeURIComponent(m[1]); } catch (e) { return ""; }
     return /^19:[^\s/@]+@thread\.(v2|tacv2|skype)$/.test(t) ? t : "";
 }
+
+/// The organizer a Teams meeting's join link names, "oid@tid" (its
+/// `context` {"Tid", "Oid"}), or "" when it names none. The meeting's collab
+/// object files its notes under the organizer in their own tenant
+/// (TASK-0936: an invitation's Add an agenda).
+export function joinOrganizer(url) {
+    const m = /[?&]context=([^&#]+)/.exec(String(url || ""));
+    if (!m) return "";
+    let c;
+    try { c = JSON.parse(decodeURIComponent(m[1].replace(/\+/g, " "))); } catch (e) { return ""; }
+    const id = v => typeof v === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
+    return c && id(c.Oid) && id(c.Tid) ? c.Oid.toLowerCase() + "@" + c.Tid.toLowerCase() : "";
+}

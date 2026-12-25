@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Window
 
@@ -841,7 +842,7 @@ Popup {
                         visible: !!row.modelData.image
                         x: 6; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20
                         sourceSize: Qt.size(40, 40); asynchronous: true; smooth: true
-                        source: row.modelData.image ? backend.appPicture(row.modelData.image) : ""
+                        source: row.modelData.image ? Backends.core.appPicture(row.modelData.image) : ""
                     }
                     FluentIcon {
                         visible: !!row.modelData.icon
@@ -858,7 +859,7 @@ Popup {
                         visible: !!row.modelData.image
                         x: 6; y: (parent.height - 20) / 2; width: 20; height: 20
                         sourceSize: Qt.size(40, 40)
-                        source: { backend.emoticonsVersion; return row.modelData.image ? backend.appPicture(row.modelData.image) : "" }
+                        source: { Backends.core.emoticonsVersion; return row.modelData.image ? Backends.core.appPicture(row.modelData.image) : "" }
                     }
                     FluentIcon {
                         visible: !root.viewStyle && (!row.modelData.icon || root.checkColumn || root.radioColumn) && !row.modelData.toggle && row.modelData.checked === true

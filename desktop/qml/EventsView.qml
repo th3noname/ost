@@ -46,6 +46,9 @@ Rectangle {
     id: root
     /// The window's theme, typed (one context lookup for the whole view).
     readonly property Theme th: theme
+    /// The web apps' profile (a context property; the Backends registry has
+    /// no member for it), read once for the view.
+    readonly property var webProfile: webAppsProfile
 
     // Qt WebEngine loaded ahead of this file's first web page, as soon as
     // the intent is known (TASK-0492): loading PinnedPlayerWeb.qml by its address
@@ -71,7 +74,7 @@ Rectangle {
     /// Pinned to the app bar: Teams keeps it in your app entitlements (read
     /// on load, written by Pin app and the save dialog's Pin the Events app);
     /// the device setting only remembers it for the bar until then.
-    property bool pinned: settingsBackend.setting("eventsAppPinned") === "true"
+    property bool pinned: Backends.settings.setting("eventsAppPinned") === "true"
     /// Custom range's From and To (Filters).
     property var customFrom: null
     property var customTo: null
@@ -102,7 +105,9 @@ Rectangle {
     /// window calls townhallAppAdded() once it saved.
     signal addTownhallApp(var app, string thread)
     signal townhallAppAdded()
-    property Item thAppsRef: null
+    /// Manage apps' card (its `apps` and `thread`), for the tests. (Untyped:
+    /// the card is a plain Item with properties of its own.)
+    property var thAppsRef: null
     function townhallAppsForTest() { return thAppsRef ? thAppsRef.apps : null }
     function townhallThreadForTest() { return thAppsRef ? thAppsRef.thread : "" }
     function uninstallTownhallAppForTest(a) { confirmTownhallUninstall(thAppsRef.thread, a); uninstallDialog.confirmed(); uninstallDialog.close() }
@@ -153,10 +158,10 @@ Rectangle {
     function call(kind, payload, cb) {
         const id = "events" + root.tag + ":" + (++seq)
         const p = Object.assign({}, pending); p[id] = cb; pending = p
-        backend.eventsRequest(kind, id, JSON.stringify(payload || {}))
+        Backends.core.eventsRequest(kind, id, JSON.stringify(payload || {}))
     }
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             const cb = root.pending[id]
             if (!cb) return
@@ -230,7 +235,7 @@ Rectangle {
     }
     function copyJoinDetails(ev) {
         call("joinDetails", { link: ev.update_link || "" }, v => {
-            if (v.error || !v.html) backend.copyText(joinDetails(ev)); else backend.copyHtml(v.html, joinDetails(ev))
+            if (v.error || !v.html) Backends.core.copyText(joinDetails(ev)); else Backends.core.copyHtml(v.html, joinDetails(ev))
             toast({ text: qsTr("Join details copied successfully"), intent: "success" })
         })
     }
@@ -350,7 +355,7 @@ Rectangle {
     }
     /// AI highlights are an AI feature: not while the organization's policy
     /// turns Copilot and AI off (TASK-0501).
-    readonly property bool aiAllowed: { try { return JSON.parse(settingsBackend.managedPolicyJson()).copilot !== false } catch (e) { return true } }
+    readonly property bool aiAllowed: { try { return JSON.parse(Backends.settings.managedPolicyJson()).copilot !== false } catch (e) { return true } }
     function generateHighlights(rec) {
         if (!root.aiAllowed) { hlError = qsTr("AI features are turned off by your organization."); return }
         if (!hl || !hl.loop || !rec) return
@@ -679,7 +684,7 @@ Rectangle {
         Rectangle {
             x: 12; y: 12; width: parent.width - 24; height: tc.imageHeight; radius: 16
             color: root.th.pick("#FAFAFA", "#141414", "#000000")
-            Image { anchors.centerIn: parent; width: 88; height: 88; source: { backend.emoticonsVersion; return backend.picture(root.cdn + tc.modelData.img) }
+            Image { anchors.centerIn: parent; width: 88; height: 88; source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + tc.modelData.img) }
                 asynchronous: true; fillMode: Image.PreserveAspectFit; sourceSize: Qt.size(176, 176) }
         }
         Text {
@@ -716,7 +721,7 @@ Rectangle {
             color: ec.modelData.primary_color || "#5B5FC7"
             Image {
                 anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true
-                source: { root.th.dark; backend.emoticonsVersion; return ec.modelData.promo_image ? backend.cardImage(ec.modelData.promo_image) : "" }
+                source: { root.th.dark; Backends.core.emoticonsVersion; return ec.modelData.promo_image ? Backends.core.cardImage(ec.modelData.promo_image) : "" }
             }
         }
         Text { x: 20; y: 131; width: parent.width - 40; textFormat: Text.PlainText; text: ec.modelData.title; elide: Text.ElideRight; font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
@@ -820,7 +825,7 @@ Rectangle {
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Registered")
             }
             Btn { height: 23.3; width: 24; outlined: true; icon: "link-16"; text: ""; pad: 2
-                  onClicked: { backend.copyText(ec.modelData.site_url || ec.modelData.join_url); root.toast({ text: qsTr("Copied"), intent: "success" }) }
+                  onClicked: { Backends.core.copyText(ec.modelData.site_url || ec.modelData.join_url); root.toast({ text: qsTr("Copied"), intent: "success" }) }
                   Accessible.name: qsTr("Copy event page link") }
         }
         // Joinable (5 minutes before the start to the end): Join (64 x 23,
@@ -829,7 +834,7 @@ Rectangle {
             visible: ec.joinable
             x: 20; y: 261; spacing: 8
             Btn { height: 23; width: 64; primary: true; icon: "video-16"; text: qsTr("Join"); fontSize: 12; pad: 8; onClicked: root.joinEvent(ec.modelData.join_url, ec.modelData.title, ec.modelData.start, ec.modelData.end) }
-            Btn { height: 23; width: 24; outlined: true; icon: "link-16"; text: ""; pad: 2; onClicked: { backend.copyText(ec.modelData.site_url || ec.modelData.join_url); root.toast({ text: qsTr("Copied"), intent: "success" }) }
+            Btn { height: 23; width: 24; outlined: true; icon: "link-16"; text: ""; pad: 2; onClicked: { Backends.core.copyText(ec.modelData.site_url || ec.modelData.join_url); root.toast({ text: qsTr("Copied"), intent: "success" }) }
                   Accessible.name: qsTr("Copy event page link") }
             Btn {
                 id: cardJoinMore
@@ -1247,7 +1252,7 @@ Rectangle {
                             text: (registerDialog.terms.split("<0>")[1] || "").split("</0>")[0]; font.underline: termsHover.hovered
                             font.family: root.th.font; font.pixelSize: 14; color: root.th.pick("#4F52B2", "#7F85F5", "#FFFF00")
                             HoverHandler { id: termsHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: backend.openExternal("https://go.microsoft.com/fwlink/?linkid=2210903") }
+                            TapHandler { onTapped: Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2210903") }
                             Accessible.role: Accessible.Link; Accessible.name: text
                         }
                         Text { visible: text !== ""; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: registerDialog.terms.split("</0>")[1] || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
@@ -1289,7 +1294,7 @@ Rectangle {
                 Image {
                     x: (parent.width - 192) / 2; y: 40; width: 192; height: 192; asynchronous: true
                     sourceSize: Qt.size(384, 384); fillMode: Image.PreserveAspectFit
-                    source: { backend.emoticonsVersion; return backend.picture("https://teams.public.onecdn.static.microsoft/teams-modular-packages/hashed-assets/7f12bffeb0847f995f97e987b0aa6ee1.png") }
+                    source: { Backends.core.emoticonsVersion; return Backends.core.picture("https://teams.public.onecdn.static.microsoft/teams-modular-packages/hashed-assets/7f12bffeb0847f995f97e987b0aa6ee1.png") }
                 }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; y: 248; text: qsTr("You're registered!"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: root.th.text }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; y: 292; textFormat: Text.PlainText; text: qsTr("We sent a confirmation email to %1.").arg(registerDialog.me.email || "")
@@ -1424,7 +1429,7 @@ Rectangle {
                 visible: tabPage.empty && (root.tab === "manage" ? !!root.manageData : !!root.discoverData)
                 width: parent.width
                 Item { width: 1; height: root.tab === "discover" ? 24 : 0 }
-                Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { backend.emoticonsVersion; return backend.picture(root.cdn + "v2/calendar-add-l-standard.svg") }
+                Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + "v2/calendar-add-l-standard.svg") }
                     sourceSize: Qt.size(256, 256); asynchronous: true }
                 Item { width: 1; height: 16 }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("No events have been scheduled yet"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: root.th.text }
@@ -1515,7 +1520,7 @@ Rectangle {
                     y: 24; width: parent.width; height: 176; radius: 24
                     color: root.th.pick("#F5F5F5", "#292929", "#000000"); border.color: root.th.stroke; border.width: 1
                     Image { x: 24; anchors.verticalCenter: parent.verticalCenter; width: 128; height: 128; asynchronous: true
-                            source: { backend.emoticonsVersion; return backend.picture(root.cdn + "webp/128/archive-" + (root.th.dark || root.th.highContrast ? "d" : "l") + "-standard-128x128.webp") } }
+                            source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + "webp/128/archive-" + (root.th.dark || root.th.highContrast ? "d" : "l") + "-standard-128x128.webp") } }
                     Column { x: 24 + 128 + 30; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 24; spacing: 0
                         Text { text: qsTr("Manage immersive collections"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
                         Item { width: 1; height: 4 }
@@ -1591,7 +1596,7 @@ Rectangle {
     Timer { id: collTimer; interval: 1000; property string cid: ""; property int n: 0
             function again(id, k) { cid = id; n = k + 1; restart() }
             onTriggered: root.pollCollection(cid, n) }
-    readonly property bool imOwner: !!collectionPeople && (collectionPeople.owners || []).some(o => o.id === backend.userOid)
+    readonly property bool imOwner: !!collectionPeople && (collectionPeople.owners || []).some(o => o.id === Backends.core.userOid)
     Flickable {
         id: collPage
         visible: root.page === "collections" || root.page === "collection"
@@ -1614,7 +1619,7 @@ Rectangle {
                     Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Immersive Events will remain available and supported through April 2027. If your organization uses Immersive Events, please review future event plans and watch for additional guidance."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     Text { text: qsTr("Learn more"); font.family: root.th.font; font.pixelSize: 14; color: root.th.brandForeground1; font.underline: true
                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                           TapHandler { onTapped: backend.openExternal("https://aka.ms/ImmersiveUpdate") }
+                           TapHandler { onTapped: Backends.core.openExternal("https://aka.ms/ImmersiveUpdate") }
                            Accessible.role: Accessible.Link; Accessible.name: qsTr("Learn more about the Immersive Events update (opens in new tab)") } }
                 Btn { anchors.right: parent.right; anchors.rightMargin: 8; y: 8; icon: "dismiss-20"; text: ""; pad: 6; Accessible.name: qsTr("Dismiss"); onClicked: root.retirementDismissed = true }
             }
@@ -1638,7 +1643,7 @@ Rectangle {
                 width: parent.width; spacing: 8
                 Item { width: 1; height: 160 }
                 Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; asynchronous: true
-                        source: { backend.emoticonsVersion; return backend.picture(root.cdn + "webp/128/folder-favorite-" + (root.th.dark || root.th.highContrast ? "d" : "l") + "-standard-128x128.webp") } }
+                        source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + "webp/128/folder-favorite-" + (root.th.dark || root.th.highContrast ? "d" : "l") + "-standard-128x128.webp") } }
                 Item { width: 1; height: 8 }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(600, parent.width); horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                        text: qsTr("You don’t have any immersive collections"); font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.th.text }
@@ -1695,7 +1700,7 @@ Rectangle {
                     width: parent.width; spacing: 16
                     Item { width: 1; height: 60 }
                     Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; asynchronous: true
-                            source: { backend.emoticonsVersion; return backend.picture(root.cdn + "webp/128/design-from-scratch-" + (root.th.dark || root.th.highContrast ? "d" : "l") + "-standard-128x128.webp") } }
+                            source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + "webp/128/design-from-scratch-" + (root.th.dark || root.th.highContrast ? "d" : "l") + "-standard-128x128.webp") } }
                     Text { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(600, parent.width); horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                            text: qsTr("You don't have any immersive templates in this collection yet. You can create a template from any immersive event."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 }
@@ -1773,7 +1778,7 @@ Rectangle {
                                                     v => { if (!v.error) root.call("collectionPeople", { id: root.collection.collection.id }, p => { if (!p.error) root.collectionPeople = p }) })
                         Accessible.name: qsTr("Role")
                     }
-                    Btn { visible: !ct.owners && (root.imOwner || collPerson.modelData.id === backend.userOid); anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
+                    Btn { visible: !ct.owners && (root.imOwner || collPerson.modelData.id === Backends.core.userOid); anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                           icon: "dismiss-20"; text: ""; pad: 6; Accessible.name: qsTr("Remove %1").arg(collPerson.modelData.displayName); onClicked: collRemove.openFor(collPerson.modelData) }
                 }
                 Rectangle { visible: collPerson.index < ct.people.length - 1; width: parent.width; height: 1; color: root.th.divider } } }
@@ -2084,7 +2089,7 @@ Rectangle {
             Column {
                 visible: !!root.savedTemplates && root.savedTemplates.length === 0
                 width: parent.width; spacing: 16
-                Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { backend.emoticonsVersion; return backend.picture(root.cdn + "v2/document-add-l-standard.svg") }
+                Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + "v2/document-add-l-standard.svg") }
                     sourceSize: Qt.size(256, 256); asynchronous: true }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Save an event as a template and it will show up here."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             }
@@ -2100,7 +2105,7 @@ Rectangle {
                         Rectangle {
                             x: 12; y: 12; width: parent.width - 24; height: 108; radius: 16; clip: true; color: "#5B5FC7"
                             Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true
-                                    source: { backend.emoticonsVersion; return tcard.modelData.promo ? backend.cardImage(tcard.modelData.promo) : "" } }
+                                    source: { Backends.core.emoticonsVersion; return tcard.modelData.promo ? Backends.core.cardImage(tcard.modelData.promo) : "" } }
                         }
                         Text { x: 20; y: 130; width: parent.width - 40; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.name; font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
                         Text { x: 20; y: 158; width: parent.width - 40; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.description || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
@@ -2292,7 +2297,7 @@ Rectangle {
                             id: formStep
                             required property var modelData
                             width: (formCol.width - 50 - 32) / 3; height: 64
-                            Image { width: 64; height: 64; source: { backend.emoticonsVersion; return backend.picture(root.cdn + formStep.modelData[0]) }
+                            Image { width: 64; height: 64; source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + formStep.modelData[0]) }
                                 sourceSize: Qt.size(128, 128); asynchronous: true }
                             Text { x: 80; width: parent.width - 80; textFormat: Text.PlainText; text: formStep.modelData[1]; font.family: root.th.font; font.pixelSize: 16; color: root.th.text }
                             Text { x: 80; y: 30; width: parent.width - 80; textFormat: Text.PlainText; text: formStep.modelData[2]; wrapMode: Text.Wrap; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textStrong }
@@ -2476,7 +2481,7 @@ Rectangle {
                     Label { text: qsTr("Send invites as") }
                     Item { width: 1; height: 12 }
                     Rectangle { width: parent.width; height: 32; radius: 4; color: root.th.input; border.color: root.th.stroke; border.width: 1
-                        Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("%1 on behalf of %2").arg(backend.userName).arg(nameField.text.trim() || qsTr("New event")); font.family: root.th.font; font.pixelSize: 14; color: root.th.text } }
+                        Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("%1 on behalf of %2").arg(Backends.core.userName).arg(nameField.text.trim() || qsTr("New event")); font.family: root.th.font; font.pixelSize: 14; color: root.th.text } }
                     Text { text: qsTr("Invites sent from Event mailbox. Co-organizers have full access to manage the event."); font.family: root.th.font; font.pixelSize: 12; color: root.th.text; height: 16 }
                     Item { width: 1; height: 16 }
                     Label { text: qsTr("Organizers") }
@@ -2484,8 +2489,8 @@ Rectangle {
                     Rectangle {
                         height: 32; radius: 16; width: orgRow.implicitWidth + 10; color: root.th.pick("#F5F5F5", "#292929", "#000000")
                         Row { id: orgRow; x: 2; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                            Avatar { size: 28; name: backend.userName; photoId: backend.userMri }
-                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: backend.userName; font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong } }
+                            Avatar { size: 28; name: Backends.core.userName; photoId: Backends.core.userMri }
+                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: Backends.core.userName; font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong } }
                     }
                     Item { width: 1; height: 16 }
                     Label { text: qsTr("Co-organizers") }
@@ -2839,7 +2844,7 @@ Rectangle {
             visible: eventPage.draft
             x: eventPage.x0; y: 16; width: eventPage.w; height: visible ? 119 : 0; radius: 16
             color: root.th.pick("#F5F5F5", "#292929", "#000000"); border.color: root.th.divider; border.width: 1
-            Image { x: 28; anchors.verticalCenter: parent.verticalCenter; width: 52; height: 52; source: { backend.emoticonsVersion; return backend.picture(root.cdn + "webp/128/editor-l-standard-128x128.webp") }
+            Image { x: 28; anchors.verticalCenter: parent.verticalCenter; width: 52; height: 52; source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + "webp/128/editor-l-standard-128x128.webp") }
                 asynchronous: true; sourceSize: Qt.size(104, 104) }
             Text { x: 85; y: 24; width: parent.width - 120; text: qsTr("This event is a draft. Publish when you’re ready to share with attendees."); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text; elide: Text.ElideRight }
             Text { x: 85; y: 50; width: parent.width - 300; wrapMode: Text.Wrap; text: qsTr("Only organizers and presenters you’ve invited can view this event. Organizers have permission to make edits."); font.family: root.th.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: root.th.text }
@@ -2913,7 +2918,7 @@ Rectangle {
                         width: parent.width; height: 215; radius: 16; clip: true
                         color: eventPage.ev.primary_color || "#5B5FC7"
                         Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true
-                                source: { backend.emoticonsVersion; return eventPage.ev.promo_image ? backend.cardImage(eventPage.ev.promo_image) : "" } }
+                                source: { Backends.core.emoticonsVersion; return eventPage.ev.promo_image ? Backends.core.cardImage(eventPage.ev.promo_image) : "" } }
                         // Edit event banner (40 px round, 24 from the top right).
                         Rectangle {
                             visible: eventPage.organizer && !root.previewOn && !eventPage.canceled
@@ -3048,7 +3053,7 @@ Rectangle {
                                 required property var modelData
                                 required property int index
                                 x: 21; y: 63 + index * 48; width: thApps.width - 42; height: 32
-                                Image { width: 32; height: 32; source: { backend.emoticonsVersion; return backend.appPicture(thAppRow.modelData.icon || "") }
+                                Image { width: 32; height: 32; source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(thAppRow.modelData.icon || "") }
                                     asynchronous: true; sourceSize.width: 64; sourceSize.height: 64; fillMode: Image.PreserveAspectFit; smooth: true }
                                 Text { x: 44; width: (thApps.anyAdded ? 192 : 228) - 44; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: thAppRow.modelData.name; elide: Text.ElideRight; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                                 Text {
@@ -3157,7 +3162,7 @@ Rectangle {
                             width: parent.width; spacing: 16
                             Item { width: 1; height: 40 }
                             Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("When attendees RSVP or register, they'll show up here."); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
-                            Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { backend.emoticonsVersion; return backend.picture(root.cdn + (root.th.dark || root.th.highContrast ? "v2/people-d-standard.svg" : "v2/people-l-standard.svg")) }
+                            Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + (root.th.dark || root.th.highContrast ? "v2/people-d-standard.svg" : "v2/people-l-standard.svg")) }
                                 sourceSize: Qt.size(256, 256); asynchronous: true }
                             Item { width: 1; height: 40 }
                         }
@@ -3300,8 +3305,8 @@ Rectangle {
                         readonly property string player: root.hl && root.hl.player ? root.hl.player : ""
                         // (Its file again each time it's made: a Loader's
                         // initial properties serve one load only.)
-                        Component.onCompleted: if (active) setSource("PinnedPlayerWeb.qml", { player: player, webProfile: webAppsProfile, backend: backend })
-                        onActiveChanged: if (active) setSource("PinnedPlayerWeb.qml", { player: player, webProfile: webAppsProfile, backend: backend }); else source = ""
+                        Component.onCompleted: if (active) setSource("PinnedPlayerWeb.qml", { player: player, webProfile: root.webProfile, backend: Backends.core })
+                        onActiveChanged: if (active) setSource("PinnedPlayerWeb.qml", { player: player, webProfile: root.webProfile, backend: Backends.core }); else source = ""
                         Binding { target: hlPlayer.item; property: "player"; value: hlPlayer.player; when: hlPlayer.status === Loader.Ready }
                     }
                 }
@@ -3326,7 +3331,7 @@ Rectangle {
                     visible: !hlTab.has
                     width: parent.width
                     Item { width: 1; height: 32 }
-                    Image { anchors.horizontalCenter: parent.horizontalCenter; width: 157; height: 128; source: { backend.emoticonsVersion; return backend.picture(root.cdn + "v2/ai-video-record-l-standard.svg") }
+                    Image { anchors.horizontalCenter: parent.horizontalCenter; width: 157; height: 128; source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + "v2/ai-video-record-l-standard.svg") }
                         sourceSize: Qt.size(314, 256); asynchronous: true }
                     Item { width: 1; height: 24 }
                     Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("No AI highlights yet"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: root.th.text }
@@ -3432,7 +3437,7 @@ Rectangle {
             id: joinMenu
             items: [{ key: "link", label: qsTr("Copy join link"), icon: "copy-20" }, { key: "details", label: qsTr("Copy join details"), icon: "text-align-justify-20" }]
             onPicked: i => {
-                if (items[i].key === "link") { backend.copyText(eventPage.ev.join_url); root.toast({ text: qsTr("Join link copied successfully"), intent: "success" }) }
+                if (items[i].key === "link") { Backends.core.copyText(eventPage.ev.join_url); root.toast({ text: qsTr("Join link copied successfully"), intent: "success" }) }
                 else root.copyJoinDetails(eventPage.ev)
             }
         }
@@ -3641,7 +3646,7 @@ Rectangle {
                 t = v
                 edSubject.text = v.subject || ""; edSender.text = v.senderName || ""
                 // (Sanitized again after the token chips go in: TASK-0582.)
-                edBody.text = ""; edRich.importHtml(backend.safeRichHtml(toEditor(v.body || "")), root.th.text)
+                edBody.text = ""; edRich.importHtml(Backends.core.safeRichHtml(toEditor(v.body || "")), root.th.text)
             })
         }
         function bodyHtml() { return fromEditor(edRich.exportHtml()) }
@@ -3713,7 +3718,7 @@ Rectangle {
                         Rectangle {
                             width: parent.width; height: Math.round(width * 0.25); radius: 4; clip: true
                             color: root.th.pick("#F0F0F0", "#1F1F1F", "#000000"); border.color: root.th.divider; border.width: 1
-                            Image { anchors.fill: parent; anchors.margins: 1; fillMode: Image.PreserveAspectCrop; source: { backend.emoticonsVersion; return emailEditor.th.promoImage ? backend.cardImage(emailEditor.th.promoImage) : "" }
+                            Image { anchors.fill: parent; anchors.margins: 1; fillMode: Image.PreserveAspectCrop; source: { Backends.core.emoticonsVersion; return emailEditor.th.promoImage ? Backends.core.cardImage(emailEditor.th.promoImage) : "" }
                                 asynchronous: true; visible: status === Image.Ready }
                             Text { anchors.centerIn: parent; visible: !emailEditor.th.promoImage; text: qsTr("No banner image"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                         } }
@@ -3722,7 +3727,7 @@ Rectangle {
                         Rectangle {
                             width: 50; height: 50; radius: 4; clip: true
                             color: root.th.pick("#F0F0F0", "#1F1F1F", "#000000"); border.color: root.th.divider; border.width: 1
-                            Image { anchors.fill: parent; anchors.margins: 1; fillMode: Image.PreserveAspectFit; source: { backend.emoticonsVersion; return emailEditor.th.logoImage ? backend.cardImage(emailEditor.th.logoImage) : "" }
+                            Image { anchors.fill: parent; anchors.margins: 1; fillMode: Image.PreserveAspectFit; source: { Backends.core.emoticonsVersion; return emailEditor.th.logoImage ? Backends.core.cardImage(emailEditor.th.logoImage) : "" }
                                 asynchronous: true; visible: status === Image.Ready }
                             Text { anchors.centerIn: parent; visible: !emailEditor.th.logoImage; text: qsTr("No logo"); font.family: root.th.font; font.pixelSize: 10; color: root.th.textSecondary }
                         } }
@@ -3798,12 +3803,12 @@ Rectangle {
                     Rectangle {
                         width: parent.width; height: Math.round(width / 3); radius: 4; clip: true
                         color: "transparent"; border.color: emailEditor.th.promoImage ? "transparent" : root.th.stroke; border.width: 1
-                        Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; source: { backend.emoticonsVersion; return emailEditor.th.promoImage ? backend.cardImage(emailEditor.th.promoImage) : "" }
+                        Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; source: { Backends.core.emoticonsVersion; return emailEditor.th.promoImage ? Backends.core.cardImage(emailEditor.th.promoImage) : "" }
                             asynchronous: true }
                         Text { anchors.centerIn: parent; visible: !emailEditor.th.promoImage; horizontalAlignment: Text.AlignHCenter; text: qsTr("Event Banner Image\n(Appears here in actual email)"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                     }
-                    Image { visible: !!emailEditor.th.logoImage; width: 50; height: 50; fillMode: Image.PreserveAspectFit; source: { backend.emoticonsVersion; return emailEditor.th.logoImage ? backend.cardImage(emailEditor.th.logoImage) : "" } }
-                    Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.RichText; text: backend.safeRichHtml(emailEditor.sample(emailEditor.t ? emailEditor.t.body : ""))
+                    Image { visible: !!emailEditor.th.logoImage; width: 50; height: 50; fillMode: Image.PreserveAspectFit; source: { Backends.core.emoticonsVersion; return emailEditor.th.logoImage ? Backends.core.cardImage(emailEditor.th.logoImage) : "" } }
+                    Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.RichText; text: Backends.core.safeRichHtml(emailEditor.sample(emailEditor.t ? emailEditor.t.body : ""))
                            font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.RichText; text: emailEditor.t ? (emailEditor.t.footer || "") : ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                     Row { spacing: 6
@@ -3930,13 +3935,13 @@ Rectangle {
             open()
             root.call("theme", { id: root.current.id }, v => { if (!v.error) { th = v; color = v.primaryColor || "#8C5BD2" } })
         }
-        readonly property string coverSource: { backend.emoticonsVersion; return coverFile ? coverFile : (th.promoImage ? backend.cardImage(th.promoImage) : "") }
-        readonly property string logoSource: { backend.emoticonsVersion; return logoFile ? logoFile : (th.logoImage ? backend.cardImage(th.logoImage) : "") }
+        readonly property string coverSource: { Backends.core.emoticonsVersion; return coverFile ? coverFile : (th.promoImage ? Backends.core.cardImage(th.promoImage) : "") }
+        readonly property string logoSource: { Backends.core.emoticonsVersion; return logoFile ? logoFile : (th.logoImage ? Backends.core.cardImage(th.logoImage) : "") }
         property string pickFor: ""
         function pick(which) { pickFor = which; brandFile.open() }
         function picked(url) {
             if (!/\.(png|jpe?g)$/i.test(url)) { error = qsTr("Choose a PNG or JPG file."); return }
-            const size = backend.fileSize(url)
+            const size = Backends.core.fileSize(url)
             if (size > 5 * 1024 * 1024) { error = qsTr("Choose a file smaller than %1 MB. ").arg(5); return }
             error = ""
             cropSource = url; view = pickFor
@@ -3948,7 +3953,7 @@ Rectangle {
             const which = view
             const n = ++savedSeq
             // (OST's private cache folder, not the shared /tmp.)
-            const out = backend.capturePath("branding-" + which + "-" + n + ".jpg")
+            const out = Backends.core.capturePath("branding-" + which + "-" + n + ".jpg")
             if (!out) { error = qsTr("Couldn't save the picture."); return }
             const scale = cropImg.sourceSize.width > 0 ? cropImg.sourceSize.width / cropImg.paintedWidth : 1
             cropBox.grabToImage(r => {
@@ -4143,7 +4148,7 @@ Rectangle {
             Rectangle {
                 width: parent.width; height: 219; radius: 8; clip: true; color: templateDialog.ev.primary_color || "#5B5FC7"
                 Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true
-                        source: { backend.emoticonsVersion; return templateDialog.ev.promo_image ? backend.cardImage(templateDialog.ev.promo_image) : "" } }
+                        source: { Backends.core.emoticonsVersion; return templateDialog.ev.promo_image ? Backends.core.cardImage(templateDialog.ev.promo_image) : "" } }
             }
             Item { width: 1; height: 20 }
             Row { spacing: 2
@@ -4256,13 +4261,13 @@ Rectangle {
                         width: 416; height: 142; radius: 8; color: ih.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke; border.width: 1
                         Row { x: 16; y: 18; spacing: 6
                             Repeater { model: integ.modelData.icons || []
-                                Image { required property var modelData; width: 28; height: 28; source: { backend.emoticonsVersion; return backend.picture(modelData) }
+                                Image { required property var modelData; width: 28; height: 28; source: { Backends.core.emoticonsVersion; return Backends.core.picture(modelData) }
                                     sourceSize: Qt.size(56, 56); asynchronous: true } } }
                         FluentIcon { x: parent.width - 39; y: 18; name: "open-20"; size: 20; color: root.th.text }
                         Text { x: 16; y: 52; width: parent.width - 32; elide: Text.ElideRight; textFormat: Text.PlainText; text: integ.modelData.name; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                         Text { x: 16; y: 78; width: parent.width - 32; wrapMode: Text.Wrap; maximumLineCount: 3; textFormat: Text.PlainText; text: integ.modelData.description; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textSecondary }
                         HoverHandler { id: ih; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: backend.openExternal(integ.modelData.link) }
+                        TapHandler { onTapped: Backends.core.openExternal(integ.modelData.link) }
                         Accessible.role: Accessible.Button; Accessible.name: integ.modelData.name
                     }
                 }
@@ -4406,7 +4411,7 @@ Rectangle {
                 Rectangle {
                     x: 12; y: 12; width: parent.width - 24; height: 115; radius: 16; clip: true; color: shareDialog.ev.primary_color || "#5B5FC7"
                     Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true
-                            source: { backend.emoticonsVersion; return shareDialog.ev.promo_image ? backend.cardImage(shareDialog.ev.promo_image) : "" } }
+                            source: { Backends.core.emoticonsVersion; return shareDialog.ev.promo_image ? Backends.core.cardImage(shareDialog.ev.promo_image) : "" } }
                 }
                 Text { x: 20; y: 137; width: parent.width - 40; elide: Text.ElideRight; textFormat: Text.PlainText; text: shareDialog.ev.title || ""; font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
                 Row {
@@ -4435,7 +4440,7 @@ Rectangle {
                     Btn { visible: shareDialog.joinable; height: 23; width: 64; primary: true; icon: "video-16"; text: qsTr("Join"); fontSize: 12; pad: 8; usable: false }
                     Btn { visible: !shareDialog.joinable; height: 24; outlined: true; fontSize: 12; pad: 8; icon: "calendar-add-20"; text: qsTr("Add to calendar"); usable: false }
                     Btn { width: 24; height: 24; outlined: true; icon: "link-20"; text: ""; pad: 2; Accessible.name: qsTr("Copy event page link")
-                          onClicked: { backend.copyText(shareDialog.ev.site_url || ""); root.toast({ text: qsTr("Event page link copied successfully"), intent: "success" }) } }
+                          onClicked: { Backends.core.copyText(shareDialog.ev.site_url || ""); root.toast({ text: qsTr("Event page link copied successfully"), intent: "success" }) } }
                 }
             }
             Text { x: 0; y: aCard.y + aCard.height + 12; width: 369; horizontalAlignment: Text.AlignHCenter; text: qsTr("Here’s what attendees will see."); font.family: root.th.font; font.pixelSize: 10; color: root.th.text }
@@ -4469,9 +4474,9 @@ Rectangle {
                 x: 381; y: aCard.y + aCard.height - (shareDialog.embedCode ? 113 : 72); width: 369; spacing: 10
                 Btn { width: 369; height: 31; outlined: true; icon: "document-20"; text: qsTr("Copy join details"); onClicked: root.copyJoinDetails(shareDialog.ev) }
                 Btn { width: 369; height: 31; outlined: true; icon: "link-20"; text: qsTr("Copy event page link")
-                      onClicked: { backend.copyText(shareDialog.ev.site_url || ""); root.toast({ text: qsTr("Event page link copied successfully"), intent: "success" }) } }
+                      onClicked: { Backends.core.copyText(shareDialog.ev.site_url || ""); root.toast({ text: qsTr("Event page link copied successfully"), intent: "success" }) } }
                 Btn { visible: !!shareDialog.embedCode; width: 369; height: 31; outlined: true; icon: "code-20"; text: qsTr("Copy embed code")
-                      onClicked: { backend.copyText(shareDialog.embedCode); root.toast({ text: qsTr("Copied"), intent: "success" }) } }
+                      onClicked: { Backends.core.copyText(shareDialog.embedCode); root.toast({ text: qsTr("Copied"), intent: "success" }) } }
             }
         }
     }

@@ -75,7 +75,7 @@ Item {
         Rectangle {
             visible: !root.disabled && !root.hasError
             anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33
-            height: field.activeFocus ? 2 : 0.67
+            height: field.activeFocus ? 2 : root.th.tableBorder
             color: field.activeFocus ? root.th.brand
                 : boxH.hovered ? root.th.strokeAccessibleHover : root.th.textSecondary
         }

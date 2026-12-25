@@ -30,8 +30,33 @@ const PRESENTER_NAME: &str = "Pat Standin";
 /// Set the stand-in meeting up; what the walk must and mustn't find.
 pub(super) fn stand_in(mut core: Pin<&mut qobject::Backend>) -> String {
     // A photo for each of them, as if fetched (photo_for's cache), under
-    // every name a view may ask with: one must show, the others never.
-    let photo = |who: &str| format!("file:///ost-mask-walk/{who}.png");
+    // every name a view may ask with: one must show, the others never. Real
+    // files, with the URLs the app makes for a cached picture (avatar_url:
+    // the round copy, marked with the write time), so the hidden people's
+    // photos could show if the masking let them: without their files the
+    // walk would prove nothing about them (and photo_for forgets a picture
+    // whose file is gone, TASK-0995).
+    let dir = std::env::temp_dir().join(format!("ost-mask-walk-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let urls: Vec<(&str, String)> = ["hidden", "gone", "presenter"]
+        .into_iter()
+        .map(|who| {
+            let jpg = dir.join(format!("user-mask-walk-{who}.jpg"));
+            if let Err(e) = std::fs::write(
+                &jpg,
+                include_bytes!("../../src/calling/testdata/grey16x8.jpg"),
+            ) {
+                tracing::warn!("masked-meeting-test: no picture file: {e}");
+            }
+            (who, avatar_url(&jpg))
+        })
+        .collect();
+    let photo = |who: &str| {
+        urls.iter()
+            .find(|(w, _)| *w == who)
+            .map(|(_, u)| u.clone())
+            .unwrap_or_default()
+    };
     for (id, names, who) in [
         (HIDDEN, [HIDDEN_NAME, "Attendee"], "hidden"),
         (GONE, [GONE_NAME, "Attendee"], "gone"),

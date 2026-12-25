@@ -79,9 +79,13 @@ EXCLUDELIST_URL=https://raw.githubusercontent.com/AppImageCommunity/pkg2appimage
 EXCLUDELIST_SHA256=50db0f894f34b169c47a5cbc0c17dbab61e9edebca5bc8269a1e6ac1bf4bdad9
 
 # fetch <url> <sha256> <file>: download once, check the hash on every run.
+# A busy GitHub answers 503 for minutes at a time, and three quick retries
+# (1, 2 and 4 s) gave up on one (#760's second build): eight retries back
+# off 1 s to 128 s, about 4 minutes in all, and wait as long as a
+# Retry-After asks. The hash check below stays the only judge of the file.
 fetch() {
   if [ ! -f "$3" ]; then
-    curl -fsSL --retry 3 -o "$3.part" "$1"
+    curl -fsSL --retry 8 --retry-connrefused --connect-timeout 30 -o "$3.part" "$1"
     mv "$3.part" "$3"
   fi
   if ! printf '%s  %s\n' "$2" "$3" | sha256sum -c --quiet -; then
@@ -190,8 +194,10 @@ fi
 # ost-desktop against this Qt and FFmpeg (desktop/build.rs finds them
 # through QMAKE and pkg-config); the same reproducible-build settings as
 # the packages (reproducible.sh, above).
+# OST_BUNDLED_QT=1: this build's binary keeps the system's Qt out of the
+# bundled one (desktop/src/qt_env.rs; checked after --check-web below).
 (cd "$SRC" && CARGO_TARGET_DIR="$TARGET" PKG_CONFIG_PATH="$FF/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" \
-  cargo build --release --locked -p ost-desktop)
+  OST_BUNDLED_QT=1 cargo build --release --locked -p ost-desktop)
 OST_DESKTOP=$TARGET/release/ost-desktop
 TEAMS_CLI=${TEAMS_CLI:-${CARGO_TARGET_DIR:-$SRC/target}/release/teams-cli}
 [ -x "$TEAMS_CLI" ] || { echo "error: no teams-cli at $TEAMS_CLI (cargo build --release --bin teams-cli --features audio)" >&2; exit 1; }
@@ -416,6 +422,11 @@ fi
 # shellcheck disable=SC2086  # each entry is a glob (libGL*.so*), expanded on purpose
 for e in $EXCLUDES; do rm -f AppDir/usr/lib/$e; done
 
+# OpenSSL 3 for systems without it (Fedora 45, Ubuntu 26.10: OpenSSL 4 by
+# default), in usr/lib/openssl3, which AppRun below uses only there
+# (appimage-openssl3.sh; TASK-0989).
+sh "$SRC/desktop/packaging/appimage-openssl3.sh" AppDir "$SRC"
+
 if [ "$keep_debug" != 1 ]; then
   # Strip every ELF file in the bundle with the system's strip (binutils from
   # the build's distribution, which knows .relr.dyn), as linuxdeploy did with
@@ -491,13 +502,45 @@ sh "$SRC/desktop/packaging/bundled-libraries.sh" --copyright AppDir "$V" "$D/BUN
 
 # AppRun: OST, or teams-cli ("<AppImage> teams-cli …", or the AppImage
 # linked as teams-cli).
+#
+# OpenSSL 3 (TASK-0989): the system's own wherever it has it, with its fixes
+# and its configuration. Distributions that moved to OpenSSL 4 (Fedora 45,
+# Ubuntu 26.10) keep version 3 in a package of its own (openssl3-libs,
+# libssl3t64) that a fresh install lacks. AppRun lists usr/lib/openssl3/probe,
+# linked against libssl.so.3 and libcrypto.so.3 only, with the system's own
+# loader (ld-linux --list, which runs none of OST's code); when that says one
+# of the two is missing, it puts OST's copy (usr/lib/openssl3) first on the
+# library path, and, only if neither SSL_CERT_FILE nor SSL_CERT_DIR is set,
+# points OpenSSL at the system's CA certificates (the copy's built-in
+# directory is Ubuntu's /usr/lib/ssl), at a bundle or folder that exists. It
+# says so in one line on stderr. Anything else it finds (no such loader, no
+# probe) changes nothing, and OST is always started.
+# desktop/tests/apprun.test.mjs tests it.
 rm -f AppDir/AppRun
 cat > AppDir/AppRun <<'EOF'
 #!/bin/sh
 HERE=$(dirname "$(readlink -f "$0")")
-if [ "${1:-}" = "teams-cli" ]; then shift; exec "$HERE/usr/bin/teams-cli" "$@"; fi
-case "$(basename "${ARGV0:-ost-desktop}")" in teams-cli*) exec "$HERE/usr/bin/teams-cli" "$@" ;; esac
-exec "$HERE/usr/bin/ost-desktop" "$@"
+bin=ost-desktop
+if [ "${1:-}" = "teams-cli" ]; then shift; bin=teams-cli
+else case "$(basename "${ARGV0:-ost-desktop}")" in teams-cli*) bin=teams-cli ;; esac; fi
+if [ -f "$HERE/usr/lib/openssl3/probe" ]; then
+  for ld in /lib64/ld-linux-x86-64.so.2 /lib/x86_64-linux-gnu/ld-linux-x86-64.so.2; do
+    [ -x "$ld" ] || continue
+    case "$("$ld" --list "$HERE/usr/lib/openssl3/probe" 2>&1)" in
+      *"libssl.so.3 => not found"*|*"libcrypto.so.3 => not found"*|*"libssl.so.3: cannot open shared"*|*"libcrypto.so.3: cannot open shared"*)
+        LD_LIBRARY_PATH="$HERE/usr/lib/openssl3${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; export LD_LIBRARY_PATH
+        if [ -z "${SSL_CERT_FILE:-}" ] && [ -z "${SSL_CERT_DIR:-}" ]; then
+          for f in /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/certs/ca-certificates.crt /etc/ssl/ca-bundle.pem /etc/ssl/cert.pem; do
+            if [ -f "$f" ] && [ -r "$f" ]; then SSL_CERT_FILE=$f; export SSL_CERT_FILE; break; fi
+          done
+          if [ -z "${SSL_CERT_FILE:-}" ] && [ -d /etc/ssl/certs ]; then SSL_CERT_DIR=/etc/ssl/certs; export SSL_CERT_DIR; fi
+        fi
+        echo "OST: using OST's own OpenSSL 3; install openssl3-libs (Fedora) or libssl3t64 (Ubuntu) to get your system's" >&2 ;;
+    esac
+    break
+  done
+fi
+exec "$HERE/usr/bin/$bin" "$@"
 EOF
 chmod 755 AppDir/AppRun
 
@@ -543,3 +586,66 @@ else
   echo "error: the AppImage can't show a page in Qt WebEngine (ost-desktop --check-web: exit $status)" >&2
   exit 1
 fi
+
+# The same with the variables that point a Qt at the distribution's own Qt
+# (QT_PLUGIN_PATH and the like, which some desktops and users set): the
+# bundled Qt loaded the system's plugins and crashed at start (0.6.1).
+# Through the AppImage (and so the tarball), and as AUR ost-bin runs it:
+# the binary itself, beside its libraries, without AppRun.
+SYSQMAKE=${SYSTEM_QMAKE:-/usr/lib/qt6/bin/qmake6}
+[ -x "$SYSQMAKE" ] || { echo "error: no distribution Qt ($SYSQMAKE) to check the bundled Qt against (SYSTEM_QMAKE)" >&2; exit 1; }
+SYSPLUG=$("$SYSQMAKE" -query QT_INSTALL_PLUGINS)
+SYSQML=$("$SYSQMAKE" -query QT_INSTALL_QML)
+SYSLIBEXEC=$("$SYSQMAKE" -query QT_INSTALL_LIBEXECS)
+SYSDATA=$("$SYSQMAKE" -query QT_INSTALL_DATA)
+# And on Wayland, where QT_PLUGIN_PATH alone crashed it (the system's
+# Wayland EGL plugin: "QEGLPlatformContext: Cannot adopt context from
+# different display", exit 139): a headless Weston, no display needed.
+command -v weston >/dev/null || { echo "error: no weston (the package) to start the AppImage on a headless Wayland for the QT_PLUGIN_PATH check" >&2; exit 1; }
+wl=$(mktemp -d)
+chmod 700 "$wl"
+XDG_RUNTIME_DIR="$wl" weston --backend=headless --socket=ost-check --idle-time=0 >"$wl/weston.log" 2>&1 &
+wpid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$wl/ost-check" ] && break; sleep 1; done
+[ -S "$wl/ost-check" ] || { cat "$wl/weston.log" >&2; kill "$wpid" 2>/dev/null; echo "error: the headless Weston didn't start" >&2; exit 1; }
+for app in "$OUT" "$PWD/AppDir/usr/bin/ost-desktop"; do
+  ck=$(mktemp -d)
+  if env HOME="$ck" XDG_RUNTIME_DIR="$wl" WAYLAND_DISPLAY=ost-check XDG_CONFIG_HOME="$ck/config" XDG_STATE_HOME="$ck/state" \
+    XDG_CACHE_HOME="$ck/cache" XDG_DATA_HOME="$ck/data" BROWSER=/bin/true \
+    QT_QPA_PLATFORM=wayland QTWEBENGINE_DISABLE_SANDBOX=1 QT_PLUGIN_PATH="$SYSPLUG" \
+    timeout -k 5 120 "$app" --check-web >"$ck/log" 2>&1 && grep -q 'check-web: ok' "$ck/log"; then
+    echo "on Wayland with QT_PLUGIN_PATH=$SYSPLUG ($app): ok"
+    rm -rf "$ck"
+  else
+    status=$?
+    cat "$ck/log" >&2
+    rm -rf "$ck"
+    kill "$wpid" 2>/dev/null
+    echo "error: $app doesn't start on Wayland with QT_PLUGIN_PATH=$SYSPLUG (the distribution's Qt plugins): exit $status" >&2
+    exit 1
+  fi
+done
+kill "$wpid" 2>/dev/null
+wait "$wpid" 2>/dev/null
+rm -rf "$wl"
+for app in "$OUT" "$PWD/AppDir/usr/bin/ost-desktop"; do
+  ck=$(mktemp -d)
+  mkdir -m 700 "$ck/run"
+  if env HOME="$ck" XDG_RUNTIME_DIR="$ck/run" XDG_CONFIG_HOME="$ck/config" XDG_STATE_HOME="$ck/state" \
+    XDG_CACHE_HOME="$ck/cache" XDG_DATA_HOME="$ck/data" BROWSER=/bin/true \
+    QT_QPA_PLATFORM=offscreen QTWEBENGINE_DISABLE_SANDBOX=1 \
+    QT_PLUGIN_PATH="$SYSPLUG" QT_QPA_PLATFORM_PLUGIN_PATH="$SYSPLUG/platforms" \
+    QML_IMPORT_PATH="$SYSQML" QML2_IMPORT_PATH="$SYSQML" \
+    QTWEBENGINEPROCESS_PATH="$SYSLIBEXEC/QtWebEngineProcess" \
+    QTWEBENGINE_RESOURCES_PATH="$SYSDATA/resources" QTWEBENGINE_LOCALES_PATH="$SYSDATA/translations/qtwebengine_locales" \
+    timeout -k 5 120 "$app" --check-web >"$ck/log" 2>&1 && grep -q 'check-web: ok' "$ck/log"; then
+    echo "with the distribution's Qt variables set ($app): $(grep 'check-web:' "$ck/log")"
+    rm -rf "$ck"
+  else
+    status=$?
+    cat "$ck/log" >&2
+    rm -rf "$ck"
+    echo "error: $app doesn't start with QT_PLUGIN_PATH and the like pointing at the distribution's Qt ($SYSPLUG): exit $status" >&2
+    exit 1
+  fi
+done

@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Attach cloud files for a personal account (Teams free embeds OneDrive's
@@ -52,11 +53,11 @@ Popup {
     function load() {
         loading = true
         items = []
-        filesBackend.driveAction(tag + "personal_picker", "{}", JSON.stringify({ place: place, folder: path.length ? path[path.length - 1].id : "", drive: path.length ? path[path.length - 1].drive : "" }))
+        Backends.files.driveAction(tag + "personal_picker", "{}", JSON.stringify({ place: place, folder: path.length ? path[path.length - 1].id : "", drive: path.length ? path[path.length - 1].drive : "" }))
     }
     onOpened: { picked = ({}); go("recent") }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, error) {
             if (op !== root.tag + "personal_picker") return
             if (error) { root.loading = false; console.warn("personal picker:", error); return }

@@ -86,6 +86,10 @@ pub struct MeetingCapability {
     /// Attendee names are hidden from attendees (`maskIdentitiesForRole`,
     /// Hide attendee names; TASK-0642).
     pub mask_identities: bool,
+    /// The meeting has live chat (`liveChatEnabled`: a town hall's or
+    /// webinar's comment stream): Teams leaves its chat alone when you join
+    /// (TASK-0894).
+    pub live_chat: bool,
 }
 
 /// The meeting capability in a conversation response or update, if it
@@ -209,6 +213,9 @@ fn read_capability(details: &Value, cap: &serde_json::Map<String, Value>) -> Mee
             .get("isPresenterCapabilitiesReduced")
             .is_some_and(truthy),
         mask_identities: cap.get("maskIdentitiesForRole").is_some_and(truthy),
+        // (Tested for truth too: Teams' `!e.meetingDetails?.meetingCapability
+        // ?.liveChatEnabled`.)
+        live_chat: cap.get("liveChatEnabled").is_some_and(truthy),
     }
 }
 

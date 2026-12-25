@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
+import com.ost.desktop
 // Teams' Device settings pane as the test call results show it (Show
 // Device Settings; calling-right-side-panel "Device settings", measured on
 // winpc 2026-11-16): a 58 tall header with "Device settings" (16/700),
@@ -18,6 +19,9 @@ Rectangle {
     id: pane
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
+    /// The window's video effects (Main's VideoEffectsState), typed (one
+    /// context lookup for the whole file).
+    readonly property VideoEffectsState effects: videoEffects
     color: pane.th.pane
     implicitHeight: 714
     Accessible.role: Accessible.Pane
@@ -26,10 +30,10 @@ Rectangle {
     property var audio: ({ inputs: [], outputs: [] })
     property var cameras: []
     property string camera: ""
-    property bool noise: settingsBackend.setting("noiseSuppression") !== "off"
+    property bool noise: Backends.settings.setting("noiseSuppression") !== "off"
     function reload() {
-        audio = JSON.parse(callBackend.audioDevices())
-        try { const v = JSON.parse(callBackend.videoDevices()); cameras = v.devices || []; camera = v.current || "" } catch (e) { cameras = [] }
+        audio = JSON.parse(Backends.call.audioDevices())
+        try { const v = JSON.parse(Backends.call.videoDevices()); cameras = v.devices || []; camera = v.current || "" } catch (e) { cameras = [] }
     }
     onVisibleChanged: if (visible) reload()
 
@@ -82,34 +86,34 @@ Rectangle {
         x: 22.7; y: 144.1; width: 308.1; height: 30
         readonly property var values: ["default"].concat(pane.audio.outputs)
         options: values.map(v => ({ label: v === "default" ? (pane.audio.defaultOutput || qsTr("Default")) : v }))
-        current: Math.max(0, values.indexOf(settingsBackend.setting("speakerDevice") || "default"))
+        current: Math.max(0, values.indexOf(Backends.settings.setting("speakerDevice") || "default"))
         accessibleName: qsTr("Speaker")
-        onPicked: i => settingsBackend.setSetting("speakerDevice", values[i])
+        onPicked: i => Backends.settings.setSetting("speakerDevice", values[i])
     }
     Label { y: 190.1; text: qsTr("Microphone") }
     OutlineDropdown {
         x: 22.7; y: 212.3; width: 308.1; height: 30
         readonly property var values: ["default"].concat(pane.audio.inputs)
         options: values.map(v => ({ label: v === "default" ? (pane.audio.defaultInput || qsTr("Default")) : v }))
-        current: Math.max(0, values.indexOf(settingsBackend.setting("micDevice") || "default"))
+        current: Math.max(0, values.indexOf(Backends.settings.setting("micDevice") || "default"))
         accessibleName: qsTr("Microphone")
-        onPicked: i => settingsBackend.setSetting("micDevice", values[i])
+        onPicked: i => Backends.settings.setSetting("micDevice", values[i])
     }
     SwitchLine {
         y: 258.3; label: qsTr("Noise suppression"); on: pane.noise
-        onToggled: v => { pane.noise = v; callBackend.setNoiseSuppression(v) }
+        onToggled: v => { pane.noise = v; Backends.call.setNoiseSuppression(v) }
     }
     SettingsParts.RadioRow {
         x: 22.7; y: 294.3; width: 308.1
-        readonly property var vi: callBackend.voiceIsolationJson ? JSON.parse(callBackend.voiceIsolationJson) : ({})
+        readonly property var vi: Backends.call.voiceIsolationJson ? JSON.parse(Backends.call.voiceIsolationJson) : ({})
         label: qsTr("Background noise only"); checked: !(vi.profile === true && vi.mode === "Pns"); usable: pane.noise
-        onPicked: { settingsBackend.setSetting("noiseSuppressionMode", "Auto"); backend.applyVoiceIsolation() }
+        onPicked: { Backends.settings.setSetting("noiseSuppressionMode", "Auto"); Backends.core.applyVoiceIsolation() }
     }
     SettingsParts.RadioRow {
         x: 22.7; y: 326.3; width: 308.1
-        readonly property var vi: callBackend.voiceIsolationJson ? JSON.parse(callBackend.voiceIsolationJson) : ({})
+        readonly property var vi: Backends.call.voiceIsolationJson ? JSON.parse(Backends.call.voiceIsolationJson) : ({})
         label: qsTr("Voice isolation"); checked: vi.profile === true && vi.mode === "Pns"; usable: pane.noise && vi.profile === true
-        onPicked: { settingsBackend.setSetting("noiseSuppressionMode", "Pns"); backend.applyVoiceIsolation() }
+        onPicked: { Backends.settings.setSetting("noiseSuppressionMode", "Pns"); Backends.core.applyVoiceIsolation() }
     }
 
     Heading { y: 383.2; text: qsTr("Video Settings") }
@@ -119,9 +123,9 @@ Rectangle {
         options: pane.cameras.map(c => ({ label: c.name }))
         current: Math.max(0, pane.cameras.findIndex(c => c.path === pane.camera))
         accessibleName: qsTr("Camera")
-        onPicked: i => { const c = pane.cameras[i]; if (c) { pane.camera = c.path; callBackend.setCameraDevice(c.path) } }
+        onPicked: i => { const c = pane.cameras[i]; if (c) { pane.camera = c.path; Backends.call.setCameraDevice(c.path) } }
     }
-    SwitchLine { y: 487.3; label: qsTr("Mirror my video"); on: videoEffects.mirror; onToggled: v => videoEffects.setMirror(v) }
-    SwitchLine { y: 539.3; label: qsTr("Adjust brightness"); on: videoEffects.brightness; onToggled: v => videoEffects.setBrightness(v) }
-    SwitchLine { y: 590.3; label: qsTr("Soft focus"); on: videoEffects.softFocus; onToggled: v => videoEffects.setSoftFocus(v) }
+    SwitchLine { y: 487.3; label: qsTr("Mirror my video"); on: pane.effects.mirror; onToggled: v => pane.effects.setMirror(v) }
+    SwitchLine { y: 539.3; label: qsTr("Adjust brightness"); on: pane.effects.brightness; onToggled: v => pane.effects.setBrightness(v) }
+    SwitchLine { y: 590.3; label: qsTr("Soft focus"); on: pane.effects.softFocus; onToggled: v => pane.effects.setSoftFocus(v) }
 }

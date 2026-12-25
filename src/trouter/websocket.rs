@@ -156,6 +156,18 @@ pub struct TrouterSocket {
     /// Sending owed replies failed while a frame was ready: the frame went
     /// out first, the next [`Self::recv`] returns this.
     failed: Option<anyhow::Error>,
+    /// The protocol on this socket, which decides how replies and acks look.
+    wire: super::v4c::Wire,
+    /// Frames already read and replied to, handed out again first
+    /// ([`Self::requeue`]).
+    requeued: std::collections::VecDeque<Frame>,
+    /// Whether a request (`3:::`) gets its delivery reply. A `v4/c` socket
+    /// answers none before `trouter.connected` ([`Self::start_replying`]),
+    /// as Teams' client handles requests only once connected: Trouter
+    /// delivers an unanswered one again, where an answered one that the
+    /// session then lost (a failed handshake or registration) would be
+    /// gone (TASK-0823).
+    replying: bool,
 }
 
 impl TrouterSocket {
@@ -174,10 +186,25 @@ impl TrouterSocket {
                 .unwrap_or_default(),
             "Connecting WebSocket"
         );
-        Self::connect_url(&ws_url).await
+        Self::connect_url(&ws_url, super::v4c::Wire::SocketIo).await
     }
 
-    async fn connect_url(ws_url: &str) -> Result<Self> {
+    /// Connect to a `v4/c` socket at `url` (the go host's, or a saved
+    /// `reconnectUrl`): only to a Microsoft service, encrypted, since our
+    /// Skype token follows in `user.authenticate`.
+    pub async fn connect_v4c(url: &str) -> Result<Self> {
+        let ws_url = secure_ws_url(url)?;
+        tracing::info!(
+            host = url::Url::parse(&ws_url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_string))
+                .unwrap_or_default(),
+            "Connecting WebSocket (v4/c)"
+        );
+        Self::connect_url(&ws_url, super::v4c::Wire::V4c).await
+    }
+
+    async fn connect_url(ws_url: &str, wire: super::v4c::Wire) -> Result<Self> {
         let (stream, response) = connect_with_timeout(ws_url)
             .await
             .context("WebSocket connection failed")?;
@@ -191,7 +218,37 @@ impl TrouterSocket {
             ready: None,
             unflushed: false,
             failed: None,
+            wire,
+            requeued: std::collections::VecDeque::new(),
+            replying: wire == super::v4c::Wire::SocketIo,
         })
+    }
+
+    /// From now on, requests get their delivery replies (a `v4/c`
+    /// socket's `trouter.connected` came).
+    pub fn start_replying(&mut self) {
+        self.replying = true;
+    }
+
+    /// Hand `frames` (read and replied to already: a `v4/c` socket's
+    /// frames before `trouter.connected`) out again, first, in order.
+    pub fn requeue(&mut self, frames: Vec<Frame>) {
+        self.requeued.extend(frames);
+    }
+
+    /// The protocol this socket speaks.
+    pub fn wire(&self) -> super::v4c::Wire {
+        self.wire
+    }
+
+    /// Send a frame that carries a credential (`user.authenticate`): only
+    /// its length is logged.
+    pub async fn send_secret(&mut self, msg: &str) -> Result<()> {
+        tracing::debug!("WS send: a {}-byte frame with a credential", msg.len());
+        self.stream
+            .send(Message::text(msg.to_string()))
+            .await
+            .context("Failed to send WebSocket message")
     }
 
     /// Send a text frame.
@@ -260,41 +317,55 @@ impl TrouterSocket {
             if let Some(frame) = self.ready.take() {
                 return Ok(Some(frame));
             }
+            if let Some(frame) = self.requeued.pop_front() {
+                return Ok(Some(frame));
+            }
             let msg = self.stream.next().await;
             if let Some(Ok(_)) = msg {
                 self.last_rx = Instant::now();
             }
             match msg {
                 Some(Ok(Message::Text(text))) => {
-                    tracing::debug!("WS recv: {}", text);
+                    tracing::debug!("WS recv: {}", received_for_log(&text));
                     let frame = Frame::new(text.to_string());
 
                     // Auto-respond to Trouter data frame deliveries (3::: HTTP-over-WS)
                     if let Some(data) = &frame.data
                         && let Some(req_id) = data.id
+                        && self.replying
                     {
-                        let resp = match super::sync_reply(data) {
-                            Some((status, body)) => format!(
-                                "3:::{}",
-                                serde_json::json!({
-                                    "id": req_id,
-                                    "status": status,
-                                    "headers": { "Content-Type": "application/json" },
-                                    "body": body
-                                })
-                            ),
-                            None => format!("3:::{{\"id\":{},\"status\":200}}", req_id),
+                        let resp = match self.wire {
+                            super::v4c::Wire::SocketIo => socketio_reply(data, req_id),
+                            super::v4c::Wire::V4c => v4c_reply(data, req_id),
                         };
                         tracing::debug!("Trouter response: {}", resp);
                         self.outbox.push_back(Message::Text(resp.into()));
                     }
 
-                    // Auto-ack Socket.IO event frames (5:ID::)
-                    // Without acks, the server retries indefinitely and blocks new events.
-                    if let Some(ack_id) = extract_socketio_ack_id(&frame.text) {
-                        let ack = format!("6:{}::", ack_id);
-                        tracing::debug!("Socket.IO ack: {}", ack);
-                        self.outbox.push_back(Message::Text(ack.into()));
+                    match self.wire {
+                        // Auto-ack Socket.IO event frames (5:ID::)
+                        // Without acks, the server retries indefinitely and blocks new events.
+                        super::v4c::Wire::SocketIo => {
+                            if let Some(ack_id) = extract_socketio_ack_id(&frame.text) {
+                                let ack = format!("6:{}::", ack_id);
+                                tracing::debug!("Socket.IO ack: {}", ack);
+                                self.outbox.push_back(Message::Text(ack.into()));
+                            }
+                        }
+                        // As Teams' socket.io client: the server's heartbeat
+                        // echoed, a frame that asks for an automatic ack
+                        // (an id without `+`) acked `6:::<id>`; events
+                        // asking for a data ack (`<id>+`) get none, as
+                        // Teams' handlers send none.
+                        super::v4c::Wire::V4c => {
+                            if frame.text == "2::" {
+                                self.outbox.push_back(Message::Text("2::".into()));
+                            } else if let Some(ack_id) = auto_ack_id(&frame.text) {
+                                let ack = format!("6:::{ack_id}");
+                                tracing::debug!("Socket.IO ack: {}", ack);
+                                self.outbox.push_back(Message::Text(ack.into()));
+                            }
+                        }
                     }
 
                     // Returned on the next turn, once its replies are out.
@@ -341,6 +412,78 @@ impl TrouterSocket {
     }
 }
 
+/// A received frame as the debug log shows it: whole, except a frame that
+/// carries Trouter's signed connection parameters (`trouter.connected` on
+/// `v4/c`), a credential kept owner-only and never logged: only its length.
+fn received_for_log(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.contains("connectparams") {
+        std::borrow::Cow::Owned(format!(
+            "a {}-byte frame with connection parameters",
+            text.len()
+        ))
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    }
+}
+
+/// The reply to a request on the socket.io path: `200` with no headers
+/// (or the sync reply's body).
+fn socketio_reply(data: &DataFrame, req_id: i64) -> String {
+    match super::sync_reply(data) {
+        Some((status, body)) => format!(
+            "3:::{}",
+            serde_json::json!({
+                "id": req_id,
+                "status": status,
+                "headers": { "Content-Type": "application/json" },
+                "body": body
+            })
+        ),
+        None => format!("3:::{{\"id\":{},\"status\":200}}", req_id),
+    }
+}
+
+/// The reply to a request on `v4/c`, as Teams' Trouter client writes it:
+/// the request's `MS-CV` extended (`.0`), its `trouter-request` and
+/// `trouter-is-broadcast` echoed, and `trouter-client` (the handling time).
+fn v4c_reply(data: &DataFrame, req_id: i64) -> String {
+    let mut headers = serde_json::Map::new();
+    for (k, v) in &data.reply_headers {
+        headers.insert(k.clone(), serde_json::Value::String(v.clone()));
+    }
+    headers.insert(
+        "trouter-client".into(),
+        serde_json::Value::String(r#"{"cd":0}"#.into()),
+    );
+    let (status, body) = match super::sync_reply(data) {
+        Some((status, body)) => {
+            headers.insert("Content-Type".into(), "application/json".into());
+            (status, body)
+        }
+        None => (200, String::new()),
+    };
+    format!(
+        "3:::{}",
+        serde_json::json!({"id": req_id, "status": status, "headers": headers, "body": body})
+    )
+}
+
+/// The id of a message asking for an automatic ack: a `3` or `4` frame
+/// with an id and no `+` after it (socket.io 0.9 acks those `6:::<id>`;
+/// an event's ack is its handler's, and Teams' handlers send none).
+fn auto_ack_id(frame: &str) -> Option<u64> {
+    let mut parts = frame.splitn(3, ':');
+    let kind = parts.next()?;
+    if !matches!(kind, "3" | "4") {
+        return None;
+    }
+    let id = parts.next()?;
+    if id.is_empty() || id.ends_with('+') {
+        return None;
+    }
+    id.parse().ok()
+}
+
 /// Extract Socket.IO event ack ID from a `5:ID::` frame.
 ///
 /// Socket.IO v1 event frames have format `5:ACK_ID:ENDPOINT:JSON`.
@@ -380,7 +523,9 @@ pub(crate) mod tests {
     pub(crate) type WsServer = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
 
     pub(crate) async fn connect_local(url: &str) -> TrouterSocket {
-        TrouterSocket::connect_url(url).await.unwrap()
+        TrouterSocket::connect_url(url, super::super::v4c::Wire::SocketIo)
+            .await
+            .unwrap()
     }
 
     /// A half-open socket (the server never sends anything) is noticed
@@ -554,6 +699,64 @@ pub(crate) mod tests {
         assert_eq!(extract_socketio_ack_id("5:12::{\"a\":1}"), Some(12));
         assert_eq!(extract_socketio_ack_id("5:::{\"a\":1}"), None);
         assert_eq!(extract_socketio_ack_id("3:::{}"), None);
+    }
+
+    /// The debug log never shows Trouter's signed connection parameters:
+    /// a frame carrying them is logged by its length only.
+    #[test]
+    fn received_connection_parameters_are_not_logged() {
+        let connected = r#"5:::{"name":"trouter.connected","args":[{"surl":"https://s/","ttl":60,"connectparams":{"sig":"synthetic-sig-value"}}]}"#;
+        let logged = received_for_log(connected);
+        assert!(!logged.contains("synthetic-sig-value"), "{logged}");
+        assert_eq!(
+            logged,
+            format!(
+                "a {}-byte frame with connection parameters",
+                connected.len()
+            )
+        );
+        assert_eq!(received_for_log("1::"), "1::");
+    }
+
+    /// On `v4/c`, as socket.io 0.9 in Teams' client: a message (`3`, `4`)
+    /// with an id and no `+` gets `6:::<id>`; events and data acks none.
+    #[test]
+    fn v4c_automatic_ack_ids() {
+        assert_eq!(auto_ack_id("3:7::hello"), Some(7));
+        assert_eq!(auto_ack_id("4:8::{\"a\":1}"), Some(8));
+        assert_eq!(auto_ack_id("3:7+::hello"), None);
+        assert_eq!(auto_ack_id("3:::{\"id\":5}"), None);
+        assert_eq!(auto_ack_id("5:12::{\"name\":\"x\"}"), None);
+        assert_eq!(auto_ack_id("5:12+::{\"name\":\"x\"}"), None);
+        assert_eq!(auto_ack_id("2::"), None);
+    }
+
+    /// A `v4/c` reply carries the request's headers back as Teams' client
+    /// does; a request without them gets only `trouter-client`.
+    #[test]
+    fn v4c_replies_carry_the_requests_headers_back() {
+        let data = DataFrame::parse(
+            r#"{"id":4,"url":"/v4/f/x/messaging","headers":{"ms-cv":"a.1","Trouter-Request":"{\"mstore\":true}","trouter-is-broadcast":"false","Other":"no"},"body":"{}"}"#,
+        )
+        .unwrap();
+        let reply: serde_json::Value =
+            serde_json::from_str(v4c_reply(&data, 4).strip_prefix("3:::").unwrap()).unwrap();
+        assert_eq!(
+            reply,
+            serde_json::json!({"id": 4, "status": 200, "body": "", "headers": {
+                "MS-CV": "a.1.0", "trouter-request": "{\"mstore\":true}",
+                "trouter-is-broadcast": "false", "trouter-client": "{\"cd\":0}"
+            }})
+        );
+        let bare = DataFrame::parse(r#"{"id":5,"url":"/v4/f/x/messaging","body":"{}"}"#).unwrap();
+        let reply: serde_json::Value =
+            serde_json::from_str(v4c_reply(&bare, 5).strip_prefix("3:::").unwrap()).unwrap();
+        assert_eq!(
+            reply["headers"],
+            serde_json::json!({"trouter-client": "{\"cd\":0}"})
+        );
+        // The socket.io path's stays as it was.
+        assert_eq!(socketio_reply(&bare, 5), r#"3:::{"id":5,"status":200}"#);
     }
 }
 

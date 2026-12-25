@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-13T20:11:00Z'
-updated_date: '2026-12-14T06:57:00Z'
+updated_date: '2026-12-24T04:54:00Z'
 labels:
   - qml
   - lint
@@ -61,4 +61,6 @@ Progress (2026-12-14):
 - Codex found two statement joins (a line starting with `(x as T)` after an unterminated one, #537 and #539); fixed with the cast as its own statement, and no other case in the 82 commits.
 - Bugs the lint found, each fixed in its own PR with a test and checked against Teams: a later task (#567, pressed fills; live with the real pointer), a later task (#568, IME preedit), a later task (#569, registration field names), a later task (#547, join by code: the page threw, the request was refused and the reply was misread; live), a later task (#548, held fill) and a later task (a private team's code: preview and Join, to do) came out of those checks.
 - Still in the baseline: the Loader-row files (SearchView, SearchSuggest, OdslCards, SuggestedActionsRow, ThreadsPane) need their Loaders' content restructured to pass `row`/`entry` in; the reads of Main.qml's Rust backends wait for #408; the next files continue in measured batches up to about 10 MB of total binary growth (coordinator, 2026-12-14), each with no view slower and no overall lean slower than main.
+
+- The one `readonly property Theme th: theme` per file (about 300 findings) stays, as the floor of this task: CallWindow and PreJoin make their own Theme (dark for "Always use dark theme for calls and meetings"), and every file drawn in them must get that one by context, so a single app-wide Backends.theme would be wrong (coordinator, 2026-12-24).
 <!-- SECTION:NOTES:END -->

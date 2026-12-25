@@ -1,11 +1,11 @@
 ---
 id: TASK-0664
 title: qmllint's type description for the Rust-registered backends is stale
-status: In Progress
+status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-10T12:18:00Z'
-updated_date: '2026-12-14T05:26:00Z'
+updated_date: '2026-12-24T03:10:00Z'
 labels:
   - qml
   - lint
@@ -56,4 +56,16 @@ The calls agent uses the same stopgap (the be/cb/sb block plus a callBe alias): 
 Taken over by the lint-debt agent (2026-12-13), rebased onto main 03ad51f63 (737 commits on). ImmersiveReader's conflict: main had already dropped QtWebEngine; the unused com.ost.desktop import still goes. Main.qml had gained 9 more window.be/cb/sb reads and the calls agent's callBe alias (19 reads); all are back on backend, chatBackend, settingsBackend and callBackend, and the aliases are gone. Full tree with CI's qmllint 6.10.2 on testpc2 (--update, 1 min 58 s at --jobs 4): 22430 -> 18616 findings, 59 files lower, none higher; no finding left on any backend type (the remaining missing-property ones are Loader items, Repeater itemAt and the Mri/Presence singletons). qmllint_pr_check_remote.sh already archives desktop/src, so it lints with the same generated description.
 
 Rebased again onto main 0ca09f481 after #456 (2026-12-14): Main.qml's call-transfer block kept as #456 and #522 left it, its callBe reads (now 22 in all) on callBackend. Full tree with CI's qmllint 6.10.2 on winpc: 22429 -> 18615, 59 files lower, none higher.
+
+- 2026-12-24 (test-infra, closing check on main c086318e5): backend_qmltypes.py, its CI --check step (ci.yml) and test_qmllint_checks_backend_members are on main; Main.qml has no be/cb/sb/callBe alias.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The backends' type description qmllint reads is generated from the Rust bridges, so qmllint checks reads of backend members again.
+
+- tools/lint/backend_qmltypes.py writes com.ost.desktop's plugin.qmltypes and qmldir from the cxx-qt bridges (qproperties, qsignals, qinvokables); CI checks it against the build's own target/cxxqt plugin.qmltypes (--check).
+- Main.qml's window.be/cb/sb and callBe aliases are gone; every read is on backend, chatBackend, settingsBackend or callBackend.
+- Tests: tools/lint/test_qmllint.py, including a real qmllint run that flags be.noSuchMember. Full tree under CI's qmllint 6.10.2: 22429 to 18615 findings, none higher.
+<!-- SECTION:FINAL_SUMMARY:END -->

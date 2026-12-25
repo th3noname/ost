@@ -833,6 +833,30 @@ async fn a_short_chat_service_wait_is_waited_out_and_an_answer_opens_the_gate() 
     );
 }
 
+// The reads of one burst refused together are one step of Teams' backoff,
+// not one each (a fresh sign-in on 0.6.3: four names' reads refused at
+// once, then the next refusal held every call for 136-144 s).
+#[test]
+fn reads_refused_together_are_one_step_of_the_backoff() {
+    let url = "https://gate-burst.invalid/v1/threads/19%3Ab%40thread.v2";
+    for _ in 0..4 {
+        chat_gate::note(url, 429, Some(Duration::from_millis(50)));
+    }
+    std::thread::sleep(Duration::from_millis(80));
+    for _ in 0..4 {
+        chat_gate::note(url, 429, None);
+    }
+    // The second step (3 s), not the fifth (136 s).
+    let left = chat_gate::remaining(url);
+    assert!(
+        left > Duration::from_millis(2500) && left <= Duration::from_secs(3),
+        "{left:?}"
+    );
+    // A longer wait the service asks for during the hold still lengthens it.
+    chat_gate::note(url, 429, Some(Duration::from_secs(60)));
+    assert!(chat_gate::remaining(url) > Duration::from_secs(55));
+}
+
 #[test]
 fn the_backoff_steps_as_teams_does() {
     let s = |n| chat_gate::backoff(n).as_secs_f64();

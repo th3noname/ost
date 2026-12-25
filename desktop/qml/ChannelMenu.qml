@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // A channel's menu. The chat list's rows have Teams' own row menu
@@ -39,7 +40,7 @@ Item {
     /// Manage team's channel rows: no Hide / Show (the row has its own).
     property bool rowMode: false
     /// The chat backend, held once (qmllint: one unqualified access).
-    readonly property var backendRef: chatBackend
+    readonly property var backendRef: Backends.chat
     /// The section it's in, for Move to section.
     readonly property var folderList: root.backendRef.foldersJson ? (JSON.parse(root.backendRef.foldersJson).folders || []) : []
     readonly property string holder: { const f = folderList.find(f => (f.kind === "Favorites" || f.kind === "UserCreated" || f.kind === "UserDefined") && f.items.indexOf(root.channel.id) >= 0); return f ? f.id : "" }
@@ -405,7 +406,7 @@ Item {
                     }
                     Item {
                         width: 290; height: 5
-                        Rectangle { anchors.verticalCenter: parent.verticalCenter; x: -5; width: 300; height: 0.67; color: root.th.divider }
+                        Rectangle { anchors.verticalCenter: parent.verticalCenter; x: -5; width: 300; height: root.th.tableBorder; color: root.th.divider }
                     }
                     Rectangle {
                         id: hcFill1
@@ -610,7 +611,7 @@ Item {
                 : qsTr("Are you sure you want to delete the <0>%1</0> channel? All conversations will be deleted.").arg(esc).replace("<0>", "<b>").replace("</0>", "</b>") + " "
             font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
             linkColor: root.th.brandForeground1
-            onLinkActivated: link => backend.openExternal(link)
+            onLinkActivated: link => Backends.core.openExternal(link)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
     }

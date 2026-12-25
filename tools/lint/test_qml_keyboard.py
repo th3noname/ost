@@ -165,12 +165,70 @@ class Accepts(unittest.TestCase):
         # One Tab stop for the toolbar, arrows within it: its buttons need no
         # Tab stop of their own, only their role and name.
         src = (
-            "import QtQuick\nRovingGroup {\n    Row {\n        Rectangle {\n"
+            "import QtQuick\nRovingRow {\n    Row {\n        Rectangle {\n"
             '            Accessible.role: Accessible.Button\n            Accessible.name: "Bold"\n'
             "            TapHandler { onTapped: bold() }\n        }\n        Rectangle {\n"
             "            TapHandler { onTapped: italic() }\n        }\n    }\n}\n"
         )
         self.assertEqual(run({"A": src}), [("A.qml", 9, "Rectangle with a TapHandler: no role, name")])
+
+    def test_a_roving_column_is_a_group_too(self):
+        src = (
+            "import QtQuick\nRovingColumn {\n    Rectangle {\n"
+            '        Accessible.role: Accessible.Button\n        Accessible.name: "Chat"\n'
+            "        TapHandler { onTapped: go() }\n    }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [])
+
+    def test_a_component_used_as_delegates_lives_where_it_is_used(self):
+        # ComposeBox's toolDelegate: one Component, made by the Repeaters of
+        # its toolbars; its buttons are in a group when every toolbar is.
+        def src(second):
+            return (
+                "import QtQuick\nItem {\n    RovingRow { Row { Repeater { model: 3; delegate: tool } } }\n"
+                f"    {second} {{ Row {{ Repeater {{ model: 2; delegate: tool }} }} }}\n"
+                "    Component {\n        id: tool\n        Rectangle {\n"
+                '            Accessible.role: Accessible.Button\n            Accessible.name: "Bold"\n'
+                "            TapHandler { onTapped: go() }\n        }\n    }\n}\n"
+            )
+
+        self.assertEqual(run({"A": src("RovingRow")}), [])
+        self.assertEqual(run({"A": src("Item")}), [("A.qml", 7, "Rectangle with a TapHandler: no focus, keys")])
+
+    def test_a_component_also_made_another_way_is_where_it_is_declared(self):
+        # (tool.createObject() could put its objects anywhere: the
+        # Component's own place decides, as for any object.)
+        src = (
+            "import QtQuick\nItem {\n    RovingRow { Repeater { model: 3; delegate: tool } }\n"
+            "    function more() { tool.createObject(root) }\n"
+            "    Component {\n        id: tool\n        Rectangle {\n"
+            '            Accessible.role: Accessible.Button\n            Accessible.name: "Bold"\n'
+            "            TapHandler { onTapped: go() }\n        }\n    }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [("A.qml", 7, "Rectangle with a TapHandler: no focus, keys")])
+
+    def test_a_component_repeating_itself_inside_its_own_objects(self):
+        # A tree's row making its children's rows: that use is the row's own.
+        src = (
+            "import QtQuick\nRovingRow {\n    Repeater { model: 3; delegate: row }\n"
+            "    Component {\n        id: row\n        Rectangle {\n"
+            '            Accessible.role: Accessible.Button\n            Accessible.name: "Row"\n'
+            "            TapHandler { onTapped: go() }\n"
+            "            Column { Repeater { model: 2; delegate: row } }\n        }\n    }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [])
+
+    def test_two_components_making_each_others_objects(self):
+        src = (
+            "import QtQuick\nRovingRow {\n    Repeater { model: 1; delegate: a }\n"
+            "    Component { id: a; Rectangle { Column { Repeater { model: 1; delegate: b } } } }\n"
+            "    Component {\n        id: b\n        Rectangle {\n"
+            '            Accessible.role: Accessible.Button\n            Accessible.name: "B"\n'
+            "            TapHandler { onTapped: go() }\n"
+            "            Column { Repeater { model: 1; delegate: a } }\n        }\n    }\n}\n"
+        )
+        # (No endless walk; b's buttons can't be placed for sure, so they need their own keys.)
+        self.assertEqual(run({"A": src}), [("A.qml", 7, "Rectangle with a TapHandler: no focus, keys")])
 
     def test_an_object_moving_focus_with_the_arrows_is_a_group(self):
         src = (
@@ -319,7 +377,7 @@ class Accepts(unittest.TestCase):
             "import QtQuick\nRectangle {\n    id: chip\n    Accessible.role: Accessible.Button\n"
             '    Accessible.name: "Chip"\n    TapHandler { onTapped: go() }\n}\n'
         )
-        grouped = "import QtQuick\nRovingGroup {\n    Row { Chip {} Chip {} }\n}\n"
+        grouped = "import QtQuick\nRovingRow {\n    Row { Chip {} Chip {} }\n}\n"
         self.assertEqual(run({"Chip": chip, "A": grouped}), [])
         loose = "import QtQuick\nItem {\n    Chip {}\n}\n"
         self.assertEqual(
@@ -331,7 +389,7 @@ class Accepts(unittest.TestCase):
         chip = "import QtQuick\nRectangle {\n    id: chip\n" + KEYS + "    TapHandler { onTapped: go() }\n}\n"
         uses = (
             "import QtQuick\nItem {\n    Chip {}\n    Chip { activeFocusOnTab: false; Keys.enabled: false }\n"
-            "    RovingGroup { Chip { activeFocusOnTab: false } }\n}\n"
+            "    RovingRow { Chip { activeFocusOnTab: false } }\n}\n"
         )
         self.assertEqual(run({"Chip": chip, "A": uses}), [("A.qml", 4, "Chip (its TapHandler): no focus, keys")])
 
@@ -355,7 +413,7 @@ class Accepts(unittest.TestCase):
             run({"Parts": parts_qml, "A": loose}),
             [("Parts.qml", 5, "Rectangle (component Chip) with a TapHandler: no focus, keys")],
         )
-        grouped = "import QtQuick\nRovingGroup {\n    Parts.Chip {}\n}\n"
+        grouped = "import QtQuick\nRovingRow {\n    Parts.Chip {}\n}\n"
         self.assertEqual(run({"Parts": parts_qml, "A": grouped}), [])
 
     def test_an_instance_enabling_its_components_click_handler(self):

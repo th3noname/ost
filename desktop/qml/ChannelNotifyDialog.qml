@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Manage notifications ▸ Customize (Teams' channel notification dialog,
@@ -54,13 +55,13 @@ Popup {
     function start(c) {
         channel = c; loaded = null; saving = false
         if (chat) { mode = c.muted ? "mute" : "all"; followAll = false; dsk = "" }
-        chatBackend.channelAction(chat ? "chat-notify-load" : "notify-load", teamId, c.id, "")
+        Backends.chat.channelAction(chat ? "chat-notify-load" : "notify-load", teamId, c.id, "")
         open()
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.channel !== dlg.channel.id) return
             if (r.op === "chat-notify-load" && dlg.chat && r.ok && r.data) {
                 dlg.loaded = r.data
@@ -82,11 +83,11 @@ Popup {
     function save() {
         saving = true
         if (chat) {
-            chatBackend.channelAction("chat-notify-customize", "", channel.id, JSON.stringify({
+            Backends.chat.channelAction("chat-notify-customize", "", channel.id, JSON.stringify({
                 preset: mode, follow: followAll, everyone: everyone, dsk: dsk || null }))
             return
         }
-        chatBackend.channelAction("customize", teamId, channel.id, JSON.stringify({
+        Backends.chat.channelAction("customize", teamId, channel.id, JSON.stringify({
             mode: mode, tag: tag, channel_team: channelTeam, dsk: dsk || null,
             follow_all: followAll, newest: newestPost }))
     }

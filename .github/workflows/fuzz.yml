@@ -79,7 +79,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends curl
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends curl
           # rustup-init at an exact release, checked against its SHA-256
           # before it runs (not the sh.rustup.rs script piped into sh).
           curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o /tmp/rustup-init "$RUSTUP_INIT_URL"

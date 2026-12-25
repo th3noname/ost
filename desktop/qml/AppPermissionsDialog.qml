@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' App permissions (a tab's ··· ▸ App permissions), measured on
@@ -21,9 +22,9 @@ Popup {
     readonly property Theme th: theme
     onAboutToShow: inside.active = true
     property string appId: ""
-    readonly property var info: { const p = appHostBackend.appPermissionsJson ? JSON.parse(appHostBackend.appPermissionsJson) : null; return p && p.app === appId ? p : null }
+    readonly property var info: { const p = Backends.appHost.appPermissionsJson ? JSON.parse(Backends.appHost.appPermissionsJson) : null; return p && p.app === appId ? p : null }
     readonly property var icons: ({ media: "camera-20", geolocation: "location-20", notifications: "alert-20", midi: "music-note-2-20", openExternal: "open-20" })
-    function show(id) { appId = id; appHostBackend.appPermissionsLoad(id); open() }
+    function show(id) { appId = id; Backends.appHost.appPermissionsLoad(id); open() }
     modal: true; focus: true
     width: 600; padding: 24
     anchors.centerIn: Overlay.overlay
@@ -40,7 +41,7 @@ Popup {
                 Item {
                     width: parent.width; height: 31.3
                     Rectangle { width: 28; height: 28; radius: 4; color: "transparent"
-                        Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(root.info && root.info.icon ? root.info.icon : "") }
+                        Image { anchors.fill: parent; source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(root.info && root.info.icon ? root.info.icon : "") }
                             sourceSize: Qt.size(56, 56); fillMode: Image.PreserveAspectFit; asynchronous: true } }
                     Text { x: 44; y: 3; height: 22; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.info && root.info.name ? root.info.name : ""; font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                     Rectangle {
@@ -60,7 +61,7 @@ Popup {
                     textFormat: Text.RichText
                     text: "<style>a { color: " + root.th.brandForeground1 + "; text-decoration: none; }</style>" + qsTr("This app has permissions enabled by default for your convenience. Adjust these permissions at any time. <0>%1</0>").arg(qsTr("Learn more")).replace("<0>", "<a href=\"https://go.microsoft.com/fwlink/?linkid=2166702&clcid=0x409\">").replace("</0>", "</a>")
                     linkColor: root.th.brandForeground1
-                    onLinkActivated: link => backend.openExternal(link)
+                    onLinkActivated: link => Backends.core.openExternal(link)
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
                     font.family: root.th.font; font.pixelSize: 12; color: root.th.text
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
@@ -84,7 +85,7 @@ Popup {
                             border.width: row.modelData.on ? 0 : 1; border.color: root.th.textSecondary
                             Rectangle { width: 14; height: 14; radius: 7; anchors.verticalCenter: parent.verticalCenter; x: row.modelData.on ? parent.width - width - 3 : 3; color: row.modelData.on ? root.th.hc("white", "#000000") : root.th.textSecondary }
                             HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: appHostBackend.setAppPermission(root.appId, row.modelData.kind, !row.modelData.on) }
+                            TapHandler { onTapped: Backends.appHost.setAppPermission(root.appId, row.modelData.kind, !row.modelData.on) }
                             Accessible.role: Accessible.CheckBox; Accessible.name: row.modelData.title; Accessible.checked: !!row.modelData.on
                         }
                     }

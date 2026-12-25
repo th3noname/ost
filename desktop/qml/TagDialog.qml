@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' tag dialogs (Manage team ▸ Tags, measured on winpc 2026-11-09):
@@ -60,7 +61,7 @@ Popup {
         // The tag's people: names come with the members list when it was read.
         const known = people || []
         picked = (t.member_ids || []).map(m => known.find(p => p.mri === m) || { mri: m, name: "", mail: "" })
-        if (!people) chatBackend.channelAction("tag-members", teamId, teamThread, t.id)
+        if (!people) Backends.chat.channelAction("tag-members", teamId, teamThread, t.id)
         open(); nameField.forceActiveFocus()
     }
     function startEdit(t) { mode = "edit"; tag = t; reset(); nameField.text = t.name; descField.text = t.description || ""; open(); nameField.forceActiveFocus() }
@@ -68,24 +69,24 @@ Popup {
     function startDelete(t) { mode = "delete"; tag = t; reset(); open() }
     function submit() {
         if (!valid) return
-        const act = (op, a) => chatBackend.channelAction(op, teamId, teamThread, JSON.stringify(a))
+        const act = (op, a) => Backends.chat.channelAction(op, teamId, teamThread, JSON.stringify(a))
         if (mode === "create") act("tag-create", { name: nameField.text.trim(), description: descField.text.trim(), members: picked.map(p => p.mri) })
         else if (mode === "edit") act("tag-update", { id: tag.id, version: tag.version, name: nameField.text.trim(), description: descField.text.trim() })
         else if (mode === "add") act("tag-add-members", { id: tag.id, name: tag.name, members: picked.map(p => p.mri) })
-        else if (mode === "delete") chatBackend.channelAction("tag-delete", teamId, teamThread, tag.id)
+        else if (mode === "delete") Backends.chat.channelAction("tag-delete", teamId, teamThread, tag.id)
         close()
     }
 
     Timer {
         id: debounce
         interval: 300
-        onTriggered: if (picker.text.trim()) chatBackend.channelAction("tag-member-search", dlg.teamId, dlg.teamThread, picker.text.trim())
+        onTriggered: if (picker.text.trim()) Backends.chat.channelAction("tag-member-search", dlg.teamId, dlg.teamThread, picker.text.trim())
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
             if (!dlg.opened) return
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op === "tag-members" && r.ok && dlg.tag && r.data.tag === dlg.tag.id && dlg.mode === "create") {
                 // A copy's people, named.
                 const people = r.data.people || []
@@ -202,7 +203,7 @@ Popup {
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: qsTr("Enter name of a member")
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: picker.activeFocus ? 2 : 0.67; color: picker.activeFocus ? dlg.th.brand : dlg.th.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: picker.activeFocus ? 2 : dlg.th.tableBorder; color: picker.activeFocus ? dlg.th.brand : dlg.th.textSecondary }
         }
         Flickable {
             visible: dlg.hasPicker

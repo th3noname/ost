@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
@@ -25,6 +26,8 @@ import QtQuick.Controls
 // ones #BDBDBD; a divider is 0.67 thick with 4 above and below.
 Popup {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// The call window.
     property var call
     /// The tile's person: a roster entry, or your selfEntry ({self: true}).
@@ -33,7 +36,7 @@ Popup {
     /// Whose menu is open (the tile's ··· turns brand while it is).
     readonly property string forId: opened ? (self ? "me" : (who.id || "")) : ""
     padding: 2
-    background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+    background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
     // Its size from its items (known before it lays out, so it can be
     // placed as it opens).
     width: itemWidth + 2 * padding
@@ -145,7 +148,7 @@ Popup {
     }
     signal chosen(string action, var person)
 
-    FontMetrics { id: metrics; font.family: theme.font; font.pixelSize: 14 }
+    FontMetrics { id: metrics; font.family: root.th.font; font.pixelSize: 14 }
     readonly property real itemWidth: {
         let w = 0
         for (const it of items) if (!it.sep) w = Math.max(w, metrics.advanceWidth(it.t))
@@ -161,19 +164,19 @@ Popup {
                 readonly property bool sep: !!modelData.sep
                 readonly property bool off: !!modelData.off
                 width: root.itemWidth; height: sep ? 8.67 : 32
-                Rectangle { visible: mi.sep; y: 4; width: parent.width; height: 0.67; color: theme.divider }
+                Rectangle { visible: mi.sep; y: 4; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                 Rectangle {
                     id: fill
                     visible: !mi.sep
                     anchors.fill: parent; radius: 4
-                    color: hover.hovered && !mi.off ? theme.menuHover : "transparent"
-                    FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: mi.modelData.icon || ""; size: 20; color: theme.onFill(fill, mi.off ? theme.disabled : hover.hovered ? theme.text : theme.textStrong) }
+                    color: hover.hovered && !mi.off ? root.th.menuHover : "transparent"
+                    FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: mi.modelData.icon || ""; size: 20; color: root.th.onFill(fill, mi.off ? root.th.disabled : hover.hovered ? root.th.text : root.th.textStrong) }
                     Text {
                         x: 30; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: mi.modelData.t || ""
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.onFill(fill, mi.off ? theme.disabled : hover.hovered ? theme.text : theme.textStrong)
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.th.onFill(fill, mi.off ? root.th.disabled : hover.hovered ? root.th.text : root.th.textStrong)
                     }
                     HoverHandler { id: hover; cursorShape: mi.off ? Qt.ArrowCursor : Qt.PointingHandCursor }
                     // Teams' title on the item.

@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' "Add an existing page" (a channel's "+" ▸ Existing page; the
@@ -56,21 +57,21 @@ Popup {
     function next() {
         if (busy || !fieldRef || !fieldRef.text.trim()) return
         busy = true; failure = ""
-        if (!confirming) appHostBackend.resolvePageLink(fieldRef.text.trim())
-        else appHostBackend.addExistingPage(teamId, channelId, fieldRef.text.trim())
+        if (!confirming) Backends.appHost.resolvePageLink(fieldRef.text.trim())
+        else Backends.appHost.addExistingPage(teamId, channelId, fieldRef.text.trim())
     }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         enabled: root.opened && root.busy
         function onPageLinkJsonChanged() {
-            const r = JSON.parse(appHostBackend.pageLinkJson || "{}")
+            const r = JSON.parse(Backends.appHost.pageLinkJson || "{}")
             if (!root.fieldRef || r.link !== root.fieldRef.text.trim()) return
             root.busy = false
             if (r.page) root.page = r.page
             else root.failure = r.error || ""
         }
         function onChannelTabResultChanged() {
-            const r = JSON.parse(appHostBackend.channelTabResult || "{}")
+            const r = JSON.parse(Backends.appHost.channelTabResult || "{}")
             if (r.op !== "add" || r.conversation !== root.channelId) return
             root.busy = false
             if (r.ok) root.close()
@@ -169,7 +170,7 @@ Popup {
                         color: openHover.hovered ? root.th.menuHover : "transparent"
                         FluentIcon { anchors.centerIn: parent; name: "open-20"; size: 20; color: root.th.onFill(openBtn, root.th.textStrong) }
                         HoverHandler { id: openHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: if (root.page && root.page.web_url) backend.openExternal(root.page.web_url) }
+                        TapHandler { onTapped: if (root.page && root.page.web_url) Backends.core.openExternal(root.page.web_url) }
                         ToolTip.visible: openHover.hovered; ToolTip.text: qsTr("Open in Loop"); ToolTip.delay: 500
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Open in Loop")
                     }

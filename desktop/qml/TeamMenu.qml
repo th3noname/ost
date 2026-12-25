@@ -3,6 +3,7 @@
 
 import QtQuick
 
+import com.ost.desktop
 // A team's ··· menu on its row in the chat list (Teams' team context menu,
 // measured on winpc 2026-11-09; docs/spec/chat-list-and-header.md §5.6):
 // Hide all channels | Add member, Add channel, Manage team, Manage tags,
@@ -36,7 +37,7 @@ Item {
         menu.open()
     }
     function addMember() { root.needAddMembers().start(root.team.id, root.team.thread_id, root.team.name) }
-    function act(op) { chatBackend.channelAction(op, root.team.id, root.team.thread_id, "") }
+    function act(op) { Backends.chat.channelAction(op, root.team.id, root.team.thread_id, "") }
 
     MenuPopup {
         id: menu
@@ -94,26 +95,26 @@ Item {
     TeamActionDialog {
         id: teamAction
         onConfirmed: checked => {
-            if (kind === "archive") chatBackend.channelAction("team-archive", root.team.id, root.team.thread_id, JSON.stringify({ readOnly: checked }))
-            else if (kind === "leave") chatBackend.channelAction("team-leave", root.team.id, root.team.thread_id, "")
-            else if (kind === "delete") chatBackend.channelAction("team-delete", root.team.id, root.team.thread_id, "")
+            if (kind === "archive") Backends.chat.channelAction("team-archive", root.team.id, root.team.thread_id, JSON.stringify({ readOnly: checked }))
+            else if (kind === "leave") Backends.chat.channelAction("team-leave", root.team.id, root.team.thread_id, "")
+            else if (kind === "delete") Backends.chat.channelAction("team-delete", root.team.id, root.team.thread_id, "")
         }
     }
     // Leaving: Teams' answer for the last owner, a toast for other failures.
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.channel !== root.team.thread_id) return
             if (r.op === "team-leave") {
                 const code = r.ok ? r.data.code : "failed"
                 if (code === "OperationDeniedAsMemberIsLastAdminInTeam") teamAction.start("lastOwner", root.team.name)
-                else if (code) backend.showToast(qsTr("Leaving the team failed"), "error")
+                else if (code) Backends.core.showToast(qsTr("Leaving the team failed"), "error")
             } else if ((r.op === "team-archive" || r.op === "team-restore" || r.op === "team-delete") && !r.ok) {
-                backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
+                Backends.core.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
             } else if (r.op === "team-delete" && r.ok) {
                 // Teams takes the team out of the list at once.
-                chatBackend.reloadTeams()
+                Backends.chat.reloadTeams()
             }
         }
     }

@@ -89,6 +89,15 @@ fn call() -> OutgoingCall {
         properties_link: Some(l("updateParticipantProperties")),
         role_link: Some(l("updateParticipantRole")),
         settings_link: Some(l("updateMeetingSettings")),
+        notification_link: Some(l("notificationLinks")),
+        registered: json!({
+            "roster": { "type": "Delta", "rosterUpdate": cb("conversation/rosterUpdate/") },
+            "links": {
+                "conversationEnd": cb("conversation/conversationEnd/"),
+                "conversationUpdate": cb("conversation/conversationUpdate/"),
+            },
+        }),
+        relinked: Relinked::at((SURL.into(), EP.into())),
         group_links: (Some(l("joinMeetingGroup")), Some(l("leaveMeetingGroup"))),
         interpretation: Default::default(),
         capability: Default::default(),
@@ -332,6 +341,259 @@ async fn without_an_endpoint_state_link_mute_stays_local() {
     c.set_muted(true);
     assert!(!c.is_muted());
     assert!(!c.has_audio());
+}
+
+/// A meeting joined without audio (unmuted) stays without audio after a
+/// hold held only here and its resume (a call waiting, TASK-1126): the
+/// resume brings nothing back; only turning the audio on does.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_meeting_joined_without_audio_stays_without_audio_after_a_hold() {
+    use super::super::webrtc_audio::session_tests as media;
+    let _server = server();
+    let (da, db) = (media::give_devices(), media::give_devices());
+    let (mut la, lb) = (media::local(31, false).await, media::local(32, false).await);
+    la.start_held = true; // preheated
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (a, _b) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+    let mut c = call();
+    c.media = Some(a);
+    c.preheated = true;
+    c.join_preheated(false, false).await.unwrap();
+    assert!(c.is_no_audio() && !c.is_held() && !c.is_muted());
+    // Held here for a waiting call, then resumed (ours alone).
+    c.set_held(true);
+    c.hold(false).await.unwrap();
+    assert!(c.is_no_audio() && !c.is_held());
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    while db.speaker.try_recv().is_ok() {}
+    while da.speaker.try_recv().is_ok() {}
+    for n in 0..25 {
+        da.mic.send(media::tone(n)).unwrap();
+        db.mic.send(media::tone(n)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let at_b: Vec<f64> = db.speaker.try_iter().map(|f| media::rms(&f)).collect();
+    let played_here = da.speaker.try_iter().count();
+    assert!(
+        at_b.iter().all(|&l| l < 500.0) && played_here == 0,
+        "the other side's levels {at_b:?}; frames played here {played_here}"
+    );
+    // The audio turned on: both ways again.
+    c.set_no_audio(false);
+    assert!(media::hear_tone(&da.mic, &db.speaker).await > 1000.0);
+    assert!(media::hear_tone(&db.mic, &da.speaker).await > 1000.0);
+}
+
+/// A preheated meeting joined with or without audio, its media against
+/// another session (TASK-1126; the test's mock server up first).
+#[cfg(feature = "audio")]
+async fn joined_meeting(
+    with_audio: bool,
+) -> (
+    OutgoingCall,
+    super::super::webrtc_audio::session_tests::Devices,
+    super::super::webrtc_audio::session_tests::Devices,
+    super::super::webrtc_audio::WebRtcAudioSession,
+) {
+    use super::super::webrtc_audio::session_tests as media;
+    let (da, db) = (media::give_devices(), media::give_devices());
+    let (mut la, lb) = (media::local(33, false).await, media::local(34, false).await);
+    la.start_held = true; // preheated
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (a, b) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+    let mut c = call();
+    c.media = Some(a);
+    c.preheated = true;
+    c.join_preheated(false, with_audio).await.unwrap();
+    (c, da, db, b)
+}
+
+/// Nothing of the call's audio goes either way: what the other side
+/// hears of our mic stays silent and nothing is played here.
+#[cfg(feature = "audio")]
+async fn assert_no_audio_either_way(
+    da: &super::super::webrtc_audio::session_tests::Devices,
+    db: &super::super::webrtc_audio::session_tests::Devices,
+    what: &str,
+) {
+    use super::super::webrtc_audio::session_tests as media;
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    while db.speaker.try_recv().is_ok() {}
+    while da.speaker.try_recv().is_ok() {}
+    for n in 0..25 {
+        da.mic.send(media::tone(n)).unwrap();
+        db.mic.send(media::tone(n)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let at_b: Vec<f64> = db.speaker.try_iter().map(|f| media::rms(&f)).collect();
+    let played_here = da.speaker.try_iter().count();
+    assert!(
+        at_b.iter().all(|&l| l < 500.0) && played_here == 0,
+        "{what}: the other side's levels {at_b:?}; frames played here {played_here}"
+    );
+}
+
+/// The call's audio goes both ways (each waits until a tone is heard).
+#[cfg(feature = "audio")]
+async fn assert_audio_both_ways(
+    da: &super::super::webrtc_audio::session_tests::Devices,
+    db: &super::super::webrtc_audio::session_tests::Devices,
+) {
+    use super::super::webrtc_audio::session_tests as media;
+    assert!(media::hear_tone(&da.mic, &db.speaker).await > 1000.0);
+    assert!(media::hear_tone(&db.mic, &da.speaker).await > 1000.0);
+}
+
+/// Nothing of our mic reaches the other side (`what` says why it should
+/// have been silent), with a tone in our mic all along.
+#[cfg(feature = "audio")]
+async fn assert_mic_silent(
+    da: &super::super::webrtc_audio::session_tests::Devices,
+    db: &super::super::webrtc_audio::session_tests::Devices,
+    what: &str,
+) {
+    use super::super::webrtc_audio::session_tests as media;
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    while db.speaker.try_recv().is_ok() {}
+    for n in 0..25 {
+        da.mic.send(media::tone(n)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let at_b: Vec<f64> = db.speaker.try_iter().map(|f| media::rms(&f)).collect();
+    assert!(
+        at_b.iter().all(|&l| l < 500.0),
+        "{what}: the other side's levels {at_b:?}"
+    );
+}
+
+/// TASK-1131: a preheated join (how most meetings are joined) keeps a
+/// mute made while its join was on its way (a headset's): the call's own
+/// flag was set to the pre-join's mic before, and the join tells the
+/// meeting and sets nothing over it; nothing of the mic goes out once it's
+/// out of the preheat's hold.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_preheated_join_keeps_a_mute_made_while_it_was_on_its_way() {
+    use super::super::webrtc_audio::session_tests as media;
+    let server = server();
+    let (da, db) = (media::give_devices(), media::give_devices());
+    let (mut la, lb) = (media::local(71, false).await, media::local(72, false).await);
+    la.start_held = true; // preheated
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (a, _b) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+    let mut c = call();
+    c.media = Some(a);
+    c.preheated = true;
+    // The pre-join's mic on, then the click while the join goes out.
+    let flag = c.mute_flag().unwrap();
+    flag.store(false, std::sync::atomic::Ordering::SeqCst);
+    flag.store(true, std::sync::atomic::Ordering::SeqCst);
+    c.join_preheated_as_set(true, None).await.unwrap();
+    assert!(c.is_muted(), "the join set the mute over the click");
+    let state = only(&server, &l("updateEndpointState"));
+    assert_eq!(state.json(), preheat_join_body(&me(), true, 1));
+    assert_mic_silent(&da, &db, "joined, muted while the join was on its way").await;
+}
+
+/// TASK-1131 (iii): unmuted in the main meeting, into a room (the main
+/// meeting held, its own mute still off), muted in the room, back: the
+/// main meeting takes the window's mute before it's resumed, so nothing of
+/// our mic reaches it, and the call says muted as the window does.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn back_from_a_room_muted_there_the_meeting_is_muted() {
+    let _server = server();
+    let (c, da, db, _b) = joined_meeting(true).await;
+    assert!(!c.is_muted());
+    c.set_held(true);
+    c.shown_again(Some(true), Some(true), true);
+    assert!(!c.is_held());
+    assert!(c.is_muted(), "the window says muted, the call doesn't");
+    assert_mic_silent(&da, &db, "back from the room, muted there").await;
+    // Unmuted as the window then shows it: heard again.
+    c.set_muted(false);
+    assert_audio_both_ways(&da, &db).await;
+}
+
+/// Back from a breakout room (or a move that failed), the meeting takes the
+/// audio as the window shows it, the choice made last: without audio stays
+/// without, turned on in the room comes back with, and Don't use audio in
+/// the room is kept in a meeting that had audio. The window's value
+/// (audio_on) is the call's each time.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_meeting_shown_again_takes_the_audio_as_the_window_shows_it() {
+    let _server = server();
+    let (c, da, db, _b) = joined_meeting(false).await;
+    assert!(!c.audio_on());
+    // Into a room (held here) and back, the room without audio.
+    c.set_held(true);
+    c.shown_again(None, Some(false), true);
+    assert!(!c.audio_on() && !c.is_held());
+    assert_no_audio_either_way(&da, &db, "back without audio").await;
+    // The audio turned on in the room: back with it.
+    c.set_held(true);
+    c.shown_again(None, Some(true), true);
+    assert!(c.audio_on() && !c.is_held());
+    assert_audio_both_ways(&da, &db).await;
+    // A meeting that had audio; Don't use audio chosen in the room.
+    let (c, da, db, _b) = joined_meeting(true).await;
+    assert!(c.audio_on());
+    c.set_held(true);
+    c.shown_again(None, Some(false), true);
+    assert!(!c.audio_on());
+    assert_no_audio_either_way(&da, &db, "the room's Don't use audio was lost").await;
+}
+
+/// Shown again with its audio not known (a move whose window's value never
+/// came): the meeting is left as it was, resumed; an unknown value never
+/// turns the audio on.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_meeting_shown_again_with_its_audio_unknown_stays_as_it_was() {
+    let _server = server();
+    for with_audio in [false, true] {
+        let (c, da, db, _b) = joined_meeting(with_audio).await;
+        c.set_held(true);
+        c.shown_again(None, None, true);
+        assert!(!c.is_held());
+        assert_eq!(c.audio_on(), with_audio);
+        if with_audio {
+            assert_audio_both_ways(&da, &db).await;
+        } else {
+            assert_no_audio_either_way(&da, &db, "an unknown value turned the audio on").await;
+        }
+    }
+}
+
+/// A meeting held for a call waiting comes back as its window showed it,
+/// whatever the second call chose; still held until its resume, which
+/// changes nothing of it.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_held_meeting_brought_back_keeps_its_audio_as_it_was() {
+    let _server = server();
+    for with_audio in [false, true] {
+        let (c, da, db, _b) = joined_meeting(with_audio).await;
+        c.set_held(true);
+        // The second call's choice (the other one) didn't reach this one.
+        c.set_no_audio(with_audio);
+        c.shown_again(None, Some(with_audio), false);
+        assert!(c.is_held());
+        assert_eq!(c.audio_on(), with_audio);
+        let mut c = c;
+        c.hold(false).await.unwrap();
+        assert_eq!(c.audio_on(), with_audio);
+        if with_audio {
+            assert_audio_both_ways(&da, &db).await;
+        } else {
+            assert_no_audio_either_way(&da, &db, "the held meeting without audio").await;
+        }
+    }
 }
 
 // --- Preheat, leave and hang up -------------------------------------------
@@ -2532,6 +2794,8 @@ async fn without_the_push_channel_calls_wait_then_fail_with_nothing_sent() {
     with_conversation_service(&server);
     crate::trouter::test_endpoint::set_wait(Some(SHORT_WAIT));
     let link = MeetingLink::parse_short("https://teams.microsoft.com/meet/123456?p=abc").unwrap();
+    // (None on this thread, whatever another test published meanwhile.)
+    crate::trouter::test_endpoint::set(None);
     let push = "Push channel didn't connect in time";
     let started = std::time::Instant::now();
     let errors = [
@@ -2573,6 +2837,8 @@ async fn without_the_push_channel_calls_wait_then_fail_with_nothing_sent() {
 /// waits for it and goes on with its endpoint once it's there (TASK-0803).
 #[tokio::test]
 async fn a_call_placed_before_the_push_channel_connects_goes_on_once_it_does() {
+    // (None on this thread, whatever another test published meanwhile.)
+    crate::trouter::test_endpoint::set(None);
     let connects = tokio::spawn(async {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         crate::trouter::test_endpoint::set(Some((SURL.into(), EP.into())));
@@ -2600,6 +2866,8 @@ async fn leaving_a_call_waiting_for_the_push_channel_stops_it() {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         let _ = leave.send(());
     });
+    // (None on this thread, whatever another test published meanwhile.)
+    crate::trouter::test_endpoint::set(None);
     let started = std::time::Instant::now();
     let e = err_text(place_call("19:a_b@unq.gbl.spaces", "8:orgid:b", false, cancel).await);
     assert_eq!(e, "Call cancelled");
@@ -2618,6 +2886,8 @@ async fn the_test_call_makes_sure_the_echo_chat_exists_first() {
         200,
         json!({}),
     );
+    // (None on this thread, whatever another test published meanwhile.)
+    crate::trouter::test_endpoint::set(None);
     crate::trouter::test_endpoint::set_wait(Some(SHORT_WAIT));
     let e = err_text(start_test_call(never()).await);
     crate::trouter::test_endpoint::set_wait(None);
@@ -2951,4 +3221,373 @@ fn a_held_meeting_takes_its_capability_updates_and_comes_back_with_them() {
         "meetingDetails": { "meetingCapability": { "lockMeeting": true } } } } }));
     assert!(c.capability().locked);
     assert_eq!(c.capability().reactions, Some(false));
+}
+
+// --- The participant list as given, the recorder's invitation, re-offers
+// without media (TASK-0657) ------------------------------------------------
+
+#[tokio::test]
+async fn the_participant_list_comes_back_as_the_service_answers_it() {
+    let server = server();
+    // (A compliance recorder's endpoints, which the roster form leaves out,
+    // are what this reply is read for: TASK-0642.)
+    let reply = json!({ "response": { "participants": [
+        { "id": "28:bdd75849-e0a6-4cce-8fc1-d7c0d4da43e5", "endpoints": [{ "id": "e1" }] }
+    ] } });
+    server.json("POST", &l("getAllParticipants"), 200, reply.clone());
+    let c = call();
+    let request = c.participants_reply_request().unwrap();
+    // Sent without the call.
+    drop(c);
+    assert_eq!(request.await.unwrap(), reply);
+    let req = only(&server, &l("getAllParticipants"));
+    assert_eq!(
+        req.json(),
+        json!({ "from": me(), "scope": "call", "scenario": 0 })
+    );
+    let mut c = call();
+    c.all_participants = None;
+    assert!(err_text(c.participants_reply_request()).contains("No participant list"));
+    assert_eq!(server.requests_to(&l("getAllParticipants")).len(), 1);
+}
+
+#[tokio::test]
+async fn the_recorder_is_invited_only_through_a_teams_add_participant_link() {
+    let server = server();
+    server.json(
+        "POST",
+        "https://login.microsoftonline.com/",
+        200,
+        json!({ "access_token": "minted-recorder", "expires_in": 3600, "token_type": "Bearer" }),
+    );
+    let meeting = super::super::recorder::Meeting {
+        title: "Weekly".into(),
+        ical_uid: "ical-1".into(),
+        ..Default::default()
+    };
+    call().add_recorder_request(&meeting).await.unwrap();
+    let req = only(&server, &l("addParticipant"));
+    assert_bearer(&req);
+    assert_eq!(req.header("x-microsoft-skype-chain-id"), Some(CALL_ID));
+    let body = req.json();
+    assert_eq!(
+        body["participants"]["to"][0]["id"],
+        super::super::recorder::RECORDER_BOT_MRI
+    );
+    assert_eq!(body["participants"]["from"]["id"], me_mri());
+    let bot = &body["participantInvitationData"]["botData"];
+    assert_eq!(bot["callId"], CALL_ID);
+    assert_eq!(bot["threadId"], "19:meeting_abc@thread.v2");
+    assert_eq!(bot["iCalUid"], "ical-1");
+    // Its answer comes back on our callbacks.
+    assert_eq!(
+        body["links"]["addParticipantSuccess"],
+        cb("conversation/addParticipantSuccess/")
+    );
+    assert_eq!(
+        body["links"]["addParticipantFailure"],
+        cb("conversation/addParticipantFailure/")
+    );
+
+    // No link, or one that isn't Teams': refused, nothing sent.
+    let mut c = call();
+    c.add_participant_link = Some(NOT_TEAMS.into());
+    assert!(err_text(c.add_recorder_request(&meeting).await).contains("not a Teams service link"));
+    c.add_participant_link = None;
+    assert!(err_text(c.add_recorder_request(&meeting).await).contains("No addParticipant link"));
+    assert_eq!(server.requests_to(&l("addParticipant")).len(), 1);
+    assert!(server.requests_to("https://evil.example.com/").is_empty());
+}
+
+#[tokio::test]
+async fn a_media_change_needs_a_renegotiation_link_and_media() {
+    let server = server();
+    let mut c = call();
+    // (The test call has no media.)
+    assert!(
+        err_text(
+            c.offer_media(super::super::webrtc_audio::Reoffer::Camera(true))
+                .await
+        )
+        .contains("No media to change")
+    );
+    c.renegotiation_link = None;
+    assert!(
+        err_text(
+            c.offer_media(super::super::webrtc_audio::Reoffer::Share(true))
+                .await
+        )
+        .contains("can't renegotiate media")
+    );
+    assert!(!c.reoffer_pending());
+    assert!(server.requests_to(&leg("mediaRenegotiation")).is_empty());
+}
+
+// --- The callbacks moved to a new Trouter address (TASK-0914) ------------
+
+/// A newer Trouter session than the call's (the socket reconnected): its
+/// surl (without a call's tag) and endpoint id.
+const NEW_SESSION: &str = "https://pub-ent-usea-02-t.trouter.teams.microsoft.com/v4/f/def/";
+const NEW_EP: &str = "ep-2";
+
+/// The call's callback base at [`NEW_SESSION`]: its tag kept.
+fn new_base() -> (String, String) {
+    (format!("{NEW_SESSION}x1234/"), NEW_EP.into())
+}
+
+fn new_cb(path: &str) -> String {
+    signaling::trouter_callback(&new_base().0, NEW_EP, path)
+}
+
+#[tokio::test]
+async fn a_new_trouter_address_registers_the_conversations_callbacks_there_as_teams_does() {
+    let server = server();
+    let mut c = call();
+    let update = c.links_update_for(NEW_SESSION, NEW_EP).expect("an update");
+    assert_eq!(update.to(), &new_base());
+    update.send().await.unwrap();
+    let req = only(&server, &l("notificationLinks"));
+    assert_ic3(&req);
+    // Teams 26334's sendToUpdateConversationLinks(true): our participant,
+    // the roster's callback and the conversation's, built at the new URL.
+    assert_eq!(
+        req.json(),
+        json!({
+            "participants": { "from": me() },
+            "roster": { "type": "Delta", "rosterUpdate": new_cb("conversation/rosterUpdate/") },
+            "links": {
+                "conversationEnd": new_cb("conversation/conversationEnd/"),
+                "conversationUpdate": new_cb("conversation/conversationUpdate/"),
+            },
+        })
+    );
+    // Our participant is the one that joined: its endpoint id stays.
+    assert_eq!(req.json()["participants"]["from"]["endpointId"], EP);
+    // Nothing else was sent.
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn the_calls_new_requests_name_the_new_address_at_once() {
+    let server = server();
+    let mut c = call();
+    let _ = c.links_update_for(NEW_SESSION, NEW_EP).expect("an update");
+    // (Before the conversation answered: the old address is gone anyway.)
+    c.admit_request("8:orgid:x", "X", false).await.unwrap();
+    let body = only(&server, &l("admit")).json().to_string();
+    assert!(
+        body.contains(&new_cb("conversation/admitParticipantFailure/")),
+        "{body}"
+    );
+    assert!(!body.contains(SURL), "{body}");
+    // Re-offers are acknowledged at the new address too.
+    assert_eq!(c.me.1, new_cb("call/mediaAcknowledgement/"));
+}
+
+#[test]
+fn the_callbacks_move_once_per_address() {
+    let _server = server();
+    let mut c = call();
+    // The address they're at already: nothing to send.
+    assert!(
+        c.links_update_for(
+            "https://pub-ent-usea-01-t.trouter.teams.microsoft.com/v4/f/abc/",
+            EP
+        )
+        .is_none()
+    );
+    assert!(c.links_update_for(NEW_SESSION, NEW_EP).is_some());
+    assert!(c.links_update_for(NEW_SESSION, NEW_EP).is_none());
+    // A third session: they move again, from the second.
+    let third = "https://pub-ent-usea-03-t.trouter.teams.microsoft.com/v4/f/ghi/";
+    let update = c.links_update_for(third, "ep-3").expect("an update");
+    let body = update.body().to_string();
+    assert!(
+        body.contains(&format!("{third}x1234/callAgent/ep-3/")),
+        "{body}"
+    );
+    assert!(
+        !body.contains("/v4/f/def/") && !body.contains("/v4/f/abc/"),
+        "{body}"
+    );
+}
+
+#[test]
+fn without_a_notification_link_the_callbacks_move_and_nothing_is_sent() {
+    let _server = server();
+    let mut c = call();
+    c.notification_link = None;
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), NEW_EP.into())));
+    assert!(c.callbacks_behind_live_session());
+    assert!(c.links_update_for(NEW_SESSION, NEW_EP).is_none());
+    assert_eq!(c.callbacks, new_base());
+    // Not behind any more: the call slot doesn't nudge for it again.
+    assert!(!c.callbacks_behind_live_session());
+    crate::trouter::test_endpoint::set(None);
+}
+
+#[test]
+fn without_the_joins_roster_callback_one_is_built_at_the_new_address() {
+    let _server = server();
+    let mut c = call();
+    c.registered = Value::Null;
+    let update = c.links_update_for(NEW_SESSION, NEW_EP).expect("an update");
+    assert_eq!(
+        update.body()["roster"],
+        json!({ "type": "Delta", "rosterUpdate": new_cb("conversation/rosterUpdate/") })
+    );
+}
+
+#[tokio::test]
+async fn a_refused_links_update_names_its_status() {
+    let server = server();
+    server.on("POST", &l("notificationLinks"), |_| {
+        Reply::text(500, "secret detail")
+    });
+    let mut c = call();
+    let update = c.links_update_for(NEW_SESSION, NEW_EP).unwrap();
+    let e = err_text(update.send().await);
+    assert!(
+        e.contains("UpdateConversationLinks failed: HTTP 500"),
+        "{e}"
+    );
+    assert!(!e.contains("secret detail"), "{e}");
+}
+
+#[test]
+fn pushes_reach_the_new_session_only_once_the_conversation_took_the_callbacks_there() {
+    let _server = server();
+    let mut c = call();
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), NEW_EP.into())));
+    assert!(!c.pushes_reach_live_session());
+    let update = c.links_update_for(NEW_SESSION, NEW_EP).unwrap();
+    // Asked, not answered yet: still the old address.
+    assert!(!c.pushes_reach_live_session());
+    assert_eq!(c.relinks(), 0);
+    update.answered(3);
+    assert!(c.pushes_reach_live_session());
+    assert_eq!((c.relinks(), c.pushes_at_relink()), (1, 3));
+    // Told again: no second move (nor a newer push count).
+    update.answered(5);
+    assert_eq!((c.relinks(), c.pushes_at_relink()), (1, 3));
+    crate::trouter::test_endpoint::set(None);
+}
+
+/// The answer comes while the call is in no slot (a breakout room being
+/// left: the main meeting is out of the held slot and not shown yet). It's
+/// recorded with the call all the same: landing, its pushes reach the live
+/// session, with the push count as the answer came.
+#[test]
+fn an_answer_while_the_call_is_in_no_slot_is_kept_with_it() {
+    let _server = server();
+    let mut c = call();
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), NEW_EP.into())));
+    let update = c.links_update_for(NEW_SESSION, NEW_EP).unwrap();
+    // Out of both slots while the room is hung up and the list read.
+    let between: Vec<OutgoingCall> = vec![c];
+    update.answered(4);
+    let c = between.into_iter().next().unwrap();
+    assert!(c.pushes_reach_live_session());
+    assert!(!c.callbacks_behind_live_session(), "no second request");
+    assert_eq!((c.relinks(), c.pushes_at_relink()), (1, 4));
+    // A call that ended before its answer came: nothing to record it on,
+    // and nothing happens.
+    let mut ended = call();
+    let late = ended.links_update_for(NEW_SESSION, NEW_EP).unwrap();
+    drop(ended);
+    late.answered(9);
+    crate::trouter::test_endpoint::set(None);
+}
+
+/// TASK-0876's resend after a move's tries failed (Codex): the call's
+/// callbacks are asked at the new address already, so the resend's answer
+/// is where the conversation now pushes, a relink like a move's.
+#[test]
+fn a_resend_answered_after_a_failed_move_takes_the_callbacks_there() {
+    let _server = server();
+    let mut c = call();
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), NEW_EP.into())));
+    // The move asked, never answered (both tries failed).
+    let failed = c.links_update_for(NEW_SESSION, NEW_EP).unwrap();
+    assert!(!c.pushes_reach_live_session());
+    let resend = c.links_update_here().unwrap();
+    assert_eq!(resend.to(), failed.to());
+    resend.answered(5);
+    assert!(c.pushes_reach_live_session());
+    assert_eq!((c.relinks(), c.pushes_at_relink()), (1, 5));
+    crate::trouter::test_endpoint::set(None);
+}
+
+/// A session that registered while the call was being joined: the call
+/// lands with callbacks at the older address, and says so until it moved.
+#[test]
+fn a_call_that_lands_behind_the_live_session_says_so_until_it_moved() {
+    let _server = server();
+    let mut c = call();
+    crate::trouter::test_endpoint::set(Some((
+        "https://pub-ent-usea-01-t.trouter.teams.microsoft.com/v4/f/abc/".into(),
+        EP.into(),
+    )));
+    assert!(!c.callbacks_behind_live_session());
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), NEW_EP.into())));
+    assert!(c.callbacks_behind_live_session());
+    let _update = c.links_update_for(NEW_SESSION, NEW_EP).unwrap();
+    // Asked: not behind any more (once per address), though the
+    // conversation hasn't answered yet.
+    assert!(!c.callbacks_behind_live_session());
+    crate::trouter::test_endpoint::set(None);
+    assert!(!c.callbacks_behind_live_session());
+}
+
+/// An older move's answer that comes after a newer move was asked doesn't
+/// take the callbacks back.
+#[test]
+fn a_late_answer_for_an_older_address_doesnt_take_the_callbacks_back() {
+    let _server = server();
+    let mut c = call();
+    let first = c.links_update_for(NEW_SESSION, NEW_EP).unwrap();
+    let third = "https://pub-ent-usea-03-t.trouter.teams.microsoft.com/v4/f/ghi/";
+    let second = c.links_update_for(third, "ep-3").unwrap();
+    first.answered(0);
+    assert_eq!(c.relinks(), 0);
+    second.answered(0);
+    assert_eq!(c.relinks(), 1);
+    assert_eq!(c.relinked().at, *second.to());
+}
+
+/// TASK-0876's case (a): a meeting whose first roster push never came has
+/// its callbacks registered again where they are: the same request, the
+/// address unchanged.
+#[tokio::test]
+async fn a_missing_first_push_registers_the_callbacks_again_where_they_are() {
+    let server = server();
+    let c = call();
+    let update = c.links_update_here().expect("an update");
+    assert_eq!(update.to(), &(SURL.to_string(), EP.to_string()));
+    update.send().await.unwrap();
+    let req = only(&server, &l("notificationLinks"));
+    assert_ic3(&req);
+    assert_eq!(
+        req.json(),
+        json!({
+            "participants": { "from": me() },
+            "roster": { "type": "Delta", "rosterUpdate": cb("conversation/rosterUpdate/") },
+            "links": {
+                "conversationEnd": cb("conversation/conversationEnd/"),
+                "conversationUpdate": cb("conversation/conversationUpdate/"),
+            },
+        })
+    );
+    // Nothing moved: the call isn't behind, and asks no move.
+    let mut c = c;
+    assert!(
+        c.links_update_for(
+            "https://pub-ent-usea-01-t.trouter.teams.microsoft.com/v4/f/abc/",
+            EP
+        )
+        .is_none()
+    );
+    // Without a notificationLinks link: nothing to send.
+    c.notification_link = None;
+    assert!(c.links_update_here().is_none());
 }

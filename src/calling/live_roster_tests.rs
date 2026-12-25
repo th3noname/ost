@@ -261,6 +261,8 @@ async fn a_tagged_subscription_names_its_tag_in_every_callback() {
 async fn subscribing_waits_for_the_push_channel_and_needs_a_yes() {
     let server = MockServer::start();
     server.sign_in();
+    // (None on this thread, whatever another test published meanwhile.)
+    crate::trouter::test_endpoint::set(None);
     crate::trouter::test_endpoint::set_wait(Some(std::time::Duration::from_millis(50)));
     let e = LiveRoster::subscribe("19:c@thread.v2", CONV, "c")
         .await

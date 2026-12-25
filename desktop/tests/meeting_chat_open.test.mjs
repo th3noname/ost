@@ -42,9 +42,9 @@ test("the thread id arriving with the pane open selects the chat then", () => {
     assert.match(CALL, /onThreadIdChanged:\s*if \(side === "chat" && meeting && threadId\) openChat\(\)/);
 });
 
-test("Main.qml's openChat selects the meeting thread, and the pane follows chatBackend's current chat", () => {
+test("Main.qml's openChat selects the meeting thread, and the pane follows the chat backend's current chat", () => {
     assert.match(MAIN, /onOpenChat:\s*\{\s*\n\s*if \(callBackend\.callMeeting\) \{ chatBackend\.selectChat\(callBackend\.callThreadId, callBackend\.callPeer\); return \}/);
     const pane = CALL.match(/id: chatPaneLoader[\s\S]*?Conversation \{[\s\S]*?chatId: ([^\n]+)/);
     assert.ok(pane, "the chat pane's Conversation");
-    assert.equal(pane[1].trim(), "chatBackend.currentChatId");
+    assert.equal(pane[1].trim(), "Backends.chat.currentChatId");
 });

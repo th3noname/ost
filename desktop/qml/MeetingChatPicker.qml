@@ -123,7 +123,7 @@ Popup {
                 }
             }
             Rectangle {
-                anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: field.activeFocus ? 2 : 0.67
+                anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: field.activeFocus ? 2 : root.th.tableBorder
                 color: field.activeFocus ? root.th.brand : root.th.pick("#616161", "#ADADAD", "#FFFFFF")
             }
         }

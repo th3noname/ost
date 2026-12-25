@@ -3,6 +3,7 @@
 
 import QtQuick
 
+import com.ost.desktop
 // Which messages Teams cuts with "see more", and where (Teams 26304; ECS
 // settings over Teams' own defaults, config-prod):
 // - Posts channels, the posts list (395276 `nn` / `fn`): a post's text is
@@ -27,7 +28,7 @@ import QtQuick
 QtObject {
     id: rules
     function setting(ns, key, dflt) {
-        const v = backend.ecsSetting(ns, key)
+        const v = Backends.core.ecsSetting(ns, key)
         if (v === "") return dflt
         try { return JSON.parse(v) } catch (e) { return dflt }
     }

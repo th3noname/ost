@@ -6,6 +6,14 @@
 # AppImage (the release workflow's aur job):
 #
 #   AUR_SSH_KEY=<private key> SHA256SUMS=<file> sh desktop/packaging/update-aur.sh <version>
+#   SHA256SUMS=<file> sh desktop/packaging/update-aur.sh --check <version>
+#
+# --check (the aur job when there is no AUR key, TASK-0282): everything but
+# the AUR. The PKGBUILDs get the version, fresh sums and .SRCINFO, the sums
+# are held to SHA256SUMS, .SRCINFO is compared with a second
+# makepkg --printsrcinfo, and namcap checks the PKGBUILD when it can be
+# installed. No key is read, no ssh is set up, the AUR remote is never
+# cloned and nothing is pushed, with or without AUR_SSH_KEY.
 #
 # For each desktop/packaging/aur/<pkg>/PKGBUILD: pkgver=<version>, pkgrel=1,
 # fresh sums (updpkgsums) and .SRCINFO, pushed to aur.archlinux.org/<pkg>.git
@@ -18,15 +26,21 @@
 # (Q25, TASK-0572; ost used to build from GitHub's archive of the tag, which
 # no release file covered, and was skipped here).
 set -eu
-V=$1
+CHECK=""
+if [ "${1:-}" = --check ]; then CHECK=1; shift; fi
+V=${1:?usage: update-aur.sh [--check] <version>}
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
-: "${AUR_SSH_KEY:?the AUR push key}"
+[ -n "$CHECK" ] || : "${AUR_SSH_KEY:?the AUR push key (or --check: build and check without pushing)}"
 : "${SHA256SUMS:?the SHA256SUMS file of the release}"
 SUMS=$(cd "$(dirname "$SHA256SUMS")" && pwd)/$(basename "$SHA256SUMS")
 
 pacman -Syu --noconfirm --needed base-devel pacman-contrib git openssh >/dev/null
+[ -z "$CHECK" ] || pacman -S --noconfirm --needed namcap >/dev/null 2>&1 || echo "namcap could not be installed: the PKGBUILDs are checked without it"
 id builder >/dev/null 2>&1 || useradd -m builder
-H=/home/builder
+# The builder's home (AUR_HOME: the tests' stand-in for /home/builder).
+H=${AUR_HOME:-/home/builder}
+# The push key and ssh, only when pushing (the block isn't indented for its heredoc).
+if [ -z "$CHECK" ]; then
 install -d -m 700 -o builder "$H/.ssh"
 printf '%s\n' "$AUR_SSH_KEY" > "$H/.ssh/aur"
 chmod 600 "$H/.ssh/aur"
@@ -61,6 +75,7 @@ Host aur.archlinux.org
   CheckHostIP no
 EOF
 chown -R builder "$H/.ssh"
+fi
 
 # Every file a .SRCINFO downloads (source = <name>::<url>) is a release file
 # with the sha256sum SHA256SUMS lists for it; anything else fails.
@@ -79,12 +94,24 @@ for dir in "$SRC"/desktop/packaging/aur/*/; do
   pkg=$(basename "$dir")
   W="$H/aur-$pkg"
   rm -rf "$W"
-  su builder -c "git clone -q ssh://aur@aur.archlinux.org/$pkg.git '$W'"
+  if [ -n "$CHECK" ]; then
+    install -d -o builder "$W"
+  else
+    su builder -c "git clone -q ssh://aur@aur.archlinux.org/$pkg.git '$W'"
+  fi
   # The AUR repo holds only the PKGBUILD, .SRCINFO and the files they name.
   find "$dir" -maxdepth 1 -type f -exec cp {} "$W/" \;
   chown -R builder "$W"
   su builder -c "cd '$W' && sed -i 's/^pkgver=.*/pkgver=$V/; s/^pkgrel=.*/pkgrel=1/' PKGBUILD && updpkgsums && makepkg --printsrcinfo > .SRCINFO"
   check_release_sums "$W/.SRCINFO"
+  if [ -n "$CHECK" ]; then
+    su builder -c "cd '$W' && makepkg --printsrcinfo | diff -u .SRCINFO -" || { echo "$pkg: .SRCINFO differs from a second makepkg --printsrcinfo" >&2; exit 1; }
+    if command -v namcap >/dev/null 2>&1; then su builder -c "cd '$W' && namcap PKGBUILD"; fi
+    echo "$pkg $V: built and checked"
+    continue
+  fi
+  # Only with the key, never in --check (which went on to the next package above).
+  [ -n "${AUR_SSH_KEY:-}" ] || { echo "update-aur: no AUR key; not pushing" >&2; exit 1; }
   if su builder -c "cd '$W' && git add -A && git diff --cached --quiet"; then
     echo "$pkg: already at $V"
     continue
@@ -92,3 +119,4 @@ for dir in "$SRC"/desktop/packaging/aur/*/; do
   su builder -c "cd '$W' && git -c user.name='Randy Northrup' -c user.email='randy.northrup@gmail.com' commit -q -m 'Update to $V' && git push -q origin HEAD:master"
   echo "$pkg $V pushed"
 done
+[ -z "$CHECK" ] || echo "update-aur --check: the AUR packages for $V are built and checked; nothing was pushed to the AUR"

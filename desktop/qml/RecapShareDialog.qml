@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Teams' Share recap access (the recap card's and the recap window's
 // Share > Share recap access), and its Copy link.
@@ -70,7 +71,7 @@ Popup {
                             width: 300; anchors.verticalCenter: parent.verticalCenter
                             font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
                             Text { visible: !query.text && root.picked.length === 0; text: qsTr("Enter name, email, group or tag"); font: query.font; color: root.th.textSecondary }
-                            onTextChanged: if (text.trim().length > 1) backend.eventsRequest("searchPeople", root.tag + "people", JSON.stringify({ kind: "people", query: text.trim() }))
+                            onTextChanged: if (text.trim().length > 1) Backends.core.eventsRequest("searchPeople", root.tag + "people", JSON.stringify({ kind: "people", query: text.trim() }))
                             Accessible.role: Accessible.EditableText; Accessible.name: qsTr("Share access with")
                         }
                     }
@@ -120,7 +121,7 @@ Popup {
                             root.busy = true; root.error = ""
                             const a = new Date(root.recap.start_ms || 0), b = new Date(root.recap.end_ms || 0)
                             const day = a.toLocaleDateString(Qt.locale(), "dddd, MMMM d")
-                            backend.eventsRequest("recapShare", root.tag + "share", JSON.stringify({ recap: root.recap, people: root.picked.map(p => p.oid), notify: root.notify,
+                            Backends.core.eventsRequest("recapShare", root.tag + "share", JSON.stringify({ recap: root.recap, people: root.picked.map(p => p.oid), notify: root.notify,
                                 day: day, when: day + " · " + root.th.time(a) + " - " + root.th.time(b) }))
                         }
                     }
@@ -130,7 +131,7 @@ Popup {
         }
     }
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id !== root.tag + "people") return
             let v = []
@@ -143,17 +144,17 @@ Popup {
     // first).
     function copyLink(r) {
         recap = r
-        backend.eventsRequest("recapLink", root.tag + "link", JSON.stringify({ recap: r }))
+        Backends.core.eventsRequest("recapLink", root.tag + "link", JSON.stringify({ recap: r }))
     }
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id.indexOf(root.tag) !== 0) return
             let v = {}
             try { v = JSON.parse(json) } catch (e) {}
             const what = id.slice(root.tag.length)
             if (what === "link") {
-                if (v.link) { backend.copyText(v.link); console.info("RECAP link copied") }
+                if (v.link) { Backends.core.copyText(v.link); console.info("RECAP link copied") }
             } else if (what === "share") {
                 root.busy = false
                 if (v.error) { root.error = v.error; return }

@@ -25,6 +25,13 @@ Microsoft are listed below.
   `*.officeapps.live.com` (Office viewers), Loop, Whiteboard and Copilot
   (Write with Copilot sends your draft to `augloop.office.com`, only when
   you ask it to).
+- Decorate (Teams Premium's AI backgrounds in Video effects): when you
+  press **Generate backgrounds** or **Generate more**, OST takes one still
+  picture from your camera and sends it with the theme you chose to Teams'
+  service (`teams.microsoft.com`), as Teams does; the view says so before
+  you press it. Nothing is taken or sent before that button. The picture
+  is kept in memory only, and the backgrounds that come back are shown
+  from memory until you clear them, close the view or save one.
 - Microsoft's content networks for Teams' own resources:
   `statics.teams.cdn.office.net` (backgrounds, Teams' translated strings),
   `teams.public.onecdn.static.microsoft` (emoji), `res.public.onecdn.static.microsoft`
@@ -123,6 +130,8 @@ unsent messages, chat request answers and kept timelines go too. It
 leaves the other caches, the list of downloads, the account switcher's
 recent chats, Teams' "top people" list, the log, support and feedback
 folders, and the temporary files listed below; delete them to remove
+them. Call backgrounds you added or saved from Decorate are kept per
+device, not per account, as in Teams, so signing out doesn't remove
 them. Signing out with `teams-cli logout` (the terminal client) deletes
 the tokens, the drafts, unsent messages, chat request answers and kept
 timelines at once, and the web profile when the desktop app next starts.
@@ -140,7 +149,7 @@ readable only by you; the exceptions are listed after the table.
 | `~/.local/state/ost/` | The log (`ost-desktop.log`), unsent drafts and messages (`drafts.json`, `outbox.json`), your answers to chat requests (`chat-requests.json`), and the list of files you downloaded with OST (`downloads.json`, the last 200). |
 | `~/.cache/ost/timelines[-<profile>]/` | The newest 100 messages of the last 64 chats, channels and post threads you opened (`<hash>.json`, readable only by you), so they show at once the next time while they load again, as Teams keeps messages in its own store. Only the account that wrote them and the same OST build read them. Deleted when you sign out or remove the account. |
 | `~/.cache/ost/` | Message images, profile pictures, card pictures, video clips, recordings, file thumbnails and previews, copies of files you opened in a desktop app, meeting attachments you previewed, emoji, Teams' translated strings and feature settings, call backgrounds, downloaded models, and feedback reports. Nothing is deleted automatically. Safe to delete; OST fetches what it needs again. |
-| `~/.local/share/ost/backgrounds/uploads/` | Call backgrounds you added. |
+| `~/.local/share/ost/backgrounds/uploads/` | Call backgrounds you added, and the ones you saved from Decorate (`<id>.jpeg`, `<id>_thumb.jpeg` and `<id>.json` with the theme; readable only by you). Like Teams', they are kept per device, not per account, so signing out doesn't remove them; remove one from its tile's menu. |
 | `~/.local/share/ost/hfp-calls/` | Only after the Bluetooth headset setup: what it changed, for `--uninstall`. |
 | `~/.local/share/OST/QtWebEngine/ost-apps[-<profile>]`, `~/.cache/OST/QtWebEngine/ost-apps[-<profile>]` | The web profile: cookies, site storage and cache of the sign-in and the embedded Microsoft 365 apps. Removed when you sign out. |
 | Your Downloads folder | Files you download (Settings can change the folder). |

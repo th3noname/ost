@@ -233,3 +233,119 @@ impl qobject::WindowTool {
         QString::default()
     }
 }
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod tests {
+    // native.cpp's rule for the keyboard of OST's layer-shell windows
+    // (TASK-1085): the state's bits and the events, as there.
+    unsafe extern "C" {
+        fn ost_layer_keys_step(state: u32, event: i32) -> u32;
+        fn ost_layer_keys_mode(state: u32) -> i32;
+        fn ost_layer_keys_press_event(source: i32) -> i32;
+    }
+    const ENTER: i32 = 0;
+    const LEAVE: i32 = 1;
+    const ACTIVATED: i32 = 2;
+    const DEACTIVATED: i32 = 3;
+    const HIDDEN: i32 = 4;
+    const TOUCH_OR_PEN: i32 = 5;
+    const PRESS_OVER: i32 = 6;
+    const MOUSE_PRESS: i32 = 7;
+    const ON_DEMAND: i32 = 2;
+    const NONE: i32 = 0;
+
+    /// The modes after each event, from a window just shown.
+    fn modes(events: &[i32]) -> Vec<i32> {
+        let mut state = 0;
+        events
+            .iter()
+            .map(|&e| {
+                // SAFETY: pure functions of their arguments (native.cpp).
+                unsafe {
+                    state = ost_layer_keys_step(state, e);
+                    ost_layer_keys_mode(state)
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_layer_window_takes_the_keyboard_only_by_the_persons_own_action() {
+        // SAFETY: as in modes.
+        let shown = unsafe { ost_layer_keys_mode(0) };
+        assert_eq!(shown, NONE, "shown without the keyboard");
+        assert_eq!(modes(&[ENTER, LEAVE]), [ON_DEMAND, NONE]);
+    }
+
+    #[test]
+    fn the_pointer_leaving_gives_the_keyboard_back_even_while_it_holds_it() {
+        // Hovered (Hyprland and sway give an on-demand layer surface the
+        // keyboard on motion) or clicked, then the pointer goes: none at
+        // once, so the window that had the keyboard gets it back.
+        assert_eq!(
+            modes(&[ENTER, ACTIVATED, LEAVE, DEACTIVATED]),
+            [ON_DEMAND, ON_DEMAND, NONE, NONE]
+        );
+        assert_eq!(
+            modes(&[TOUCH_OR_PEN, ENTER, ACTIVATED, LEAVE]),
+            [ON_DEMAND, ON_DEMAND, ON_DEMAND, NONE]
+        );
+    }
+
+    #[test]
+    fn hidden_under_the_pointer_it_shows_again_without_the_keyboard() {
+        // The compact call window: closed by a click in it, the pointer
+        // still there, shown again later (prepared only once).
+        assert_eq!(
+            modes(&[ENTER, ACTIVATED, HIDDEN]),
+            [ON_DEMAND, ON_DEMAND, NONE]
+        );
+        assert_eq!(modes(&[ENTER, HIDDEN]), [ON_DEMAND, NONE]);
+    }
+
+    #[test]
+    fn focus_lost_while_the_pointer_is_over_it_then_the_pointer_leaves() {
+        assert_eq!(
+            modes(&[ENTER, ACTIVATED, DEACTIVATED, LEAVE]),
+            [ON_DEMAND, ON_DEMAND, ON_DEMAND, NONE]
+        );
+    }
+
+    #[test]
+    fn a_touch_or_pen_press_lets_it_take_the_keyboard() {
+        // No pointer comes with them: on-demand until it is active, or
+        // for 1 s.
+        assert_eq!(
+            modes(&[TOUCH_OR_PEN, ACTIVATED, PRESS_OVER]),
+            [ON_DEMAND, ON_DEMAND, ON_DEMAND]
+        );
+        assert_eq!(modes(&[TOUCH_OR_PEN, PRESS_OVER]), [ON_DEMAND, NONE]);
+        assert_eq!(
+            modes(&[TOUCH_OR_PEN, ACTIVATED, DEACTIVATED]),
+            [ON_DEMAND, ON_DEMAND, NONE]
+        );
+    }
+
+    #[test]
+    fn a_mouse_press_after_letting_go_under_the_pointer_asks_again() {
+        // Let go with the pointer resting on it (a hidden window shown
+        // again, a banner's hold ended): no Enter comes; the person's own
+        // click there makes it on-demand again.
+        assert_eq!(
+            modes(&[ENTER, HIDDEN, MOUSE_PRESS, LEAVE]),
+            [ON_DEMAND, NONE, ON_DEMAND, NONE]
+        );
+    }
+
+    #[test]
+    fn only_a_real_mouse_press_counts() {
+        // Qt::MouseEventSource: 0 not synthesized; 1 by the system, 2 by
+        // Qt (a touch or pen press nobody took), 3 by the application.
+        // SAFETY: as in modes.
+        let events: Vec<i32> = (0..4)
+            .map(|s| unsafe { ost_layer_keys_press_event(s) })
+            .collect();
+        assert_eq!(events, [MOUSE_PRESS, -1, -1, -1]);
+    }
+}

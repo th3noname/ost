@@ -72,6 +72,10 @@ pub struct ConversationCreated {
     pub add_participant_url: Option<String>,
     /// Full response body for debugging.
     pub response_body: String,
+    /// The callbacks the request registered for the conversation (its
+    /// `roster` and `links`): what Teams' UpdateConversationLinks registers
+    /// again, at a new Trouter address (TASK-0914).
+    pub registered: serde_json::Value,
 }
 
 /// Response from phase 2 (join with SDP).
@@ -135,6 +139,15 @@ pub(crate) fn trouter_callback(trouter_surl: &str, endpoint_id: &str, path: &str
         "{}callAgent/{}/{}/{}",
         trouter_surl, endpoint_id, hash, path
     )
+}
+
+/// The callbacks a conversation request registers (its `roster` and
+/// `links`), as UpdateConversationLinks sends them again (TASK-0914).
+fn registered_callbacks(payload: &serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "roster": payload["conversationRequest"]["roster"].clone(),
+        "links": payload["conversationRequest"]["links"].clone(),
+    })
 }
 
 /// Phase 1: Create a conversation by POSTing to /api/v2/epconv.
@@ -206,6 +219,7 @@ pub async fn create_conversation(
             "causeId": cause_id
         }
     });
+    let registered = registered_callbacks(&payload);
     super::room_mode::mark_device(&mut payload);
     super::consumer::mark_application(&mut payload);
 
@@ -290,6 +304,7 @@ pub async fn create_conversation(
         conversation_controller: conv_controller,
         add_participant_url,
         response_body: body,
+        registered,
     })
 }
 
@@ -1823,6 +1838,7 @@ async fn create_call_with(
             "causeId": cause_id
         }
     });
+    let registered = registered_callbacks(&payload);
 
     let mut payload = payload;
     super::room_mode::mark_device(&mut payload);
@@ -1999,6 +2015,7 @@ async fn create_call_with(
         conversation_controller: conv_controller,
         add_participant_url,
         response_body: body.clone(),
+        registered,
     };
     let joined = ConversationJoined {
         cc_active_url,

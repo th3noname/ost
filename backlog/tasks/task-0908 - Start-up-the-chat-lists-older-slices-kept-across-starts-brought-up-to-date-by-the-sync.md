@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T10:01:00Z'
-updated_date: '2026-12-21T02:06:00Z'
+updated_date: '2026-12-24T20:14:00Z'
 labels:
   - performance
   - 0.6.1
@@ -63,4 +63,6 @@ Experiment, 2026-12-20 20:10 UTC (linuxlt, ost-test1 through its perf profile; p
 - Checks: ghbuild clippy, the full harness tests (teams-cli 3919 + 1 kept-aside count, fixed: 92 of the "kept" tests pass), desktop 664.
 
 2026-12-21 01:35-01:50 UTC live check against main (linuxlt QUIET, ost-test1 in spatest, release harness builds main e067289cf 117617d2 and main + task-0908 b25fa1ce 58af37da; 3 warm starts each, alternating): main 42 requests per start, 15 overview list reads (3 legs + 12 older slices), the list whole ("chat list read") at 5.02/6.29/6.21 s; branch 30 requests, 3 overview list reads, whole at 4.12/4.67/4.14 s; 486 chats both. Stale case: OST TEST 908 in a kept older slice; ost-test2 posted one message while OST was closed; after the branch's start the chat showed once, second row, unread, its preview the message (PASS); the message deleted after, read back gone; chat-older.json removed from spatest. AC #1: a message and a hide proven live; a rename, a member change and a chat made covered by the first-page rule and the test, not live.
+
+- 2026-12-24 19:34-19:36 UTC (testpc1/2, OST Test 1 with OST closed; OST Test 2 changed OST TEST 908 and made a group chat with OST Test 1): after the start OST Test 1's list showed OST TEST 908 once and under its new name, and the new chat at row 1 with its name. The member change wasn't measured (the runner read chatBackend.membersRaw, which was empty, 0 of 2), and a hide and a new message weren't in the run. Everything was put back (name, OST Test 3, the new chat left by all).
 <!-- SECTION:NOTES:END -->

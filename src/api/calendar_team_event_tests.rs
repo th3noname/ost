@@ -28,7 +28,7 @@ fn a_team_events_body_repeat_and_place_change_as_the_form_says() {
         online: false,
         ..Default::default()
     };
-    team_event_changes(&mut ev, &changes, &form, "team@example.test");
+    team_event_changes(&mut ev, &changes, &form, "team@example.test").unwrap();
     assert_eq!(ev["subject"], "New");
     assert_eq!(ev["startTime"], "2026-12-11T10:00:00");
     assert_eq!(ev["bodyContent"], "new body");
@@ -53,7 +53,8 @@ fn a_team_events_body_repeat_and_place_change_as_the_form_says() {
         &json!({"bodyContent": "x", "attendees": []}),
         &form2,
         "team@example.test",
-    );
+    )
+    .unwrap();
     assert_eq!(ev2["location"], "");
     assert_eq!(ev2["meetingLocations"], json!([]));
     assert_eq!(ev2["bodyContent"], "new body");

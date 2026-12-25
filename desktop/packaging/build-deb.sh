@@ -34,8 +34,14 @@ if [ "$deps" != 0 ]; then
   # A mirror in the middle of an update can list a package it no longer
   # has (404); retry with a fresh index before giving up. On GitHub Actions
   # the packages are fetched in parallel first (tools/ci/apt-prefetch.sh: a
-  # file the mirror serves slowly no longer holds up the rest).
+  # file the mirror serves slowly no longer holds up the rest), and each
+  # try has a time limit (tools/ci/apt-install.sh, which does all of this
+  # where the tree has it).
   apt_retry() {
+    if [ -f "$SRC/tools/ci/apt-install.sh" ]; then
+      sh "$SRC/tools/ci/apt-install.sh" "$@"
+      return
+    fi
     for try in 1 2 3; do
       apt-get -o Acquire::Retries=3 update -q &&
         { [ ! -f "$SRC/tools/ci/apt-prefetch.sh" ] || sh "$SRC/tools/ci/apt-prefetch.sh" "$@"; } &&

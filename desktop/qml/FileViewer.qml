@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // A message's file opened in Teams (measured on winpc 2026-11-13,
@@ -33,11 +34,11 @@ Item {
     function show(f) {
         file = f; item = null; preview = null; error = ""; loading = true
         forceActiveFocus()
-        filesBackend.driveAction(tag + "card_item", "{}", JSON.stringify({ url: f.object_url || "" }))
+        Backends.files.driveAction(tag + "card_item", "{}", JSON.stringify({ url: f.object_url || "" }))
     }
     function close() { file = null; item = null; preview = null }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, err) {
             if (!root.file || !op.startsWith(root.tag)) return
             const kind = op.slice(root.tag.length)
@@ -45,7 +46,7 @@ Item {
             if (kind === "card_item") {
                 if (err || !v || v.url !== root.file.object_url) { root.loading = false; root.error = err || qsTr("This file can't be opened"); return }
                 root.item = v.item
-                filesBackend.driveAction(root.tag + "preview", JSON.stringify(v.item), "{}")
+                Backends.files.driveAction(root.tag + "preview", JSON.stringify(v.item), "{}")
             } else if (kind === "preview") {
                 root.loading = false
                 root.error = err || ""
@@ -75,7 +76,7 @@ Item {
         id: header
         width: parent.width; height: 61
         color: root.th.surface
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
         FluentIcon { x: 20; y: 20; size: 20; name: root.file ? root.typeIcon(root.file.file_type) : "" }
         Text {
             x: 60; y: 17.5

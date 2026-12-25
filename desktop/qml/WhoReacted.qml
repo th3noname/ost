@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' who-reacted list (diverse-reaction-user-list-popover, measured on
@@ -49,7 +50,19 @@ Popup {
     /// which answers with usersLoaded.
     signal usersWanted(string messageId, string key)
     function usersLoaded(id, key, json) {
-        if (root.reaction && id === root.messageId && key === root.reaction.key) { root.fetched = JSON.parse(json); root.fetchedFor = root.listFor }
+        if (root.reaction && id === root.messageId && key === root.reaction.key) { root.fetched = JSON.parse(json); root.fetchedFor = root.listFor; root.incompleteFor = "" }
+    }
+    // The list couldn't be had in full (chatBackend.reactionUsersIncomplete:
+    // the first page failed, or a later one after usersLoaded gave the
+    // people before it). Teams shows nothing then: its list stays empty
+    // while it asks for the page again (763654 `xt` keeps hasNext after an
+    // error and the pill's `dt` lists only once it's false). OST keeps
+    // whom it has and says the list isn't everyone, rather than look as if
+    // fewer people reacted; opening it again asks again.
+    property string incompleteFor: ""
+    readonly property bool incomplete: !!reaction && incompleteFor === listFor
+    function usersIncomplete(id, key) {
+        if (root.reaction && id === root.messageId && key === root.reaction.key) root.incompleteFor = root.listFor
     }
     readonly property bool diverse: reaction ? reaction.variants.length > 1 : true
     // The overflow list can remove our own reactions (a Dismiss16 button at
@@ -57,12 +70,13 @@ Popup {
     /// Whether your reactions can be taken off here (Teams' canReact).
     property bool canRemove: true
     readonly property bool removable: !reaction && canRemove
-    readonly property string title: reaction ? backend.emoticonName(reaction.key) : qsTr("More reactions")
+    readonly property string title: reaction ? Backends.core.emoticonName(reaction.key) : qsTr("More reactions")
     // Rows size to the longest name, within Fluent's limits.
     property real nameWidth: 0
     width: Math.min(290, Math.max(189.7, 38 + nameWidth + 4 + (diverse ? 26 : 0) + 15.7)) + 8 + 1.3
-    height: 4.7 + 32 + listH + 8 + 0.7
+    height: 4.7 + 32 + listH + noteH + 8 + 0.7
     readonly property real listH: Math.min(236, 8 + users.length * 32 + Math.max(0, users.length - 1) * 2)
+    readonly property real noteH: incomplete ? note.implicitHeight + 8 : 0
     padding: 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: FluentSurface { depth: 8; radius: 4; color: root.th.surface }
@@ -74,7 +88,7 @@ Popup {
     }
     onOpened: {
         if (focus) list.forceActiveFocus()
-        if (partial && fetchedFor !== listFor) usersWanted(messageId, reaction.key)
+        if (partial && (fetchedFor !== listFor || incomplete)) usersWanted(messageId, reaction.key)
     }
     TextMetrics { id: metrics; font.family: root.th.font; font.pixelSize: root.th.base }
     HoverHandler { id: surfaceHover }
@@ -129,7 +143,7 @@ Popup {
             HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: (point) => { if (!(root.removable && row.own && point.position.x > row.width - 28)) root.chatWith(row.modelData) } }
             Accessible.role: Accessible.MenuItem
-            Accessible.name: root.diverse ? qsTr("Chat with %1, %2.").arg(modelData.name).arg(backend.emoticonName(modelData.key)) : qsTr("Chat with %1").arg(modelData.name)
+            Accessible.name: root.diverse ? qsTr("Chat with %1, %2.").arg(modelData.name).arg(Backends.core.emoticonName(modelData.key)) : qsTr("Chat with %1").arg(modelData.name)
             Accessible.description: own ? qsTr("Delete your reaction (Delete)") : ""
         }
         Keys.onReturnPressed: root.chatWith(root.users[currentIndex])
@@ -141,10 +155,24 @@ Popup {
             event.accepted = true
         }
     }
+    // (In the header's text style, under the list.)
+    Text {
+        id: note
+        visible: root.incomplete
+        x: 16.7; y: 40.7 + root.listH - 4
+        width: root.width - 33.4
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: qsTr("Couldn't load everyone who reacted.")
+        font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.Light
+        color: root.th.textSecondary
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
+    }
     function chatWith(u) {
         if (!u) return
         close()
-        chatBackend.openChatWith(u.mri.replace(/^8:orgid:/, ""), u.name)
+        Backends.chat.openChatWith(u.mri.replace(/^8:orgid:/, ""), u.name)
     }
     contentItem: Item {
         Accessible.role: Accessible.PopupMenu

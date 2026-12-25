@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
+import com.ost.desktop
 // Teams' app link card (app link unfurling, TASK-0168; measured on winpc
 // 2026-11-16 with Wikipedia Search, OST TEST 168a): a link to a site with a
 // Teams app shows that app's card instead of the plain preview.
@@ -61,7 +62,7 @@ Rectangle {
                 clip: true
                 Image {
                     anchors.fill: parent
-                    source: { backend.emoticonsVersion; return card.appCard && card.appCard.app_icon ? backend.cardImage(card.appCard.app_icon) : "" }
+                    source: { Backends.core.emoticonsVersion; return card.appCard && card.appCard.app_icon ? Backends.core.cardImage(card.appCard.app_icon) : "" }
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
                     smooth: true
@@ -115,7 +116,7 @@ Rectangle {
                 Image {
                     y: 8
                     width: body.thumb ? 100 : parent.width; height: body.thumb ? 100 : parent.width * 0.5625
-                    source: { backend.emoticonsVersion; return body.image ? backend.cardImage(body.image.url) : "" }
+                    source: { Backends.core.emoticonsVersion; return body.image ? Backends.core.cardImage(body.image.url) : "" }
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     clip: true
@@ -128,7 +129,7 @@ Rectangle {
                 width: parent.width; wrapMode: Text.Wrap
                 // Teams' links aren't underlined.
                 textFormat: Text.RichText
-                text: "<style>a { text-decoration: none; color: " + card.th.brandForeground1 + "; }</style>" + backend.safeCardHtml(body.content.title || "")
+                text: "<style>a { text-decoration: none; color: " + card.th.brandForeground1 + "; }</style>" + Backends.core.safeCardHtml(body.content.title || "")
                 lineHeight: 22; lineHeightMode: Text.FixedHeight
                 // A linked title is a 16 px brand link (Teams: 400 inside the
                 // semibold title).
@@ -142,7 +143,7 @@ Rectangle {
                 visible: !!body.content.subtitle
                 width: parent.width; wrapMode: Text.Wrap
                 textFormat: Text.StyledText
-                text: backend.safeCardHtml(body.content.subtitle || "")
+                text: Backends.core.safeCardHtml(body.content.subtitle || "")
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
                 font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: card.th.textStrong
             }
@@ -152,7 +153,7 @@ Rectangle {
                 width: parent.width; wrapMode: Text.Wrap
                 textFormat: Text.StyledText
                 linkColor: card.th.brandForeground1
-                text: backend.safeCardHtml(body.content.text || "")
+                text: Backends.core.safeCardHtml(body.content.text || "")
                 lineHeight: 15; lineHeightMode: Text.FixedHeight
                 font.family: card.th.font; font.pixelSize: 12; color: card.th.textStrong
                 onLinkActivated: link => card.openLink(link)
@@ -200,7 +201,7 @@ Rectangle {
         Item {
             visible: card.hasFooter
             width: parent.width; height: visible ? footerText.height + 20.67 : 0
-            Rectangle { y: 10; width: parent.width; height: 0.67; color: card.th.pick("#FAFAFA", "#292929", "#FFFFFF") }
+            Rectangle { y: 10; width: parent.width; height: card.th.tableBorder; color: card.th.pick("#FAFAFA", "#292929", "#FFFFFF") }
             Text {
                 id: footerText
                 y: 20.67; width: parent.width - 32
@@ -211,8 +212,8 @@ Rectangle {
                 color: card.th.textStrong
                 text: card.appCard ? "<style>a { text-decoration: none; color: " + card.th.brandForeground1 + "; }</style>" + qsTr("By using %1, you agree to the <1>%2</1>, <2>%3</2>, and <3>%4</3>.").arg(card.th.esc(card.appCard.app_name)).arg(qsTr("privacy policy")).arg(qsTr("terms of use")).arg(qsTr("permissions")).replace("<1>", "<a href=\"privacy\">").replace("<2>", "<a href=\"terms\">").replace("<3>", "<a href=\"permissions\">").replace(/<\/[123]>/g, "</a>") : ""
                 onLinkActivated: link => {
-                    if (link === "privacy" && card.appCard.privacy_url) backend.openExternal(card.appCard.privacy_url)
-                    else if (link === "terms" && card.appCard.terms_url) backend.openExternal(card.appCard.terms_url)
+                    if (link === "privacy" && card.appCard.privacy_url) Backends.core.openExternal(card.appCard.privacy_url)
+                    else if (link === "terms" && card.appCard.terms_url) Backends.core.openExternal(card.appCard.terms_url)
                     else if (link === "permissions") card.permissionsRequested()
                 }
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }

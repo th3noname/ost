@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // The Details pane of Teams' Files apps (OneDrive's, docs/spec/details-pane.md):
@@ -43,14 +44,14 @@ Rectangle {
     function load() {
         loading = true; error = ""
         const t = tag + (++loadSeq) + ":"
-        if (item) filesBackend.driveAction(t + "details", JSON.stringify(item), "{}")
-        else if (folder) filesBackend.driveAction(t + "folder_details", "{}", JSON.stringify({ drive_id: folder.drive_id || "", item_id: folder.item_id || "" }))
+        if (item) Backends.files.driveAction(t + "details", JSON.stringify(item), "{}")
+        else if (folder) Backends.files.driveAction(t + "folder_details", "{}", JSON.stringify({ drive_id: folder.drive_id || "", item_id: folder.item_id || "" }))
         else loading = false
     }
     onItemChanged: { info = null; load() }
     onFolderChanged: if (!item) { info = null; load() }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, err) {
             if (!op.startsWith(root.tag)) return
             let kind = op.slice(root.tag.length)
@@ -89,12 +90,12 @@ Rectangle {
     function sendEdit(id, text) {
         if (!text.trim() || sending) return
         sending = true; commentError = ""
-        filesBackend.driveAction(tag + "edit_comment", JSON.stringify(item), JSON.stringify({ id: id, text: text.trim() }))
+        Backends.files.driveAction(tag + "edit_comment", JSON.stringify(item), JSON.stringify({ id: id, text: text.trim() }))
     }
     function sendReply(id, text) {
         if (!text.trim() || sending) return false
         sending = true; commentError = ""
-        filesBackend.driveAction(tag + "reply_comment", JSON.stringify(item), JSON.stringify({ id: id, text: text.trim() }))
+        Backends.files.driveAction(tag + "reply_comment", JSON.stringify(item), JSON.stringify({ id: id, text: text.trim() }))
         return true
     }
     property string notifyError: ""
@@ -258,7 +259,7 @@ Rectangle {
                             TapHandler {
                                 onTapped: {
                                     root.notify = !root.notify
-                                    filesBackend.driveAction(root.tag + "notify", JSON.stringify(root.item), JSON.stringify({ on: root.notify }))
+                                    Backends.files.driveAction(root.tag + "notify", JSON.stringify(root.item), JSON.stringify({ on: root.notify }))
                                 }
                             }
                             Accessible.role: Accessible.CheckBox
@@ -520,7 +521,7 @@ Rectangle {
                                     ToolTip.delay: 500
                                 }
                                 Accessible.role: Accessible.ListItem
-                                Accessible.name: parent.modelData.text.replace(/<[^>]+>/g, "") + " " + parent.modelData.time
+                                Accessible.name: root.th.plain(parent.modelData.text) + " " + parent.modelData.time
                             }
                             Item { width: 1; height: 8 }
                         }
@@ -612,7 +613,7 @@ Rectangle {
                     width: 80; height: 32; radius: 4; color: dyh.hovered ? root.th.brandHover : root.th.brandFill
                     Text { anchors.centerIn: parent; text: qsTr("Yes"); color: root.th.onFill(hcFill14, "white"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold }
                     HoverHandler { id: dyh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { deleteComment.close(); filesBackend.driveAction(root.tag + "delete_comment", JSON.stringify(root.item), JSON.stringify({ id: deleteComment.target })) } }
+                    TapHandler { onTapped: { deleteComment.close(); Backends.files.driveAction(root.tag + "delete_comment", JSON.stringify(root.item), JSON.stringify({ id: deleteComment.target })) } }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Yes")
                 }
@@ -627,13 +628,13 @@ Rectangle {
             }
         }
     }
-    readonly property string myName: backend.userName || ""
+    readonly property string myName: Backends.core.userName || ""
     readonly property bool commentsDisabled: !!info && info.details.comments_disabled
     function send() {
         const t = commentBox.text.trim()
         if (!t || sending) return
         sending = true; commentError = ""
-        filesBackend.driveAction(tag + "comment", JSON.stringify(item), JSON.stringify({ text: t }))
+        Backends.files.driveAction(tag + "comment", JSON.stringify(item), JSON.stringify({ text: t }))
     }
     function manage() { if (actions && item) { actions.item = item; actions.act("Manage access") } }
     function icon20(kind) {
@@ -664,12 +665,12 @@ Rectangle {
                  thumbnail: info ? !!info.thumbnail : false, groups: feed.map(a => a.group + ": " + (a.comment_id ? a.author + " commented: " : "") + a.text.replace(/<[^>]+>/g, "") + " · " + a.time),
                  more: info && !folderMode ? [info.details.type_text, info.details.modified, info.details.created, info.details.path.join(" › ")] : [], folder: folderMode }
     }
-    function bellForTest() { notify = !notify; filesBackend.driveAction(tag + "notify", JSON.stringify(item), JSON.stringify({ on: notify })) }
+    function bellForTest() { notify = !notify; Backends.files.driveAction(tag + "notify", JSON.stringify(item), JSON.stringify({ on: notify })) }
     function commentForTest(text) { commentBox.text = text; send() }
     function editCommentForTest(text, to) { const c = feed.find(a => a.comment_id && a.source === text); if (c) sendEdit(c.comment_id, to); return !!c }
     function replyForTest(text, reply) { const c = feed.find(a => a.comment_id && a.source === text); if (c) sendReply(c.comment_id, reply); return !!c }
     function startEditForTest(text) { const c = feed.find(a => a.comment_id && a.source === text); if (c) editingId = c.comment_id; return !!c }
     function commentsForTest() { return feed.filter(a => a.comment_id).map(a => a.author + ": " + a.source + " · " + a.time + (a.edited ? " • Edited" : "") + (a.replies || []).map(r => " | " + r.author + " replied: " + r.text + " · " + r.time).join("")) }
-    function deleteCommentForTest(text) { const c = feed.find(a => a.comment_id && (a.source === text || a.text === text)); if (c) filesBackend.driveAction(tag + "delete_comment", JSON.stringify(item), JSON.stringify({ id: c.comment_id })); return !!c }
+    function deleteCommentForTest(text) { const c = feed.find(a => a.comment_id && (a.source === text || a.text === text)); if (c) Backends.files.driveAction(tag + "delete_comment", JSON.stringify(item), JSON.stringify({ id: c.comment_id })); return !!c }
     function scrollForTest(y) { flick.contentY = Math.min(y, Math.max(0, flick.contentHeight - flick.height)) }
 }

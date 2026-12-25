@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // The right column's panes of Outlook's event form, in Tracking's place
@@ -140,7 +141,7 @@ FluentSurface {
         return out
     }
 
-    Rectangle { visible: pane.mode === "graphics"; x: 0; y: 52; width: pane.width; height: 0.67; color: pane.th.pick("#DBDBDB", "#3D3D3D", "#FFFFFF") }
+    Rectangle { visible: pane.mode === "graphics"; x: 0; y: 52; width: pane.width; height: pane.th.tableBorder; color: pane.th.pick("#DBDBDB", "#3D3D3D", "#FFFFFF") }
     Item {
         visible: pane.mode === "graphics"
         anchors.fill: parent
@@ -183,7 +184,7 @@ FluentSurface {
             id: catBar
             visible: pane.tab === 1 && !pane.q
             x: 20; y: 160.67; width: 311; height: 32.67
-            Rectangle { y: 32; width: 311; height: 0.67; color: pane.th.stroke }
+            Rectangle { y: 32; width: 311; height: pane.th.tableBorder; color: pane.th.stroke }
             Repeater {
                 model: pane.categories
                 Item {
@@ -295,7 +296,7 @@ FluentSurface {
                                     Image {
                                         id: timg
                                         anchors.fill: parent
-                                        source: { backend.emoticonsVersion; return backend.picture(tile.modelData.thumb) }
+                                        source: { Backends.core.emoticonsVersion; return Backends.core.picture(tile.modelData.thumb) }
                                         asynchronous: true
                                         fillMode: Image.PreserveAspectCrop
                                         onStatusChanged: if (status === Image.Ready && implicitWidth > 0) pane.setThemeAspect(tile.modelData.id, implicitHeight / implicitWidth)
@@ -339,7 +340,7 @@ FluentSurface {
                                     clip: true
                                     Image {
                                         anchors.fill: parent
-                                        source: { backend.emoticonsVersion; return backend.picture(pcell.modelData.thumb) }
+                                        source: { Backends.core.emoticonsVersion; return Backends.core.picture(pcell.modelData.thumb) }
                                         asynchronous: true
                                         fillMode: Image.PreserveAspectCrop
                                         opacity: pcellHover.hovered ? 0.85 : 1
@@ -366,7 +367,7 @@ FluentSurface {
                             required property var modelData
                             width: 91; height: 75.33
                             Rectangle { anchors.fill: parent; radius: 4; color: scellHover.hovered ? pane.th.rowHover : "transparent" }
-                            Image { x: 9.5; width: 72; height: 72; source: { backend.emoticonsVersion; return backend.picture(scell.modelData.thumb) }
+                            Image { x: 9.5; width: 72; height: 72; source: { Backends.core.emoticonsVersion; return Backends.core.picture(scell.modelData.thumb) }
                                 asynchronous: true; fillMode: Image.PreserveAspectFit }
                             HoverHandler { id: scellHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: pane.pickPicture(scell.modelData, true) }
@@ -386,7 +387,7 @@ FluentSurface {
             x: 20; y: 160.67; width: 311; height: pane.height - y - 10
             Image {
                 x: 62.2; y: 62.52; width: 186.59; height: 186.95
-                source: { backend.emoticonsVersion; return backend.picture(visible ? "https://res.public.onecdn.static.microsoft/assets/mail/illustrations/emptySpotlight/v2/" + (pane.th.dark ? "dark" : "light") + ".svg" : "") }
+                source: { Backends.core.emoticonsVersion; return Backends.core.picture(visible ? "https://res.public.onecdn.static.microsoft/assets/mail/illustrations/emptySpotlight/v2/" + (pane.th.dark ? "dark" : "light") + ".svg" : "") }
                 sourceSize: Qt.size(373, 374); asynchronous: true; fillMode: Image.PreserveAspectFit
             }
             Text { y: 249.47; width: 311; height: 18.67; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: qsTr("We didn't find anything"); font.family: pane.th.font; font.pixelSize: 14; color: pane.th.textSecondary }

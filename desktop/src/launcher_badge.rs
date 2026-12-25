@@ -322,8 +322,60 @@ fn has_jump_tasks(text: &str) -> bool {
 
 /// Put Teams' "Up next" meetings in OST's own desktop entry (one it wrote
 /// in the user's folder; a package's is never touched), rewriting it only
-/// when they changed.
+/// when they changed. Written owner-only (0600): its meetings' subjects
+/// and join links are the account's (TASK-0995).
 pub fn set_up_next(up_next: &[UpNext]) {
+    rewrite_up_next(|_| true, up_next);
+}
+
+/// Take this profile's "Up next" meetings out of the entry (signed out, or
+/// at quit with them over); another profile's stay.
+pub fn clear_own_up_next() {
+    if let Ok(mut last) = LAST_UP_NEXT.lock() {
+        last.clear();
+    }
+    let me = teams_cli::config::profile();
+    rewrite_up_next(|text| up_next_owner(text).is_some_and(|o| o == me), &[]);
+}
+
+/// At quit: the meetings over by now come out (those still to come stay,
+/// for the launcher until OST runs again).
+pub fn up_next_at_quit() {
+    let now = jiff::Timestamp::now();
+    let left: Vec<UpNext> = LAST_UP_NEXT
+        .lock()
+        .map(|l| {
+            l.iter()
+                .filter(|(end, _)| *end > now)
+                .map(|(_, u)| u.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    let me = teams_cli::config::profile();
+    rewrite_up_next(|text| up_next_owner(text).is_some_and(|o| o == me), &left);
+}
+
+/// The profile whose meetings the entry's "Up next" actions open (None
+/// inside for the first account's), or None when it has none.
+fn up_next_owner(text: &str) -> Option<Option<String>> {
+    let mut in_up_next = false;
+    for l in text.lines().map(str::trim) {
+        if l.starts_with('[') {
+            in_up_next = l.starts_with("[Desktop Action UpNext");
+        } else if in_up_next && let Some(exec) = l.strip_prefix("Exec=") {
+            return Some(
+                exec.strip_prefix("env OST_PROFILE=")
+                    .and_then(|r| r.split_once(' '))
+                    .map(|(p, _)| p.to_string()),
+            );
+        }
+    }
+    None
+}
+
+/// Rewrite OST's own entry with `up_next` when `ours` says its text may be
+/// changed.
+fn rewrite_up_next(ours: impl Fn(&str) -> bool, up_next: &[UpNext]) {
     let (Some(home), _) = data_dirs() else {
         return;
     };
@@ -331,7 +383,7 @@ pub fn set_up_next(up_next: &[UpNext]) {
     let Ok(text) = std::fs::read_to_string(&path) else {
         return;
     };
-    if !text.lines().any(|l| l.trim() == GENERATED_KEY) {
+    if !text.lines().any(|l| l.trim() == GENERATED_KEY) || !ours(&text) {
         return;
     }
     let Some(new) = entry_exec(&text)
@@ -340,25 +392,44 @@ pub fn set_up_next(up_next: &[UpNext]) {
         return;
     };
     if new == text {
+        // (Rights from before 0.6.3 made owner-only all the same.)
+        teams_cli::private_fs::make_private(&path);
         return;
     }
-    let tmp = path.with_extension("ost-tmp");
-    if let Err(e) = std::fs::write(&tmp, new).and_then(|()| std::fs::rename(&tmp, &path)) {
+    if let Err(e) = teams_cli::private_fs::write_private(&path, new.as_bytes()) {
         tracing::debug!("desktop entry not updated: {e}");
     }
 }
 
+/// The meetings last put in the entry, with their ends (for the quit).
+static LAST_UP_NEXT: std::sync::Mutex<Vec<(jiff::Timestamp, UpNext)>> =
+    std::sync::Mutex::new(Vec::new());
+
 /// How many meetings Teams' jump list shows under "Up next".
 const UP_NEXT_MAX: usize = 3;
 
-/// Today's meetings still to come or under way, as Teams' jump list shows
-/// them: online meetings not cancelled, by start, "7:32 PM - Subject".
-pub fn up_next_of(
+/// [`up_next_with_ends`] without the ends.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn up_next_of(
     events: &[teams_cli::api::calendar::CalendarEvent],
     now: jiff::Timestamp,
 ) -> Vec<UpNext> {
+    up_next_with_ends(events, now)
+        .into_iter()
+        .map(|(_, u)| u)
+        .collect()
+}
+
+/// Today's meetings still to come or under way, as Teams' jump list shows
+/// them: online meetings not cancelled, by start, "7:32 PM - Subject";
+/// each with its end.
+fn up_next_with_ends(
+    events: &[teams_cli::api::calendar::CalendarEvent],
+    now: jiff::Timestamp,
+) -> Vec<(jiff::Timestamp, UpNext)> {
     let today = teams_cli::clock::local(now).date();
-    let mut list: Vec<(jiff::Timestamp, UpNext)> = events
+    let mut list: Vec<((jiff::Timestamp, jiff::Timestamp), UpNext)> = events
         .iter()
         .filter(|e| !e.is_cancelled && !e.is_all_day)
         .filter_map(|e| {
@@ -384,7 +455,7 @@ pub fn up_next_of(
                     e.subject.clone()
                 };
                 (
-                    start,
+                    (start, end),
                     UpNext {
                         label: format!(
                             "{} - {subject}",
@@ -396,8 +467,11 @@ pub fn up_next_of(
             })
         })
         .collect();
-    list.sort_by_key(|(s, _)| *s);
-    list.into_iter().take(UP_NEXT_MAX).map(|(_, u)| u).collect()
+    list.sort_by_key(|((s, _), _)| *s);
+    list.into_iter()
+        .take(UP_NEXT_MAX)
+        .map(|((_, end), u)| (end, u))
+        .collect()
 }
 
 /// Keep the entry's "Up next" meetings current: read today's calendar now
@@ -409,6 +483,14 @@ pub async fn keep_up_next() {
     }
     loop {
         let now = jiff::Timestamp::now();
+        let started = teams_cli::auth::session();
+        // Only a signed-in account's calendar: signed out, its meetings go
+        // (TASK-0995).
+        if !teams_cli::auth::has_credentials() {
+            clear_own_up_next();
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            continue;
+        }
         let tomorrow = teams_cli::clock::add_days(teams_cli::clock::local(now).date(), 1);
         let end = teams_cli::clock::local_earliest(tomorrow.at(0, 0, 0, 0))
             .map(|z| z.timestamp())
@@ -425,11 +507,30 @@ pub async fn keep_up_next() {
         }
         .await;
         match events {
-            Ok(ev) => set_up_next(&up_next_of(&ev, now)),
+            Ok(ev) => {
+                keep_read(started, up_next_with_ends(&ev, now), set_up_next);
+            }
             Err(e) => tracing::debug!("up next meetings unavailable: {e:#}"),
         }
         tokio::time::sleep(std::time::Duration::from_secs(15 * 60)).await;
     }
+}
+
+/// A calendar read begun in sign-in session `started`: its meetings put
+/// in the entry (`write`) and kept for the quit, only while that sign-in
+/// holds; a sign-out (or another sign-in) meanwhile has cleared them, and
+/// they never come back. Whether they were kept.
+fn keep_read(
+    started: u64,
+    list: Vec<(jiff::Timestamp, UpNext)>,
+    write: impl FnOnce(&[UpNext]),
+) -> bool {
+    teams_cli::auth::save_in_session(started, || {
+        write(&list.iter().map(|(_, u)| u.clone()).collect::<Vec<_>>());
+        if let Ok(mut last) = LAST_UP_NEXT.lock() {
+            *last = list;
+        }
+    })
 }
 
 /// What [`register_desktop_entry`] should do, from what is installed.
@@ -530,7 +631,13 @@ pub fn register_desktop_entry() {
         tracing::warn!("desktop entry: not written: the binary's path can't be in one");
         return;
     };
-    match write(&target, text.as_bytes()) {
+    // Owner-only from the start (its Up next lines name meetings): a new
+    // file 0600, synced and moved into place (TASK-0995).
+    let written = target
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| teams_cli::private_fs::write_private(&target, text.as_bytes()));
+    match written {
         Ok(()) => {
             tracing::info!("desktop entry: wrote {}", target.display());
             // The desktop's list of which app takes which link (its
@@ -642,6 +749,49 @@ mod tests {
         assert_eq!(subjects, ["Now", "Soon", "Later"]);
         assert_eq!(up[0].link, join("now"));
         assert!(up[0].label.ends_with(" - Now"));
+    }
+
+    /// Whose meetings the entry holds, so a sign-out or a quit takes out
+    /// only its own (TASK-0995).
+    #[test]
+    fn the_entry_says_whose_meetings_it_holds() {
+        let m = [UpNext {
+            label: "7:32 PM - Sync".into(),
+            link: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0".into(),
+        }];
+        let exe = Path::new("/opt/ost");
+        assert_eq!(
+            up_next_owner(&entry_text_for(exe, &m, Some("work2")).unwrap()),
+            Some(Some("work2".into()))
+        );
+        assert_eq!(
+            up_next_owner(&entry_text_for(exe, &m, None).unwrap()),
+            Some(None)
+        );
+        // None to take out.
+        assert_eq!(
+            up_next_owner(&entry_text_for(exe, &[], Some("work2")).unwrap()),
+            None
+        );
+    }
+
+    /// A calendar read still under way at a sign-out never writes the
+    /// account's meetings back after it (TASK-0995).
+    #[test]
+    fn a_read_from_before_a_sign_out_writes_nothing() {
+        let meeting = UpNext {
+            label: "9:00 AM - Plan".into(),
+            link: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0".into(),
+        };
+        let list = || vec![(jiff::Timestamp::now(), meeting.clone())];
+        let now = teams_cli::auth::session();
+        let mut wrote = false;
+        assert!(!keep_read(now.wrapping_sub(1), list(), |_| wrote = true));
+        assert!(!wrote, "a read from an earlier sign-in wrote its meetings");
+        let mut written = Vec::new();
+        assert!(keep_read(now, list(), |u| written = u.to_vec()));
+        assert_eq!(written, vec![meeting]);
+        LAST_UP_NEXT.lock().unwrap().clear();
     }
 
     #[test]

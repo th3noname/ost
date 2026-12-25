@@ -334,6 +334,8 @@ fn chat_events_unwrap_only_valid_wrappers() {
 #[tokio::test]
 async fn replies_and_endpoints_follow_the_published_session() {
     let _endpoints = ENDPOINTS.lock().await;
+    // (The real endpoint, even where a test before on this thread set none.)
+    crate::trouter::test_endpoint::use_real();
     let acceptance = parsed(&data(
         1,
         "/v4/f/abc/callAgent/ep-1/h/call/acceptance",
@@ -486,6 +488,8 @@ async fn requests(server: &MockServer, prefix: &str, n: usize) -> Vec<Request> {
 #[tokio::test]
 async fn a_work_session_registers_reports_activity_and_handles_pushes() {
     let _endpoints = ENDPOINTS.lock().await;
+    // (The real endpoint, even where a test before on this thread set none.)
+    crate::trouter::test_endpoint::use_real();
     // (Its presence endpoint is published here, whatever an earlier test
     // published under the same kept endpoint id.)
     crate::api::presence::forget_published_endpoint();
@@ -660,6 +664,8 @@ async fn a_personal_account_runs_chat_and_calling_sockets_until_shutdown() {
     const CHAT_SURL: &str = "https://pub-csm-test-f.trouter.skype.com:3443/v4/f/chat/";
     const CALL_SURL: &str = "https://pub-ent-test-f.trouter.teams.microsoft.com:3443/v4/f/call/";
     let _endpoints = ENDPOINTS.lock().await;
+    // (The real endpoint, even where a test before on this thread set none.)
+    crate::trouter::test_endpoint::use_real();
     let server = MockServer::start();
     let mut config = signed_in_config();
     config.auth_flow = Some(crate::auth::TEAMS_LIVE_FLOW.into());
@@ -891,6 +897,8 @@ async fn a_failed_token_renewal_ends_the_attempt() {
 #[tokio::test]
 async fn sessions_that_break_end_with_their_error() {
     let _endpoints = ENDPOINTS.lock().await;
+    // (The real endpoint, even where a test before on this thread set none.)
+    crate::trouter::test_endpoint::use_real();
     let server = MockServer::start();
     server.sign_in();
     // No registrar named: SlimCore's default, which first turns it down.
@@ -968,6 +976,8 @@ async fn sessions_that_break_end_with_their_error() {
 #[tokio::test]
 async fn a_message_loss_is_told_once_and_acknowledged() {
     let _endpoints = ENDPOINTS.lock().await;
+    // (The real endpoint, even where a test before on this thread set none.)
+    crate::trouter::test_endpoint::use_real();
     // (Its presence endpoint is published here, whatever an earlier test
     // published under the same kept endpoint id.)
     crate::api::presence::forget_published_endpoint();
@@ -1047,4 +1057,339 @@ async fn a_message_loss_is_told_once_and_acknowledged() {
         }
     }
     assert_eq!(told, [r#"{"tags":["","messaging","tps"]}"#]);
+}
+
+/// The mocks a work session needs besides its Trouter: the registrar, the
+/// presence token and the presence endpoint.
+fn work_services(server: &MockServer) {
+    server.sign_in();
+    server.json("POST", REGISTRAR, 201, json!({}));
+    server.json(
+        "POST",
+        "https://login.microsoftonline.com/",
+        200,
+        json!({"access_token": "test-presence", "expires_in": 3600}),
+    );
+    server.json(
+        "PUT",
+        "https://presence.teams.microsoft.com/v1/me/endpoints/",
+        200,
+        json!({}),
+    );
+}
+
+const CHECK: &str = "https://go.trouter.teams.microsoft.com/?check";
+/// A `v4/c` socket's next address (made up, as every parameter here).
+const RECONNECT: &str = "wss://pub-ent-test-t.trouter.teams.microsoft.com:443/v4/c";
+
+/// The server's `trouter.connected`, with made-up connection parameters
+/// that last two hours.
+fn trouter_connected(ccid: &str) -> String {
+    let se = (std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis()
+        + 7_200_000)
+        .to_string();
+    format!(
+        "5:::{}",
+        json!({"name": "trouter.connected", "args": [{
+            "id": "conn-1", "ccid": ccid, "surl": WORK_SURL, "ttl": "3600",
+            "reconnectUrl": RECONNECT, "registrarUrl": REGISTRAR,
+            "connectparams": {"sr": "synthetic", "se": se, "sig": "synthetic-sig"}
+        }]})
+    )
+}
+
+/// The chat socket on `v4/c` (TASK-0823), as Teams' Trouter client opens
+/// it: the check request (no token), the go host's `/v4/c` socket with
+/// Teams' parameters and no negotiate, `user.authenticate` after `1::`,
+/// registration and the call endpoint at the `surl` of `trouter.connected`,
+/// a stored push answered with its headers carried back and published.
+/// The next session connects at the saved `reconnectUrl` with the `ccid`
+/// and the connection parameters the first was given.
+#[tokio::test]
+async fn a_v4c_session_connects_as_teams_and_the_next_one_comes_back() {
+    let _endpoints = ENDPOINTS.lock().await;
+    // (The real endpoint, even where a test before on this thread set none.)
+    crate::trouter::test_endpoint::use_real();
+    crate::api::presence::forget_published_endpoint();
+    v4c::test_wire::set_v4c(true);
+    let server = MockServer::start();
+    work_services(&server);
+    server.on("GET", CHECK, |_| Reply::text(200, "Trouter"));
+    let m = marker();
+    let chat = json!({"resourceType": "NewMessage", "resource": {"content": m}}).to_string();
+    let stored = format!(
+        "3:::{}",
+        json!({"id": 5, "method": "POST", "url": "/v4/f/abc/messaging",
+               "headers": {"MS-CV": "cv-test.1", "trouter-request": "{\"id\":\"r-1\",\"mstore\":true,\"flow\":\"messaging\"}"},
+               "body": chat})
+    );
+    // A push before trouter.connected: unanswered and not kept (Trouter
+    // delivers it again), as Teams' client handles requests only once
+    // connected.
+    let m0 = marker();
+    let early_chat = json!({"resourceType": "NewMessage", "resource": {"content": m0}}).to_string();
+    let early = data(3, "/v4/f/abc/messaging", &early_chat);
+    let (tx, mut seen) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let sessions = Arc::new(AtomicUsize::new(0));
+    ws_server(&server, move |path, mut ws| {
+        let early = early.clone();
+        let (tx, stored, n) = (
+            tx.clone(),
+            stored.clone(),
+            sessions.fetch_add(1, Ordering::SeqCst),
+        );
+        async move {
+            let _ = tx.send(path);
+            ws.send(Message::text("1::")).await.unwrap();
+            let _ = tx.send(next_text(&mut ws).await);
+            if n > 0 {
+                ws.close(None).await.unwrap();
+                return;
+            }
+            ws.send(Message::text(early)).await.unwrap();
+            // (the server's heartbeat, echoed; no reply to the early push
+            // comes before it)
+            ws.send(Message::text("2::")).await.unwrap();
+            ws.send(Message::text(trouter_connected("cc-1")))
+                .await
+                .unwrap();
+            let _ = tx.send(next_text(&mut ws).await);
+            // user.activity, acked
+            let _ = tx.send(next_text(&mut ws).await);
+            let _ = tx.send(format!("{:?}", current_endpoint()));
+            ws.send(Message::text("6:::1+[]")).await.unwrap();
+            ws.send(Message::text(stored)).await.unwrap();
+            let _ = tx.send(next_text(&mut ws).await);
+            ws.close(None).await.unwrap();
+        }
+    })
+    .await;
+    let mut events = crate::event_hub::subscribe();
+    let first = tokio::time::timeout(
+        Duration::from_secs(20),
+        connect_and_run_inner(QUIET, &never),
+    )
+    .await
+    .expect("the session ends");
+    assert!(format!("{:#}", ended_with(first)).contains("WebSocket closed by server"));
+
+    let epid = super::registrar::messaging_endpoint_id();
+    // The check: the go host's, Teams' parameters, no token.
+    let check = &server.requests_to(CHECK)[0];
+    assert_eq!(check.header("x-skypetoken"), None);
+    assert_eq!(check.header("accept"), Some("text/plain"));
+    assert_eq!(check.query("epid").as_deref(), Some(epid));
+    assert!(check.query("cor_id").is_some_and(|c| !c.is_empty()));
+    assert_eq!(check.query("tc"), Some(v4c::tc()));
+    // No negotiate, no socket.io session.
+    assert!(
+        server
+            .requests_to("https://go.trouter.teams.microsoft.com/v4/a")
+            .is_empty()
+    );
+    let opened = crate::test_support::websockets_opened();
+    assert!(
+        opened[0].starts_with("wss://go.trouter.teams.microsoft.com/v4/c?tc="),
+        "{}",
+        opened[0]
+    );
+    assert!(
+        opened[0].contains(&format!("&timeout=40&epid={epid}&ccid=&cor_id=")),
+        "{}",
+        opened[0]
+    );
+    let path = seen.recv().await.unwrap();
+    assert!(path.starts_with("/v4/c?tc="), "{path}");
+
+    // user.authenticate: the token and Teams' headers, nothing saved yet.
+    let auth: serde_json::Value =
+        serde_json::from_str(seen.recv().await.unwrap().strip_prefix("5:::").unwrap()).unwrap();
+    assert_eq!(auth["name"], "user.authenticate");
+    assert_eq!(auth["args"][0]["headers"]["X-Skypetoken"], "test-skype");
+    assert_eq!(auth["args"][0]["headers"]["X-MS-Migration"], "True");
+    assert!(auth["args"][0].get("connectparams").is_none());
+    // The server's heartbeat echoed.
+    assert_eq!(seen.recv().await.unwrap(), "2::");
+    let report = seen.recv().await.unwrap();
+    assert!(
+        report.starts_with("5:1+::") && report.contains("user.activity"),
+        "{report}"
+    );
+    // Registered and published at trouter.connected's surl.
+    assert_eq!(
+        seen.recv().await.unwrap(),
+        format!("{:?}", Some((WORK_SURL.to_string(), epid.to_string())))
+    );
+    let regs = requests(&server, REGISTRAR, 3).await;
+    assert_eq!(regs[0].json()["registrationId"], epid);
+    assert!(
+        regs[0].json()["transports"]["TROUTER"][0]["path"]
+            .as_str()
+            .unwrap()
+            .starts_with(WORK_SURL)
+    );
+    // The stored push's reply: its headers carried back as Teams' client
+    // does.
+    let reply: serde_json::Value =
+        serde_json::from_str(seen.recv().await.unwrap().strip_prefix("3:::").unwrap()).unwrap();
+    assert_eq!(reply["id"], 5);
+    assert_eq!(reply["status"], 200);
+    assert_eq!(reply["headers"]["MS-CV"], "cv-test.1.0");
+    assert_eq!(
+        reply["headers"]["trouter-request"],
+        "{\"id\":\"r-1\",\"mstore\":true,\"flow\":\"messaging\"}"
+    );
+    assert_eq!(reply["headers"]["trouter-client"], "{\"cd\":0}");
+    let (mut chats, mut early_seen) = (Vec::new(), 0);
+    while let Ok(e) = events.try_recv() {
+        if e.json.contains(&m) {
+            chats.push(e.kind);
+        }
+        if e.json.contains(&m0) {
+            early_seen += 1;
+        }
+    }
+    assert_eq!(chats, [EventKind::Chat]);
+    // The push before trouter.connected was neither answered (the client's
+    // next frame after user.authenticate was the 2:: echo) nor published.
+    assert_eq!(early_seen, 0);
+    assert!(current_endpoint().is_none());
+
+    // The next session: at the saved reconnectUrl, with the ccid and the
+    // connection parameters it was given.
+    let second = tokio::time::timeout(
+        Duration::from_secs(20),
+        connect_and_run_inner(QUIET, &never),
+    )
+    .await
+    .expect("the session ends");
+    assert!(format!("{:#}", ended_with(second)).contains("closed"));
+    let opened = crate::test_support::websockets_opened();
+    assert!(
+        opened[1].starts_with("wss://pub-ent-test-t.trouter.teams.microsoft.com/v4/c?tc="),
+        "{}",
+        opened[1]
+    );
+    assert!(opened[1].contains("&ccid=cc-1&"), "{}", opened[1]);
+    let _path = seen.recv().await.unwrap();
+    let auth: serde_json::Value =
+        serde_json::from_str(seen.recv().await.unwrap().strip_prefix("5:::").unwrap()).unwrap();
+    assert_eq!(auth["args"][0]["connectparams"]["sig"], "synthetic-sig");
+    assert_eq!(auth["args"][0]["connectparams"]["sr"], "synthetic");
+    assert!(
+        auth["args"][0]["connectparams"]
+            .get("reconnectUrl")
+            .is_none()
+    );
+    v4c::test_wire::set_v4c(false);
+}
+
+/// The fallback (red drill for it: TASK-0823): a Trouter that refuses the
+/// check fails three attempts on `v4/c`; the fourth connects on socket.io,
+/// where chat pushes are delivered as before.
+#[tokio::test]
+async fn a_refused_check_falls_back_to_socketio_with_pushes_working() {
+    let _endpoints = ENDPOINTS.lock().await;
+    // (The real endpoint, even where a test before on this thread set none.)
+    crate::trouter::test_endpoint::use_real();
+    crate::api::presence::forget_published_endpoint();
+    v4c::test_wire::set_v4c(true);
+    let server = MockServer::start();
+    work_services(&server);
+    trouter(
+        &server,
+        session::WORK_HOST,
+        WORK_SOCKET,
+        WORK_SURL,
+        Some(REGISTRAR),
+        "SID1",
+    );
+    server.on("GET", CHECK, |_| Reply::text(503, "no"));
+    let m = marker();
+    let chat = json!({"resourceType": "NewMessage", "resource": {"content": m}}).to_string();
+    let push = data(5, "/v4/f/abc/messaging", &chat);
+    let (tx, mut seen) = tokio::sync::mpsc::unbounded_channel::<String>();
+    ws_server(&server, move |path, mut ws| {
+        let (tx, push) = (tx.clone(), push.clone());
+        async move {
+            let _ = tx.send(path);
+            ws.send(Message::text("1::")).await.unwrap();
+            // user.activity, acked
+            let _ = next_text(&mut ws).await;
+            ws.send(Message::text("6:::1+[]")).await.unwrap();
+            ws.send(Message::text(push)).await.unwrap();
+            let _ = tx.send(next_text(&mut ws).await);
+            ws.close(None).await.unwrap();
+        }
+    })
+    .await;
+    for _ in 0..v4c::CHECK_FAILURES_RETRIED {
+        let e = ended_with(connect_and_run_inner(QUIET, &never).await);
+        assert!(
+            format!("{e:#}").contains("Trouter check answered 503"),
+            "{e:#}"
+        );
+    }
+    assert!(crate::test_support::websockets_opened().is_empty());
+    let mut events = crate::event_hub::subscribe();
+    let fourth = tokio::time::timeout(
+        Duration::from_secs(20),
+        connect_and_run_inner(QUIET, &never),
+    )
+    .await
+    .expect("the session ends");
+    assert!(format!("{:#}", ended_with(fourth)).contains("WebSocket closed by server"));
+    assert_eq!(server.requests_to(CHECK).len(), 4);
+    let path = seen.recv().await.unwrap();
+    assert!(path.starts_with("/socket.io/1/websocket/SID1?"), "{path}");
+    // The push confirmed as on socket.io, and published.
+    assert_eq!(seen.recv().await.unwrap(), r#"3:::{"id":5,"status":200}"#);
+    let mut chats = Vec::new();
+    while let Ok(e) = events.try_recv() {
+        if e.json.contains(&m) {
+            chats.push(e.kind);
+        }
+    }
+    assert_eq!(chats, [EventKind::Chat]);
+    v4c::test_wire::set_v4c(false);
+}
+
+/// A sign-out while the socket waits for `trouter.connected` keeps nothing
+/// of that connect (Codex on TASK-0823): sign-out removed the saved
+/// connection parameters, and the connect begun before it neither writes
+/// them back nor keeps its `ccid`.
+#[tokio::test]
+async fn a_sign_out_while_connecting_keeps_no_connection_parameters() {
+    let _endpoints = ENDPOINTS.lock().await;
+    // (The real endpoint, even where a test before on this thread set none.)
+    crate::trouter::test_endpoint::use_real();
+    v4c::test_wire::set_v4c(true);
+    let server = MockServer::start();
+    server.sign_in();
+    server.on("GET", CHECK, |_| Reply::text(200, "Trouter"));
+    ws_server(&server, move |_path, mut ws| async move {
+        ws.send(Message::text("1::")).await.unwrap();
+        // (user.authenticate)
+        let _ = next_text(&mut ws).await;
+        // The user signs out while the socket waits.
+        crate::auth::oauth::sign_out_on_this_thread();
+        ws.send(Message::text(trouter_connected("cc-9")))
+            .await
+            .unwrap();
+        let _ = ws.next().await;
+    })
+    .await;
+    let http = crate::auth::token_hosts::http_client();
+    let opened = v4c::open(&http, "test-skype", session::WORK_HOST, "ep-signout").await;
+    assert!(opened.is_ok(), "the socket itself connects");
+    assert!(
+        v4c::attempts()
+            .saved(session::WORK_HOST, "ep-signout")
+            .is_none()
+    );
+    assert_eq!(v4c::attempts().ccid, "");
+    v4c::test_wire::set_v4c(false);
 }

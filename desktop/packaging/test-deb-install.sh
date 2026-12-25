@@ -20,7 +20,9 @@ SRC=$(cd "$(dirname "$0")/../.." && pwd)
 echo "== $PRETTY_NAME"
 
 export DEBIAN_FRONTEND=noninteractive
-apt-get -o Acquire::Retries=3 update -q
+# apt as CI's workflows have it (tools/ci/apt-install.sh: apt-get update
+# with each try, a time limit per try, three tries).
+apt_install() { sh "$SRC/tools/ci/apt-install.sh" install "$@"; }
 D=$(cd "$D" && pwd)
 set -- "$D"/ost-desktop_*.deb "$D"/teams-cli_*.deb
 [ $# = 2 ] && [ -f "$1" ] && [ -f "$2" ] || { echo "::error::$D needs one ost-desktop_*.deb and one teams-cli_*.deb"; exit 1; }
@@ -31,11 +33,11 @@ set -- "$D"/ost-desktop_*.deb "$D"/teams-cli_*.deb
 # over the container's /etc/resolv.conf. So systemd first, as a desktop has
 # it, without those (TASK-0737).
 if ! dpkg-query -W -f='${Status}' systemd 2>/dev/null | grep -q 'ok installed'; then
-  apt-get -o Acquire::Retries=3 install -y -q --no-install-recommends systemd
+  apt_install -y -q --no-install-recommends systemd
 fi
 resolved_before=$(dpkg-query -W -f='${Status}' systemd-resolved 2>/dev/null | grep -c 'ok installed' || true)
 # Absolute paths: apt takes them as files, not package names.
-apt-get -o Acquire::Retries=3 install -y -q "$1" "$2"
+apt_install -y -q "$1" "$2"
 dpkg-query -W ost-desktop teams-cli
 # Installing OST never changes the machine's DNS set-up: no
 # systemd-resolved that wasn't there (nothing OST depends on or recommends

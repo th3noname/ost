@@ -117,8 +117,14 @@ fn conversation_url(client: &TeamsClient, channel: &str) -> String {
     )
 }
 
-/// Set one of your properties on the channel conversation.
-async fn set_property(client: &TeamsClient, channel: &str, name: &str, value: &str) -> Result<()> {
+/// Set one of your properties on a conversation: a channel's, or a chat's
+/// (its alerts and lastMeetingUnhideTime: TASK-0894).
+pub(super) async fn set_property(
+    client: &TeamsClient,
+    channel: &str,
+    name: &str,
+    value: &str,
+) -> Result<()> {
     let url = format!(
         "{}/properties?name={}",
         conversation_url(client, channel),
@@ -412,13 +418,26 @@ pub async fn set_hidden(
         enc(channel),
         super::path_segment(&me)
     );
-    client
+    let result = client
         .chat_request(
             reqwest::Method::PUT,
             &member,
             &serde_json::json!({ "interest": if hidden { "NotInterested" } else { "Interested" } }),
         )
-        .await?;
+        .await;
+    if let Err(error) = result {
+        // Some topic threads reject permanent NotInterested for inherited
+        // members. The user's conversation favorite still controls the sidebar.
+        let http = error.downcast_ref::<super::client::HttpError>();
+        let rejected = http.filter(|h| hidden && h.status == 400).is_some_and(|h| {
+            h.body
+                .split(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
+                .any(|code| code == "InvalidMemberUpdateRequest-NotInterested")
+        });
+        if !rejected {
+            return Err(error);
+        }
+    }
     if hidden || !general {
         set_property(client, channel, "favorite", favorite).await?;
     }

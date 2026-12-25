@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtTest
+import com.ost.desktop
 import "../qml" as Ost
 
 // ContextlessDialog.qml's Open button (TASK-0788), shown for an app with a
@@ -14,6 +15,10 @@ import "../qml" as Ost
 // Releasing it opens the app. Real mouse events, offscreen
 // (tools/ci/qml-tests.sh).
 Item {
+    // The views read their backends through the Backends registry
+    // (TASK-0846): its members are these stand-ins.
+    Component.onCompleted: { Backends.core = backend; Backends.chat = chatBackend; Backends.appHost = appHostBackend }
+
     id: root
     width: 900
     height: 900

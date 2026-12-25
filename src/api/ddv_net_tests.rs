@@ -314,3 +314,35 @@ fn records_carry_every_field_as_text() {
     assert_ne!(a, b);
     assert_eq!(wire::ticks(0), 621_355_968_000_000_000);
 }
+
+// TASK-1047 (Codex on #942): another account's window that an isolated run
+// started is no harness run (it gets no harness flags) but is isolated; its
+// ddv.json goes to its own folder, never the device's.
+#[test]
+fn ddv_own_folder_in_a_window_a_run_started() {
+    crate::api::harness_guard::harness_run_in_tests(false);
+    crate::api::harness_guard::config_isolated_in_tests(true);
+    assert_eq!(
+        own_folder(Some("/run/user/1/ost-harness-x".into())),
+        Some(std::path::PathBuf::from(
+            "/run/user/1/ost-harness-x/ddv.json"
+        ))
+    );
+    assert_eq!(own_folder(Some("".into())), None);
+    assert_eq!(own_folder(None), None);
+}
+
+#[test]
+fn ddv_own_folder_only_when_isolated() {
+    crate::api::harness_guard::config_isolated_in_tests(false);
+    crate::api::harness_guard::harness_run_in_tests(false);
+    assert_eq!(own_folder(Some("/run/user/1/ost-harness-x".into())), None);
+    // A harness run is isolated, whatever the flag says.
+    crate::api::harness_guard::harness_run_in_tests(true);
+    assert_eq!(
+        own_folder(Some("/run/user/1/ost-harness-x".into())),
+        Some(std::path::PathBuf::from(
+            "/run/user/1/ost-harness-x/ddv.json"
+        ))
+    );
+}

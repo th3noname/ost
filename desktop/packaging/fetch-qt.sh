@@ -46,14 +46,14 @@
 # Needs curl, 7z (Ubuntu's 7zip) and xz.
 set -eu
 QT_VERSION=6.12.1
-QT_WEBENGINE_VERSION=6.140.0
+QT_WEBENGINE_VERSION=6.140.1
 # OST's QtWebEngine: <SHA-256> <URL>, its build number for this
 # QtWebEngine version, and the ost-deps release it's from (whose README
 # has its recipe, inputs, checks and corresponding source). A new build
 # of the same version is a new release there and a new pin here.
-OST_QTWEBENGINE_BUILD=2
+OST_QTWEBENGINE_BUILD=1
 OST_QTWEBENGINE_RELEASE=https://github.com/RandyNorthrup/ost-deps/releases/tag/qtwebengine-$QT_WEBENGINE_VERSION-$OST_QTWEBENGINE_BUILD
-OST_QTWEBENGINE="08ef85a70ab78389a05722a60e896ea3a47408d8a4e824f5615ca12fbeb02224 https://github.com/RandyNorthrup/ost-deps/releases/download/qtwebengine-$QT_WEBENGINE_VERSION-$OST_QTWEBENGINE_BUILD/ost-qtwebengine-$QT_WEBENGINE_VERSION-$OST_QTWEBENGINE_BUILD-x86_64-runtime.tar.xz"
+OST_QTWEBENGINE="2f441769254b8b4fa1ac75181800e717f9d95bed7d92856a67dc040eae68b7fc https://github.com/RandyNorthrup/ost-deps/releases/download/qtwebengine-$QT_WEBENGINE_VERSION-$OST_QTWEBENGINE_BUILD/ost-qtwebengine-$QT_WEBENGINE_VERSION-$OST_QTWEBENGINE_BUILD-x86_64-runtime.tar.xz"
 REPO=https://download.qt.io/online/qtsdkrepository/linux_x64
 Q=$REPO/desktop/qt6_6121/qt6_6121
 E=$REPO/extensions
@@ -70,8 +70,8 @@ dee0a33e0e301d53ec853876cff870b8be6e369ce634f198d29312bbfb1ded5a $Q/qt.qt6.6121.
 1fae32c57e8705fdd89b599dbadee8e532bfc517f2a58b9816aed5327ce82757 $Q/qt.qt6.6121.addons.qtpositioning.linux_gcc_64/6.12.1-0-202611180427qtpositioning-Linux-RHEL_9_6-GCC-Linux-RHEL_9_6-X86_64.7z
 2bedd95167d4af3ae0fde66bcf018cc464ebad151d4c9cbd6a085c1b807f43fb $Q/qt.qt6.6121.addons.qtshadertools.linux_gcc_64/6.12.1-0-202611180427qtshadertools-Linux-RHEL_9_6-GCC-Linux-RHEL_9_6-X86_64.7z
 6ad2d82d50b13cb01fc10f19a347e6dfb4a79df2282173c87b7598297fccc338 $Q/qt.qt6.6121.addons.qtwebchannel.linux_gcc_64/6.12.1-0-202611180427qtwebchannel-Linux-RHEL_9_6-GCC-Linux-RHEL_9_6-X86_64.7z
-91f5663985053309aa1e03b9f12a1d5c2c79edeb7dbbd795ee200382cd25887d $E/qtwebengine/6121/61400/x86_64/extensions.qtwebengine.6121.61400.linux_gcc_64/6.12.1-0-202611261246qtwebengine-Linux-RHEL_9_6-GCC-Linux-RHEL_9_6-X86_64.7z
-9614410cb752cf239e291fd0a3babfa5859b60a06cb7850346234f7bfcaa23b4 $E/qtpdf/6121/61400/x86_64/extensions.qtpdf.6121.61400.linux_gcc_64/6.12.1-0-202611261246qtpdf-Linux-RHEL_9_6-GCC-Linux-RHEL_9_6-X86_64.7z
+0e9981edd191e58285e050f82e38ed781f3e2bc3405891899b4ea536e31e31df $E/qtwebengine/6121/61401/x86_64/extensions.qtwebengine.6121.61401.linux_gcc_64/6.12.1-0-202612090532qtwebengine-Linux-RHEL_9_6-GCC-Linux-RHEL_9_6-X86_64.7z
+a7525892060fc54ca0412f11f5907e05e05f1d07e65e6806cd3ad7184bd0bfc5 $E/qtpdf/6121/61401/x86_64/extensions.qtpdf.6121.61401.linux_gcc_64/6.12.1-0-202612090532qtpdf-Linux-RHEL_9_6-GCC-Linux-RHEL_9_6-X86_64.7z
 "
 # The release's source (LGPL-3.0: the bundled-sources archive carries it,
 # fetch-bundled-sources.sh): <SHA-256> <URL>.
@@ -87,7 +87,7 @@ cd837bb9fd631e20439a04eaa0c2f252f19ad92fdf5adf10229d0fbc2fab2d53 $S/qtbase-every
 8d8a27660c52c45ad71ab552968c1b073912cd09a4eb864ef67b7d6133e74fef $S/qtpositioning-everywhere-src-6.12.1.tar.xz
 1bbaf9a23f807f3d1dd749b85bd9c145e8ee9ca9361e00b2321897904209d09e $S/qtwebchannel-everywhere-src-6.12.1.tar.xz
 f8c5b9c91eca0927198918c537d1b4d515f96dc9a3b178a88a1ff1d2f85c7877 $S/qtshadertools-everywhere-src-6.12.1.tar.xz
-82352854a1d01dfe6abeefaf023554e4722c1d7df48ba3ce0078f6c0a9c7e1a3 https://download.qt.io/official_releases/qtwebengine/6.140/6.140.0/src/qtwebengine-everywhere-src-6.140.0.tar.xz
+41178e50c07c5c2d33e6852b7eca50a45124a492872fc0cad6ad056cb4e6f9d3 https://download.qt.io/official_releases/qtwebengine/6.140/6.140.1/src/qtwebengine-everywhere-src-6.140.1.tar.xz
 818a80712ed3caacd9b652305e01afc7fa167e6f2e94996da44b90c2ab604ce1 https://github.com/unicode-org/icu/releases/download/release-73-2/icu4c-73_2-src.tgz
 "
 

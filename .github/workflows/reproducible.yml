@@ -75,7 +75,8 @@ jobs:
       # the binary would differ from machine to machine
       # (docs/security/reproducible-builds.md).
       options: --tmpfs /cargo:exec,size=4g
-    timeout-minutes: 120
+    # Each build now takes 100-108 minutes, the AppImage alone 47-54.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -106,10 +107,11 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          apt-get install -y -q --no-install-recommends curl file 7zip \
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends curl file 7zip \
             patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev \
             nasm libx264-dev libdav1d-dev libva-dev libdrm-dev libssl-dev zlib1g-dev libffmpeg-nvenc-dev \
-            libwayland-dev wayland-protocols libxkbcommon-dev libgl-dev libegl-dev
+            libwayland-dev wayland-protocols libxkbcommon-dev libgl-dev libegl-dev \
+            weston libegl-mesa0 libgl1-mesa-dri
       # As release.yml's version job: the version from Cargo.toml, and the
       # commit's time as SOURCE_DATE_EPOCH; both builds read the same commit.
       # (Here rather than in a job of its own, which cost the run a whole
@@ -183,8 +185,7 @@ jobs:
         if: steps.same.outcome == 'failure'
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
-          apt-get update -q
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends diffoscope-minimal \
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends diffoscope-minimal \
             squashfs-tools binutils xz-utils zstd file
           sh desktop/packaging/compare-builds.sh first second diffoscope || true
       - if: steps.same.outcome == 'failure'

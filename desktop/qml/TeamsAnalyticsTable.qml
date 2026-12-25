@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Your teams and channels ▸ Analytics: Teams' analytics across the teams
@@ -41,14 +42,14 @@ Item {
 
     function load(cursor) {
         loading = true; failed = false
-        chatBackend.channelAction("cross-team-analytics", "", "", JSON.stringify({ period: period, cursor: cursor || "" }))
+        Backends.chat.channelAction("cross-team-analytics", "", "", JSON.stringify({ period: period, cursor: cursor || "" }))
     }
     onActiveChanged: if (active) { rows = []; load("") }
     onPeriodChanged: if (active) { rows = []; load("") }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op !== "cross-team-analytics") return
             if (r.ok && r.data.period !== view.period) return
             view.loading = false
@@ -106,7 +107,7 @@ Item {
             // Header.
             Item {
                 width: view.tableWidth; height: 32.7
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.th.divider }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: view.th.tableBorder; color: view.th.divider }
                 Row {
                     Repeater {
                         model: view.columns
@@ -128,7 +129,7 @@ Item {
                     readonly property var team: view.teamOf(modelData.id)
                     y: 32.7 + index * 44.7
                     width: view.tableWidth; height: 44.7
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.th.divider }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: view.th.tableBorder; color: view.th.divider }
                     Accessible.role: Accessible.Row
                     Accessible.name: row.modelData.name
                     // Name.

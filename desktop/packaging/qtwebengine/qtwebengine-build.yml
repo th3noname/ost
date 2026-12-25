@@ -20,9 +20,12 @@ build-options:
   append-path: /usr/lib/sdk/node22/bin
   env:
     # Fixed per Qt WebEngine release, so a rebuild gives the same bytes
-    # (6.140.0: build 1's, 2026-12-15 00:00 UTC). Set a new one with a new
-    # version, never with a new build of the same one.
-    SOURCE_DATE_EPOCH: '1797292800'
+    # It is 00:00 UTC on the day a version's first build was set up, so a
+    # rebuild of the same version, in any year, uses the same value:
+    #   6.140.0: 2026-12-15, `date -u -d 2026-12-15 +%s` = 1797292800
+    #   6.140.1: 2026-12-22, `date -u -d 2026-12-22 +%s` = 1797897600
+    # Set a new one with a new version, never with a new build of the same one.
+    SOURCE_DATE_EPOCH: '1797897600'
     # Python's string hashing fixed: Qt WebEngine's gn_find_mocables.py
     # prints the headers to moc from a set, so with a random hash seed each
     # build listed them, and linked their moc objects, in another order (the
@@ -119,8 +122,8 @@ modules:
       - cp configure.log /app/share/ost-qtwebengine/
     sources:
       - type: archive
-        url: https://download.qt.io/official_releases/qtwebengine/6.140/6.140.0/src/qtwebengine-everywhere-src-6.140.0.tar.xz
-        sha256: 82352854a1d01dfe6abeefaf023554e4722c1d7df48ba3ce0078f6c0a9c7e1a3
+        url: https://download.qt.io/official_releases/qtwebengine/6.140/6.140.1/src/qtwebengine-everywhere-src-6.140.1.tar.xz
+        sha256: 41178e50c07c5c2d33e6852b7eca50a45124a492872fc0cad6ad056cb4e6f9d3
       - type: patch
         path: patches/0001-webauthn-hybrid-transport.patch
       - type: patch

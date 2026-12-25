@@ -644,6 +644,78 @@ pub fn set_meeting_chat_settings(chat_settings: &serde_json::Value) -> bool {
     old.unwrap_or_default() != new
 }
 
+/// Settings ▸ Notifications and activity ▸ Meetings: the meeting-chat
+/// controls Teams 26334's Settings shows for the RSVP flags (settings-app's
+/// rR and rM; TASK-0931): the RSVP v2 checkboxes with meeting-chat
+/// notifications and v2 on (Declined with its flag; Tentative and Follow
+/// one checkbox with the Follow fallback); else the two RSVP dropdowns
+/// (accepted, tentative or no response) with rsvpBasedDropdowns; else the
+/// one dropdown (meetingChatNotification) with meeting-chat notifications;
+/// else none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MeetingChatCard {
+    None,
+    OneDropdown,
+    TwoDropdowns,
+    Checkboxes {
+        declined: bool,
+        follow_fallback: bool,
+    },
+}
+
+/// [`MeetingChatCard`] for these flags.
+pub fn meeting_chat_card(s: &RsvpSettings) -> MeetingChatCard {
+    if s.chat_notifications && s.v2 {
+        MeetingChatCard::Checkboxes {
+            declined: s.v2_declined,
+            follow_fallback: s.v2_follow_fallback,
+        }
+    } else if s.rsvp_dropdowns {
+        MeetingChatCard::TwoDropdowns
+    } else if s.chat_notifications {
+        MeetingChatCard::OneDropdown
+    } else {
+        MeetingChatCard::None
+    }
+}
+
+/// The Meetings card as JSON for Settings: {layout ("none", "one", "two"
+/// or "checkboxes"), declined, followFallback, values}, values being your
+/// eight meeting-chat settings as Teams holds them (your chatSettings read
+/// through its merge, [`MeetingChatSettings`]): what each control shows,
+/// and what Teams saves whole when one changes (TASK-0924's live check: a
+/// dropdown's save wrote all eight).
+pub fn meeting_chat_card_json(
+    card: MeetingChatCard,
+    chat_settings: &serde_json::Value,
+) -> serde_json::Value {
+    let m = MeetingChatSettings::from_chat_settings(chat_settings);
+    let (layout, declined, follow_fallback) = match card {
+        MeetingChatCard::None => ("none", false, false),
+        MeetingChatCard::OneDropdown => ("one", false, false),
+        MeetingChatCard::TwoDropdowns => ("two", false, false),
+        MeetingChatCard::Checkboxes {
+            declined,
+            follow_fallback,
+        } => ("checkboxes", declined, follow_fallback),
+    };
+    serde_json::json!({
+        "layout": layout,
+        "declined": declined,
+        "followFallback": follow_fallback,
+        "values": {
+            "meetingChatNotification": m.meeting_chat_notification,
+            "meetingChatNotificationForAcceptedMeetings": m.for_accepted,
+            "meetingChatNotificationForTentativeMeetings": m.for_tentative,
+            "meetingChatNotificationRSVPv2Accepted": m.accepted,
+            "meetingChatNotificationRSVPv2Tentative": m.tentative,
+            "meetingChatNotificationRSVPv2Follow": m.follow,
+            "meetingChatNotificationRSVPv2NoResponse": m.no_response,
+            "meetingChatNotificationRSVPv2Declined": m.declined,
+        },
+    })
+}
+
 /// One of the v1 and legacy modes' values, for those modes' rules:
 /// meetingChatNotification, meetingChatNotificationForAcceptedMeetings or
 /// meetingChatNotificationForTentativeMeetings, as yours say or by Teams'
@@ -879,6 +951,9 @@ pub fn list_preview(
 ) -> (String, bool) {
     use crate::i18n::tr_id;
     let own = |s: String| (s, true);
+    if properties.is_some_and(|p| !p["deletetime"].is_null()) {
+        return own(tr_id("This message was deleted", "messaging:k6g35f73r"));
+    }
     let forwarded = content.is_empty()
         && properties
             .and_then(|p| p.get("forwardTemplateId"))
@@ -1275,6 +1350,19 @@ fn retention_horizon(v: &serde_json::Value) -> i64 {
 fn truthy_prop(v: &serde_json::Value) -> bool {
     v.as_bool()
         .unwrap_or_else(|| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case("true")))
+}
+
+/// A meeting chat's `isLiveChatEnabled` read as Teams reads it (module
+/// 197978's `_5`): true, 1, or "true", "on" or "1" in any case.
+fn live_chat_on(v: &serde_json::Value) -> bool {
+    match v {
+        serde_json::Value::Bool(b) => *b,
+        serde_json::Value::Number(n) => n.as_f64() == Some(1.0),
+        serde_json::Value::String(s) => {
+            matches!(s.to_ascii_lowercase().as_str(), "true" | "on" | "1")
+        }
+        _ => false,
+    }
 }
 
 fn kept_names_path() -> Option<std::path::PathBuf> {
@@ -2016,10 +2104,53 @@ pub async fn user_display_name(client: &TeamsClient, user: &str) -> Option<Strin
         .remove(&mri)
 }
 
+/// How long `teams-cli chats` waits in all for the group names a chat
+/// service hold left (TASK-1031).
+const PRINTED_NAMES_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// The chat list for printing once: the group names a chat-service hold
+/// left are read again after it ends (the rest of the hold plus 1 s), at
+/// most twice and within `budget` in all; a longer hold isn't waited for.
+/// True when names are still left. (The desktop and the TUI read the list
+/// again on their own timers.)
+async fn chats_to_print(
+    client: &TeamsClient,
+    limit: usize,
+    budget: std::time::Duration,
+) -> Result<(Vec<ChatInfo>, bool)> {
+    let mut chats = list_chats_data(client, limit).await?;
+    let mut left = budget;
+    for _ in 0..2 {
+        if !chat_names_left() {
+            break;
+        }
+        let hold = super::client::chat_gate::remaining(&client.chat_service_url());
+        let wait = hold + std::time::Duration::from_secs(1);
+        if wait > left {
+            break;
+        }
+        left -= wait;
+        tokio::time::sleep(wait).await;
+        // (A failed read keeps the list already read: its names are still
+        // left, and the stderr line says so.)
+        match list_chats_data(client, limit).await {
+            Ok(c) => chats = c,
+            Err(e) => {
+                tracing::debug!("chat list not read again for the names left: {e:#}");
+                break;
+            }
+        }
+    }
+    Ok((chats, chat_names_left()))
+}
+
 /// List recent chats using the native Teams API (prints to stdout).
 pub async fn list_chats(limit: usize) -> Result<()> {
     let client = TeamsClient::new().await?;
-    let chats = list_chats_data(&client, limit).await?;
+    let (chats, names_left) = chats_to_print(&client, limit, PRINTED_NAMES_WAIT).await?;
+    if names_left {
+        eprintln!("Teams asked OST to slow down: some group chat names couldn't be read.");
+    }
 
     println!("\nRecent Chats:");
     println!("{:-<60}", "");
@@ -2813,6 +2944,33 @@ mod external_label_tests {
         ));
         assert!(!is_external_record(&json!({"userType": "Guest"})));
     }
+
+    #[test]
+    fn a_one_on_one_with_a_phone_number_is_an_sms_chat() {
+        use super::is_sms_chat;
+        let m = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let me = "8:orgid:00000000-0000-0000-0000-000000000001";
+        assert!(is_sms_chat(true, false, &m(&[me, "4:+18055550100"])));
+        // Not a group, not a chat with no phone number, not with someone on
+        // Teams free in it, not on a personal account.
+        assert!(!is_sms_chat(false, false, &m(&[me, "4:+18055550100"])));
+        assert!(!is_sms_chat(
+            true,
+            false,
+            &m(&[me, "8:orgid:00000000-0000-0000-0000-000000000002"])
+        ));
+        assert!(!is_sms_chat(
+            true,
+            false,
+            &m(&[me, "4:+18055550100", "8:live:.cid.5310ca1"])
+        ));
+        assert!(!is_sms_chat(
+            true,
+            true,
+            &m(&["8:live:.cid.1", "4:+18055550100"])
+        ));
+        assert!(!is_sms_chat(true, false, &[]));
+    }
 }
 
 #[cfg(test)]
@@ -2857,7 +3015,7 @@ mod group_chat_tests {
             &[
                 me.clone(),
                 "8:orgid:bbbb".into(),
-                "4:+18056971662".into(),
+                "4:+18055550100".into(),
                 "4:".into(),
                 // What Teams' picker makes of "john.doe": not a number.
                 "4:5646.363".into(),
@@ -2870,7 +3028,7 @@ mod group_chat_tests {
             serde_json::json!([
                 { "id": "8:orgid:aaaa", "role": "Admin" },
                 { "id": "8:orgid:bbbb", "role": "Admin" },
-                { "id": "4:+18056971662", "role": "Admin" }
+                { "id": "4:+18055550100", "role": "Admin" }
             ])
         );
     }
@@ -3192,6 +3350,110 @@ mod group_chat_tests {
     // TASK-0924: Teams 26334 reads your meeting-chat notification settings
     // from your chatSettings through its preferences merge (module 96102),
     // onto its defaults (module 397687).
+    // TASK-0931: the Meetings card's meeting-chat controls as Teams 26334's
+    // Settings shows them for the RSVP flags (settings-app's rR / rM).
+    #[test]
+    fn the_meeting_chat_card_is_teams_for_the_flags() {
+        use MeetingChatCard::*;
+        let flags = |n: bool, i: bool, v2: bool, declined: bool, fallback: bool| RsvpSettings {
+            chat_notifications: n,
+            rsvp_dropdowns: i,
+            v2,
+            v2_declined: declined,
+            v2_follow_fallback: fallback,
+            ..RsvpSettings::DEFAULT
+        };
+        // The checkboxes need meeting-chat notifications and v2.
+        assert_eq!(
+            meeting_chat_card(&flags(true, true, true, false, false)),
+            Checkboxes {
+                declined: false,
+                follow_fallback: false
+            }
+        );
+        assert_eq!(
+            meeting_chat_card(&flags(true, false, true, true, true)),
+            Checkboxes {
+                declined: true,
+                follow_fallback: true
+            }
+        );
+        // Else the two dropdowns with rsvpBasedDropdowns (meeting-chat
+        // notifications or not, v2 or not), else the one with meeting-chat
+        // notifications, else none.
+        assert_eq!(
+            meeting_chat_card(&flags(true, true, false, true, true)),
+            TwoDropdowns
+        );
+        assert_eq!(
+            meeting_chat_card(&flags(false, true, true, false, false)),
+            TwoDropdowns
+        );
+        assert_eq!(
+            meeting_chat_card(&flags(true, false, false, false, false)),
+            OneDropdown
+        );
+        assert_eq!(
+            meeting_chat_card(&flags(false, false, true, false, false)),
+            None
+        );
+        // Teams 26334's prod defaults: the two dropdowns (OST Test 2's
+        // Teams, 2026-12-21); Teams free's: the one.
+        assert_eq!(meeting_chat_card(&RsvpSettings::DEFAULT), TwoDropdowns);
+        assert_eq!(
+            meeting_chat_card(&RsvpSettings::DEFAULT_PERSONAL),
+            OneDropdown
+        );
+    }
+
+    #[test]
+    fn the_meeting_chat_card_shows_your_settings_as_teams_reads_them() {
+        use serde_json::json;
+        let card = MeetingChatCard::Checkboxes {
+            declined: true,
+            follow_fallback: false,
+        };
+        let v = meeting_chat_card_json(card, &json!(null));
+        assert_eq!(v["layout"], "checkboxes");
+        assert_eq!(
+            (v["declined"].as_bool(), v["followFallback"].as_bool()),
+            (Some(true), Some(false))
+        );
+        // Teams' defaults, all eight.
+        assert_eq!(
+            v["values"],
+            json!({
+                "meetingChatNotification": MEETINGS_USER_PARTICIPATES_IN,
+                "meetingChatNotificationForAcceptedMeetings": MEETINGS_USER_IS_INVITED_TO,
+                "meetingChatNotificationForTentativeMeetings": MEETINGS_USER_PARTICIPATES_IN,
+                "meetingChatNotificationRSVPv2Accepted": true,
+                "meetingChatNotificationRSVPv2Tentative": true,
+                "meetingChatNotificationRSVPv2Follow": true,
+                "meetingChatNotificationRSVPv2NoResponse": false,
+                "meetingChatNotificationRSVPv2Declined": false,
+            })
+        );
+        // Yours through Teams' merge: a short name and a derived switch.
+        let v = meeting_chat_card_json(
+            MeetingChatCard::TwoDropdowns,
+            &json!({"meetingChatNotificationForTentativeMeetings": "all"}),
+        );
+        assert_eq!(v["layout"], "two");
+        assert_eq!(
+            v["values"]["meetingChatNotificationForTentativeMeetings"],
+            MEETINGS_USER_IS_INVITED_TO
+        );
+        assert_eq!(v["values"]["meetingChatNotificationRSVPv2NoResponse"], true);
+        assert_eq!(
+            meeting_chat_card_json(MeetingChatCard::OneDropdown, &json!({}))["layout"],
+            "one"
+        );
+        assert_eq!(
+            meeting_chat_card_json(MeetingChatCard::None, &json!({}))["layout"],
+            "none"
+        );
+    }
+
     #[test]
     fn meeting_chat_settings_are_read_as_teams_merges_them() {
         use serde_json::json;
@@ -3553,6 +3815,9 @@ pub async fn send_message_with_client(
     chat_id: &str,
     message: &str,
 ) -> Result<()> {
+    // (Teams' answer to a send in a meeting chat: its time taken now, its
+    // writes once the message has gone, never in its way; TASK-0894.)
+    let wake = super::meeting_wake::SendWake::before(chat_id);
     let base = client.chat_service_url();
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages",
@@ -3560,9 +3825,10 @@ pub async fn send_message_with_client(
         super::path_segment(chat_id)
     );
 
-    let escaped = html_escape(message);
+    // (Its lines as the desktop sends them: one paragraph, a <br> for
+    // each line break.)
     let mut body = serde_json::json!({
-        "content": format!("<p>{}</p>", escaped),
+        "content": super::outbox::plain_html(message),
         "messagetype": "RichText/Html",
         "contenttype": "text"
     });
@@ -3574,7 +3840,11 @@ pub async fn send_message_with_client(
     }
 
     tracing::debug!("Sending message to {}", url);
-    client.chat_post(&url, &body).await?;
+    let sent = client.chat_post(&url, &body).await;
+    if let Some(w) = wake {
+        w.start(client);
+    }
+    sent?;
     Ok(())
 }
 
@@ -3589,6 +3859,9 @@ pub async fn send_html_with_client(
     if html.trim().is_empty() {
         return Ok(());
     }
+    // (Teams' answer to a send in a meeting chat: its time taken now, its
+    // writes once the message has gone, never in its way; TASK-0894.)
+    let wake = super::meeting_wake::SendWake::before(chat_id);
     let base = client.chat_service_url();
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages",
@@ -3603,7 +3876,11 @@ pub async fn send_html_with_client(
     if let Some(name) = client.display_name() {
         body["imdisplayname"] = serde_json::Value::String(name);
     }
-    client.chat_post(&url, &body).await?;
+    let sent = client.chat_post(&url, &body).await;
+    if let Some(w) = wake {
+        w.start(client);
+    }
+    sent?;
     Ok(())
 }
 
@@ -3719,6 +3996,8 @@ pub async fn bot_chat(client: &TeamsClient, bot_id: &str) -> Option<(String, boo
 pub struct ChatInfo {
     pub id: String,
     pub name: String,
+    /// A direct chat still missing both a directory name and a peer byline.
+    pub name_unresolved: bool,
     pub is_group: bool,
     pub last_message_time: Option<String>,
     pub last_message_sender: Option<String>,
@@ -3830,6 +4109,22 @@ pub struct ChatInfo {
     /// Someone in it uses Teams free (an `8:live:` member): Teams shows
     /// them as External and turns off calls and files in the chat.
     pub external: bool,
+    /// A one-on-one chat with a phone number (an SMS chat, see
+    /// [`is_sms_chat`]): Teams tags its row "(SMS)" where others get
+    /// "(External)".
+    pub sms: bool,
+}
+
+/// Whether a work account's chat is an SMS chat, as Teams 26334 tells
+/// (isTFWSmsChat, module 417750 lC): a one-on-one chat with no one on
+/// Teams free in it and a phone number (`4:`) among its members. Its row
+/// shows Teams' "(SMS)" (sms_external_tag_with_brackets) after the
+/// preview, in place of "(External)".
+pub fn is_sms_chat(one_on_one: bool, personal: bool, members: &[String]) -> bool {
+    !personal
+        && one_on_one
+        && !members.iter().any(|m| crate::identity::is_consumer_mri(m))
+        && members.iter().any(|m| m.starts_with("4:"))
 }
 
 /// Teams' backroom chat kind from the thread's properties (its
@@ -4530,10 +4825,9 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 v.and_then(|v| v.as_str()).unwrap_or_default().to_string()
             };
             tracing::info!(
-                "UNREAD-DEBUG {} unread={} topic={:?} last.id={} type={} from={} compose={} horizon={:?} bookmark={:?}",
+                "UNREAD-DEBUG {} unread={} last.id={} type={} from={} compose={} horizon={:?} bookmark={:?}",
                 id,
                 unread,
-                s(c.pointer("/threadProperties/topic")),
                 s(last.and_then(|l| l.get("id"))),
                 s(last.and_then(|l| l.get("messagetype"))),
                 s(last.and_then(|l| l.get("from")))
@@ -4570,6 +4864,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         } else {
             members.iter().any(|m| crate::identity::is_consumer_mri(m))
         };
+        let sms = is_sms_chat(one_on_one_thread, personal, &members);
         let peer = one_on_one_thread
             .then(|| {
                 members
@@ -4580,7 +4875,19 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             .flatten();
         let untitled_chat = untitled_ids.contains(id.as_str());
         let member_title = titles.get(&id).cloned().unwrap_or_default();
-        let mut name = if untitled_chat {
+        let bot = bot_one_on_one(&id, conv);
+        let peer_oid = own_oid.as_deref().and_then(|me| other_member_oid(&id, me));
+        let mut name_unresolved = false;
+        let mut name = if let Some(other) = peer_oid.filter(|_| !is_group && !has_topic(conv)) {
+            let mri = format!("8:orgid:{}", other.to_ascii_lowercase());
+            // A last message sent by you is not a name for the other person.
+            let display = peer_names.get(&mri).cloned().or_else(|| {
+                let sender = if bot { format!("28:{other}") } else { mri };
+                raw_convs.get(i).and_then(|c| sender_name_if(c, &sender))
+            });
+            name_unresolved = display.is_none();
+            display.unwrap_or_else(|| crate::i18n::tr_id("Unknown", "messaging:k7k6gmhup"))
+        } else if untitled_chat {
             // (Its members unreadable: never the thread id.)
             // (A 1:1 with someone whose profile isn't yours to read yet,
             // such as a Teams free request: the name they sent with.)
@@ -4602,6 +4909,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             && let Some(full) = peer.as_deref().and_then(known_person_name)
         {
             name = full;
+            name_unresolved = false;
         }
         let mut backroom = conv
             .thread_properties
@@ -4624,17 +4932,6 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .get_or_insert_with(Default::default)
                 .insert(id.clone(), (backroom.clone(), topic.clone()));
         }
-        // A 1:1 chat has no topic, and its last sender may be the signed-in
-        // user; name it after the other person instead.
-        if !is_group
-            && !has_topic(conv)
-            && let Some(other) = own_oid.as_deref().and_then(|me| other_member_oid(&id, me))
-            && let Some(display) =
-                peer_names.get(&format!("8:orgid:{}", other.to_ascii_lowercase()))
-        {
-            name = display.clone();
-        }
-
         let mut preview_system = false;
         let (last_time, last_sender, last_preview) = if let Some(ref msg) = conv.last_message {
             let time = msg
@@ -4655,7 +4952,6 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         };
 
         let named = has_topic(conv);
-        let bot = bot_one_on_one(&id, conv);
         let cfet = cfet_thread(&id)
             || conv
                 .thread_properties
@@ -4762,6 +5058,55 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 "LIST-DEBUG {id} rsvp={rsvp:?} unhide={unhide} history_hidden={history_hidden} unpinned={unpinned:?} declined_hidden={declined_hidden} no_last={no_last} made_by_you={made_by_you} alerts={alerts:?} sync_muted={sync_muted:?} mode={rsvp_mode:?} muted={muted}"
             );
         }
+        // (Hidden until something newer is said: Hide, or Remove chat
+        // history.)
+        let hidden_otherwise = hidden_until_newer(
+            ["historyHiddenTime", "clearHistoryTime"]
+                .iter()
+                .filter_map(|k| {
+                    conv.properties
+                        .as_ref()
+                        .and_then(|p| p.get(*k))
+                        .and_then(|h| {
+                            h.as_str()
+                                .and_then(|s| s.parse().ok())
+                                .or_else(|| h.as_i64())
+                        })
+                })
+                .max(),
+            conv.last_message
+                .as_ref()
+                .and_then(|m| m.original_arrival_time.as_deref())
+                .and_then(crate::clock::parse_instant)
+                .map(crate::clock::millis),
+        );
+        // A meeting chat as Teams' answers to sending, joining, a mention
+        // and the menu's unmute read it (TASK-0894).
+        if id.starts_with("19:meeting_") {
+            super::meeting_wake::note(
+                client.session(),
+                &id,
+                super::meeting_wake::ChatState {
+                    alerts_set: alerts.is_some()
+                        || facts.as_ref().is_some_and(|f| f.muted.is_some()),
+                    rsvp: rsvp.clone(),
+                    unhide_ms: unhide,
+                    history_hidden_ms: history_hidden,
+                    last_message_ms: conv
+                        .last_message
+                        .as_ref()
+                        .and_then(|m| m.original_arrival_time.as_deref())
+                        .and_then(crate::clock::parse_instant)
+                        .map(crate::clock::millis),
+                    live_chat: conv
+                        .thread_properties
+                        .as_ref()
+                        .and_then(|p| p.extra.get("isLiveChatEnabled"))
+                        .is_some_and(live_chat_on),
+                    hidden_otherwise,
+                },
+            );
+        }
         chats.push(ChatInfo {
             horizon_ms: conv
                 .properties
@@ -4785,6 +5130,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .is_some_and(|p| left(&p.extra)),
             id,
             name,
+            name_unresolved,
             is_group,
             named,
             last_message_time: last_time,
@@ -4828,27 +5174,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .is_some_and(|e| e.eq_ignore_ascii_case("true")),
             // Hidden (Hide) or its history removed (Remove chat history):
             // listed again once something newer is said.
-            hidden: declined_hidden
-                || hidden_until_newer(
-                    ["historyHiddenTime", "clearHistoryTime"]
-                        .iter()
-                        .filter_map(|k| {
-                            conv.properties
-                                .as_ref()
-                                .and_then(|p| p.get(*k))
-                                .and_then(|h| {
-                                    h.as_str()
-                                        .and_then(|s| s.parse().ok())
-                                        .or_else(|| h.as_i64())
-                                })
-                        })
-                        .max(),
-                    conv.last_message
-                        .as_ref()
-                        .and_then(|m| m.original_arrival_time.as_deref())
-                        .and_then(crate::clock::parse_instant)
-                        .map(crate::clock::millis),
-                ),
+            hidden: declined_hidden || hidden_otherwise,
             backroom,
             topic,
             is_creator,
@@ -4879,6 +5205,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 }),
             peer,
             external,
+            sms,
             activity_ms: {
                 let message = conv
                     .last_message
@@ -5621,7 +5948,7 @@ pub struct CallRecord {
     pub peer_mri: String,
     pub peer_name: String,
     /// The person is a phone number (a `4:` MRI, Teams' isPstn): named by
-    /// the number as Teams shows it ("+1 805-697-1662") when the log has no
+    /// the number as Teams shows it ("+1 805-555-0100") when the log has no
     /// other name for it.
     pub pstn: bool,
     /// A phone number's number as Teams shows it (what Add contact puts in
@@ -6239,12 +6566,12 @@ mod call_log_tests {
     fn phone_calls_are_named_by_their_number() {
         // ost-test1's two calls to a phone number of 2026-11-29, as the
         // service holds them: the target has no name; Teams lists
-        // "+1 805-697-1662".
+        // "+1 805-555-0100".
         let call = |id: &str, name: Option<&str>| {
             serde_json::json!({"startTime": "2026-11-30T00:52:04.0111302Z", "endTime": "2026-11-30T00:52:04.2703235Z",
                 "callDirection": "outgoing", "callType": "twoParty", "callState": "failed", "connectTime": null,
-                "originator": ME, "target": "4:+18056971662", "originatorParticipant": p(ME, Some("OST Test 1")),
-                "targetParticipant": {"id": "4:+18056971662", "type": "default", "displayName": name, "tenantId": null},
+                "originator": ME, "target": "4:+18055550100", "originatorParticipant": p(ME, Some("OST Test 1")),
+                "targetParticipant": {"id": "4:+18055550100", "type": "default", "displayName": name, "tenantId": null},
                 "participantList": null, "threadId": null, "callId": id, "userParticipantId": "u"})
         };
         let incoming = serde_json::json!({"startTime": "2026-11-29T23:25:12Z", "callDirection": "incoming", "callType": "twoParty",
@@ -6253,7 +6580,7 @@ mod call_log_tests {
         let rows = call_records(
             &reply(&[
                 ("3", "Text", call("a", None)),
-                ("2", "Text", call("b", Some("+18056971662"))),
+                ("2", "Text", call("b", Some("+18055550100"))),
                 ("1", "Text", incoming),
             ]),
             ME,
@@ -6261,8 +6588,8 @@ mod call_log_tests {
         assert_eq!(rows.len(), 3);
         for r in &rows[..2] {
             assert!(r.pstn && !r.is_group);
-            assert_eq!(r.peer_mri, "4:+18056971662");
-            assert_eq!(r.peer_name, "+1 805-697-1662");
+            assert_eq!(r.peer_mri, "4:+18055550100");
+            assert_eq!(r.peer_name, "+1 805-555-0100");
             assert_eq!(r.duration_ms, 0);
         }
         // A caller's own name (caller ID) stays; an international number
@@ -6270,7 +6597,7 @@ mod call_log_tests {
         assert!(rows[2].pstn);
         assert_eq!(rows[2].peer_name, "CONTOSO LTD");
         assert_eq!(rows[2].peer_number, "+442079460000");
-        assert_eq!(rows[0].peer_number, "+1 805-697-1662");
+        assert_eq!(rows[0].peer_number, "+1 805-555-0100");
         // A Teams user isn't a phone number.
         let one = serde_json::json!({"startTime": "2026-11-29T23:25:12Z", "callDirection": "incoming", "callType": "twoParty",
             "callState": "accepted", "originator": T3, "target": ME, "originatorParticipant": p(T3, Some("OST Test 3")), "callId": "d"});
@@ -6418,6 +6745,13 @@ mod live_call_tests {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod list_preview_tests {
     use super::{ChatInfo, list_preview, listed_chats};
+
+    #[test]
+    fn deleted_preview_is_italic_without_a_sender() {
+        let props = serde_json::json!({"deletetime": "123"});
+        let preview = list_preview("Removed", "Text", Some(&props));
+        assert_eq!(preview, ("This message was deleted".into(), true));
+    }
 
     #[test]
     fn system_events_and_media_preview_as_teams() {
@@ -6673,6 +7007,9 @@ mod list_preview_tests {
 }
 
 #[cfg(test)]
+#[path = "chat_direct_titles_tests.rs"]
+mod direct_titles_tests;
+#[cfg(test)]
 #[path = "chat_net_tests.rs"]
 mod net_tests;
 
@@ -6730,6 +7067,35 @@ mod header_flag_tests {
         assert!(!super::truthy_prop(&json!("false")));
         assert!(!super::truthy_prop(&json!(null)));
         assert!(!super::truthy_prop(&json!(1)));
+    }
+
+    // TASK-0894: a meeting chat's isLiveChatEnabled as Teams reads it (true,
+    // 1, or "true", "on" or "1" in any case); live chat keeps a join from
+    // waking the chat.
+    #[test]
+    fn live_chat_reads_as_teams_reads_it() {
+        for on in [
+            json!(true),
+            json!(1),
+            json!(1.0),
+            json!("TRUE"),
+            json!("On"),
+            json!("1"),
+        ] {
+            assert!(super::live_chat_on(&on), "{on}");
+        }
+        for off in [
+            json!(false),
+            json!(0),
+            json!(2),
+            json!("false"),
+            json!("yes"),
+            json!(""),
+            json!(null),
+            json!([true]),
+        ] {
+            assert!(!super::live_chat_on(&off), "{off}");
+        }
     }
 }
 

@@ -691,7 +691,9 @@ pub fn with_added_line(sdp: &str, mid: &str, section: &str) -> String {
 /// A video section of ours moved to another line: payload type `from` to
 /// `pt` (with the profile `profile`), mid, direction and DTLS role. Its
 /// RTX (TASK-0921) moves to the line's RTX payload type `rtx`, or goes
-/// when the line has none ([`set_rtx`]).
+/// when the line has none ([`set_rtx`]). Both numbers move at once: the
+/// peer's `pt` may be the number our RTX had (their sharing H.264 at 98,
+/// our sharing RTX 98), and its `rtx` the number our H.264 had.
 #[allow(clippy::too_many_arguments)]
 pub fn retarget_video_section(
     section: &str,
@@ -703,17 +705,36 @@ pub fn retarget_video_section(
     setup: &str,
     rtx: Option<u8>,
 ) -> String {
+    // An RTX on the H.264's own number is no RTX.
+    let rtx = rtx.filter(|r| *r != pt);
+    // Without one, ours goes while the H.264 is still `from`.
+    let section = match rtx {
+        Some(_) => section.to_string(),
+        None => set_rtx(section, from, None),
+    };
+    let ours = rtx_of(&section, from);
+    let to = |x: &str| -> Option<String> {
+        let n: u8 = x.parse().ok()?;
+        if n == from {
+            Some(pt.to_string())
+        } else if Some(n) == ours {
+            rtx.map(|r| r.to_string())
+        } else {
+            None
+        }
+    };
     let mut out = String::new();
     for l in section.split_inclusive('\n') {
         let t = l.trim_end();
         let line = if let Some(m) = t.strip_prefix("m=video ") {
-            let mut f: Vec<&str> = m.split(' ').collect();
-            let p = pt.to_string();
-            for x in f.iter_mut().skip(2) {
-                if *x == from.to_string() {
-                    *x = &p;
-                }
-            }
+            let f: Vec<String> = m
+                .split(' ')
+                .enumerate()
+                .map(|(i, x)| match to(x) {
+                    Some(y) if i >= 2 => y,
+                    _ => x.to_string(),
+                })
+                .collect();
             format!("m=video {}", f.join(" "))
         } else if t.starts_with("a=mid:") {
             format!("a=mid:{mid}")
@@ -721,8 +742,8 @@ pub fn retarget_video_section(
             format!("a={direction}")
         } else if t.starts_with("a=setup:") {
             format!("a=setup:{setup}")
-        } else if t.starts_with(&format!("a=fmtp:{from} ")) {
-            let rest = t[format!("a=fmtp:{from} ").len()..]
+        } else if let Some(rest) = t.strip_prefix(&format!("a=fmtp:{from} ")) {
+            let rest = rest
                 .split(';')
                 .map(|kv| {
                     if kv.starts_with("profile-level-id=") {
@@ -734,17 +755,40 @@ pub fn retarget_video_section(
                 .collect::<Vec<_>>()
                 .join(";");
             format!("a=fmtp:{pt} {rest}")
-        } else if t.starts_with("a=fmtp:") && t.ends_with(&format!(" apt={from}")) {
-            // Our RTX payload type now repeats `pt`.
-            format!("{}{pt}", &t[..t.len() - from.to_string().len()])
         } else {
-            t.replace(&format!("a=rtpmap:{from} "), &format!("a=rtpmap:{pt} "))
-                .replace(&format!("a=rtcp-fb:{from} "), &format!("a=rtcp-fb:{pt} "))
+            renumbered(t, &to, from, pt)
         };
         out.push_str(&line);
         out.push_str("\r\n");
     }
-    set_rtx(&out, pt, rtx)
+    out
+}
+
+/// `line` with the payload type an `a=rtpmap:`, `a=fmtp:` or `a=rtcp-fb:`
+/// is for renumbered by `to`, and an `apt=from` (an RTX's) made `apt=pt`.
+fn renumbered(line: &str, to: &dyn Fn(&str) -> Option<String>, from: u8, pt: u8) -> String {
+    for attr in ["a=rtpmap:", "a=fmtp:", "a=rtcp-fb:"] {
+        let Some((n, rest)) = line.strip_prefix(attr).and_then(|r| r.split_once(' ')) else {
+            continue;
+        };
+        let n = to(n).unwrap_or_else(|| n.to_string());
+        let rest = if attr == "a=fmtp:" && rest.trim() == format!("apt={from}") {
+            format!("apt={pt}")
+        } else {
+            rest.to_string()
+        };
+        return format!("{attr}{n} {rest}");
+    }
+    line.to_string()
+}
+
+/// The RTX payload type `section` has for `apt`, by its `a=fmtp:<p> apt=`.
+fn rtx_of(section: &str, apt: u8) -> Option<u8> {
+    let apt = format!("apt={apt}");
+    section.lines().find_map(|l| {
+        let (p, params) = l.trim_end().strip_prefix("a=fmtp:")?.split_once(' ')?;
+        (params.trim() == apt).then(|| p.parse().ok()).flatten()
+    })
 }
 
 /// A video section of ours whose H.264 payload type is `pt`, with its RTX
@@ -753,11 +797,7 @@ pub fn retarget_video_section(
 /// FID group) when `rtx` is None. A section without RTX stays as it is.
 pub fn set_rtx(section: &str, pt: u8, rtx: Option<u8>) -> String {
     let apt = format!("apt={pt}");
-    let ours: Option<u8> = section.lines().find_map(|l| {
-        let (p, params) = l.trim_end().strip_prefix("a=fmtp:")?.split_once(' ')?;
-        (params.trim() == apt).then(|| p.parse().ok()).flatten()
-    });
-    let Some(o) = ours.filter(|o| Some(*o) != rtx) else {
+    let Some(o) = rtx_of(section, pt).filter(|o| Some(*o) != rtx) else {
         return section.to_string();
     };
     let media = section
@@ -919,6 +959,9 @@ pub struct OfferedVideo {
     /// That payload type's profile-level-id (echoed in our answer, so the
     /// formats match).
     pub profile: String,
+    /// That payload type's fmtp parameters (lower case), for the limits its
+    /// level and `max-fs` / `max-mbps` set.
+    pub fmtp: String,
     pub ssrc: Option<u32>,
     /// The peer sends video (`sendrecv` or `sendonly`).
     pub sends: bool,
@@ -1059,7 +1102,8 @@ fn video_line(sdp: &str, mid: &str, avoid: Option<u8>) -> Option<OfferedVideo> {
         });
     let dir = section_direction(text);
     let rtx = rtx_payload_type(text, payload_type);
-    let profile = fmtp(payload_type)
+    let params = fmtp(payload_type);
+    let profile = params
         .split(';')
         .find_map(|p| p.trim().strip_prefix("profile-level-id="))
         .unwrap_or("42e01f")
@@ -1068,6 +1112,7 @@ fn video_line(sdp: &str, mid: &str, avoid: Option<u8>) -> Option<OfferedVideo> {
         mid: mid.to_string(),
         payload_type,
         profile,
+        fmtp: params,
         ssrc,
         sends: matches!(dir, "sendrecv" | "sendonly"),
         receives: matches!(dir, "sendrecv" | "recvonly"),
@@ -1090,8 +1135,10 @@ fn rtx_offered(pt: u8) -> Option<u8> {
 }
 
 /// The RTX payload type an m-section gives media payload type `apt`
-/// (`a=rtpmap:<pt> rtx/90000` with `a=fmtp:<pt> apt=<apt>`), when RTX is
-/// on.
+/// (`a=rtpmap:<pt> rtx/90000` with `a=fmtp:<pt> apt=<apt>`, and `<pt>` one
+/// of the formats its m-line lists), when RTX is on. A mapping left over
+/// for a format the m-line no longer lists isn't offered (Codex): taken, an
+/// answer would keep a format the peer dropped, and we'd retransmit in it.
 pub fn rtx_payload_type(section: &str, apt: u8) -> Option<u8> {
     if !rtx_on() {
         return None;
@@ -1100,11 +1147,16 @@ pub fn rtx_payload_type(section: &str, apt: u8) -> Option<u8> {
     // rtx, and those whose fmtp names `apt` (payload types are 7 bits, so
     // both are bounded sets).
     let apt = format!("apt={apt}");
-    let (mut rtx, mut repeats) = ([false; 128], [false; 128]);
+    let (mut rtx, mut repeats, mut listed) = ([false; 128], [false; 128], [false; 128]);
     let pt_of = |p: &str| p.parse::<u8>().ok().filter(|p| *p < 128);
     for l in section.lines() {
         let l = l.trim_end();
-        if let Some((p, codec)) = l.strip_prefix("a=rtpmap:").and_then(|r| r.split_once(' '))
+        if let Some(m) = l.strip_prefix("m=") {
+            // m=<kind> <port> <proto> <fmt...>
+            for p in m.split_whitespace().skip(3).filter_map(pt_of) {
+                listed[p as usize] = true;
+            }
+        } else if let Some((p, codec)) = l.strip_prefix("a=rtpmap:").and_then(|r| r.split_once(' '))
             && let Some(p) = pt_of(p)
             && codec.eq_ignore_ascii_case("rtx/90000")
         {
@@ -1116,7 +1168,7 @@ pub fn rtx_payload_type(section: &str, apt: u8) -> Option<u8> {
             repeats[p as usize] = true;
         }
     }
-    (0..128u8).find(|p| rtx[*p as usize] && repeats[*p as usize])
+    (0..128u8).find(|p| rtx[*p as usize] && repeats[*p as usize] && listed[*p as usize])
 }
 
 /// Our re-offer: our current SDP with each `(mid, direction)` in `lines`
@@ -1222,13 +1274,46 @@ fn restore_section(ours: &str, base: &str, mid: &str) -> String {
         .collect()
 }
 
-/// Whether an answer receives what we send on line `mid` (not rejected,
-/// and receiving).
+/// Whether an answer (or a peer's re-offer) receives what we send on line
+/// `mid` (not rejected, and receiving).
 pub fn answer_receives(answer: &str, mid: &str) -> bool {
     sections(answer).iter().any(|(m, text)| {
         m.as_deref() == Some(mid)
             && text.split_whitespace().nth(1) != Some("0")
             && matches!(section_direction(text), "recvonly" | "sendrecv")
+    })
+}
+
+/// What the peer's level in `sdp` takes on our camera's line `mid` for
+/// payload type `pt`, the one the camera is sent on (see
+/// [`super::webrtc_video::negotiated_limits`]; Some(None): all we send).
+/// None when that line doesn't carry `pt` as H.264: the ceiling stays as
+/// it is. (Not the line's best-ranked payload type: a re-offer may add
+/// another, at another level, while the camera keeps its own.)
+#[cfg(feature = "video")]
+fn camera_ceiling(
+    sdp: &str,
+    mid: &str,
+    pt: u8,
+    subscribed: bool,
+) -> Option<Option<super::webrtc_video::SendLimits>> {
+    let text = section_with_mid(sdp, mid)?;
+    let attr = |name: &str| {
+        let prefix = format!("a={name}:{pt} ");
+        text.lines()
+            .find_map(|l| l.trim_end().strip_prefix(&prefix).map(str::to_string))
+    };
+    if !attr("rtpmap")?.to_ascii_uppercase().starts_with("H264/") {
+        return None;
+    }
+    let fmtp = attr("fmtp").unwrap_or_default().to_ascii_lowercase();
+    let profile = fmtp
+        .split(';')
+        .find_map(|p| p.trim().strip_prefix("profile-level-id="))
+        .unwrap_or("42e01f");
+    Some(match subscribed {
+        true => super::webrtc_video::subscribed_limits(profile, &fmtp),
+        false => super::webrtc_video::negotiated_limits(profile, &fmtp),
     })
 }
 
@@ -1481,11 +1566,29 @@ pub struct LocalAudio {
     /// it then sends others' video and the presenter's screen with (slots,
     /// sharing). Otherwise it sends with our offer's types.
     pub answered_pts: Option<(u8, u8)>,
-    /// The call starts muted, or held: set before its send loop starts, so
-    /// not one microphone frame goes out before the caller's own
-    /// `set_muted` / `set_held`.
+    /// The call starts muted, held, or without audio: set before its send
+    /// loop starts, so not one microphone frame goes out before the
+    /// caller's own `set_muted` / `set_held` / `set_no_audio`.
     pub start_muted: bool,
     pub start_held: bool,
+    pub start_no_audio: bool,
+    /// The call's mute, handed in by whoever starts the call (placed,
+    /// answered, joined, moved, transferred: [`with_call_mute`]): the
+    /// session's own mute is this same flag, so a click reaches the call
+    /// from before its request goes out (TASK-1131). None: its own, from
+    /// `start_muted`.
+    pub mute: Option<Arc<AtomicBool>>,
+}
+
+tokio::task_local! {
+    static CALL_MUTE: Arc<AtomicBool>;
+}
+
+/// Runs `f` (a call being placed, answered, joined or moved) with `mute`
+/// as the mute of the call it starts: the media prepared in it
+/// ([`LocalAudio::prepare`], in `f`'s own task) takes that flag as its own.
+pub async fn with_call_mute<F: std::future::Future>(mute: Arc<AtomicBool>, f: F) -> F::Output {
+    CALL_MUTE.scope(mute, f).await
 }
 
 impl LocalAudio {
@@ -1553,6 +1656,8 @@ impl LocalAudio {
             answered_pts: None,
             start_muted: false,
             start_held: false,
+            start_no_audio: false,
+            mute: CALL_MUTE.try_with(Arc::clone).ok(),
         })
     }
 
@@ -2256,6 +2361,10 @@ pub struct WebRtcAudioSession {
     /// The description we last sent (answer, re-answer or accepted
     /// re-offer): what our own re-offers start from.
     current_sdp: std::sync::Mutex<String>,
+    /// A 1:1 call leg's limits-only re-offers, paced, and its
+    /// renegotiations counted for the net (TASK-1007); shared with the
+    /// session a new offer moves the leg to.
+    reoffer_pace: super::reoffer_pace::LegPace,
     /// Our re-offer awaiting the other side's answer: its SDP, its version,
     /// what it changes and its token ([`Self::pending_reoffer`]).
     pending_offer: std::sync::Mutex<Option<(String, u64, Reoffer, u64)>>,
@@ -2316,6 +2425,11 @@ pub struct WebRtcAudioSession {
     muted: Arc<AtomicBool>,
     /// On hold: nothing is sent or played until it's resumed.
     held: Arc<AtomicBool>,
+    /// Without audio (joined without it, Don't use audio, the phone carries
+    /// it): nothing of the microphone is sent and nothing is played, held or
+    /// not, until audio is turned on. Not a hold: video, captions and give /
+    /// take control go on, and resuming a hold leaves it as it is.
+    no_audio: Arc<AtomicBool>,
     /// Dial-pad tones to send (RFC 4733 event codes), when negotiated.
     dtmf_tx: Option<mpsc::UnboundedSender<u8>>,
     /// The SDP we last sent, and its session version, for re-answers.
@@ -2409,6 +2523,12 @@ impl WebRtcAudioSession {
         self.muted.load(Ordering::Relaxed)
     }
 
+    /// The session's own mute (the flag handed in when the call started,
+    /// if it was: TASK-1131).
+    pub fn mute_flag(&self) -> Arc<AtomicBool> {
+        self.muted.clone()
+    }
+
     /// Put the call on hold (no audio either way) or resume it.
     pub fn set_held(&self, held: bool) {
         self.held.store(held, Ordering::Relaxed);
@@ -2447,6 +2567,33 @@ impl WebRtcAudioSession {
 
     pub fn is_held(&self) -> bool {
         self.held.load(Ordering::Relaxed)
+    }
+
+    /// Take the call's audio away (joined without audio, Don't use audio,
+    /// the phone carries it), or bring it back: nothing of the microphone
+    /// goes out and nothing plays while it's away. Not a hold: its video,
+    /// captions and give / take control go on, and a resume leaves it.
+    pub fn set_no_audio(&self, no_audio: bool) {
+        self.no_audio.store(no_audio, Ordering::Relaxed);
+    }
+
+    pub fn is_no_audio(&self) -> bool {
+        self.no_audio.load(Ordering::Relaxed)
+    }
+
+    /// Whether the call's data session (a meeting's, or a 1:1 call's data
+    /// line) is held: its words and give / take control dropped.
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub(crate) fn data_held(&self) -> Option<bool> {
+        if let Some(v) = &self.meeting_video {
+            return Some(v.is_held());
+        }
+        self.peer_data
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|v| v.is_held())
     }
 
     /// Mark the call end-to-end encrypted (both SDPs carried `a=x-e2ee`).
@@ -2509,6 +2656,45 @@ impl WebRtcAudioSession {
         None
     }
 
+    /// How long to hold back the answer to a 1:1 peer's re-offer: zero
+    /// unless it only asks for other video limits than the last one
+    /// answered, again ([`super::reoffer_pace`]). A meeting's are answered
+    /// at once.
+    pub fn reoffer_hold(&self, offer: &str) -> Duration {
+        // Glare: with a re-offer of ours waiting, theirs is answered at
+        // once, so ours goes again without a held answer's wait.
+        if self.meeting
+            || self
+                .pending_offer
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some()
+        {
+            return Duration::ZERO;
+        }
+        self.reoffer_pace.lock().hold(offer)
+    }
+
+    /// The net when our camera should go off now to keep a 1:1 call from
+    /// Teams' renegotiation limit: due once a call, at
+    /// [`super::reoffer_pace::net_at`] (TASK-1007). Never in a meeting.
+    /// Only while our camera sends; it stays due until it's spent
+    /// ([`super::reoffer_pace::NetDue::spend`]), on this call's leg
+    /// whatever call is shown by then.
+    pub fn reoffer_net_due(&self) -> Option<super::reoffer_pace::NetDue> {
+        if self.meeting || !self.camera_negotiated() {
+            return None;
+        }
+        self.reoffer_pace.net_due(super::reoffer_pace::net_at())
+    }
+
+    /// A peer's new offer moved the call to this session: it takes the
+    /// leg's pacer over from `from`, and counts that offer, as Teams counts
+    /// the leg's renegotiations, not the session's.
+    pub fn take_reoffer_pace(&mut self, from: &Self) {
+        self.reoffer_pace.moved_from(&from.reoffer_pace);
+    }
+
     /// Answer the peer's re-offer, noting whether it holds the call.
     ///
     /// Glare: when a re-offer of ours still waits for its answer, it is
@@ -2557,7 +2743,27 @@ impl WebRtcAudioSession {
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .map(|m| m.to_ours(offer));
+        if !self.meeting {
+            self.reoffer_pace.lock().answered(offer);
+        }
         let offer = mapped.as_deref().unwrap_or(offer);
+        // A re-offer that receives our camera says what the peer's level
+        // takes now, as an answer to ours does. A 1:1 peer's re-offer may
+        // be Teams' P2P video subscription fallback: its max-fs is the
+        // tile's size (`subscribed_limits`). A meeting processor's isn't
+        // (it asks by vdclc), and keeps the level's reading.
+        #[cfg(feature = "video")]
+        if let Some(ceiling) = self
+            .video_mid
+            .as_deref()
+            .filter(|mid| answer_receives(offer, mid))
+            .zip(self.video_out.as_ref())
+            .and_then(|(mid, v)| {
+                camera_ceiling(offer, mid, v.pt.load(Ordering::Relaxed), !self.meeting)
+            })
+        {
+            self.send_control.set_ceiling(ceiling);
+        }
         *self.current_sdp.lock().unwrap_or_else(|e| e.into_inner()) = sdp.clone();
         self.held_by_peer
             .store(offer_holds(offer), Ordering::Relaxed);
@@ -3133,6 +3339,10 @@ impl WebRtcAudioSession {
             }
             let token = REOFFER_TOKENS.fetch_add(1, Ordering::Relaxed);
             *pending = Some((sdp.clone(), version, change, token));
+            // Teams counts our offers towards the leg's limit too.
+            if !self.meeting {
+                self.reoffer_pace.lock().offered();
+            }
             Ok(sdp)
         }
         #[cfg(not(feature = "video"))]
@@ -3185,6 +3395,20 @@ impl WebRtcAudioSession {
         if accepted {
             let mut n = self.negotiated.lock().unwrap_or_else(|e| e.into_inner());
             *n = change.apply(*n);
+        }
+        // An answer that takes our camera says again what the peer's level
+        // takes: a call whose first answer had no video (or a lower or
+        // higher level) is held to this one's. Whatever the re-offer was
+        // for: an answer refusing our screen can still lower the camera's.
+        #[cfg(feature = "video")]
+        if let Some(ceiling) = self
+            .video_mid
+            .as_deref()
+            .filter(|mid| answer_receives(answer, mid))
+            .zip(self.video_out.as_ref())
+            .and_then(|(mid, v)| camera_ceiling(answer, mid, v.pt.load(Ordering::Relaxed), false))
+        {
+            self.send_control.set_ceiling(ceiling);
         }
         // The sharing line we added (TASK-0523), taken: it's ours from now
         // on, in what later re-offers are answered from.
@@ -3441,6 +3665,7 @@ impl WebRtcAudioSession {
                 mid: ADDED_SHARE_MID.into(),
                 payload_type: PT_H264_SHARE_OFFER,
                 profile: "42e01f".into(),
+                fmtp: String::new(),
                 ssrc: None,
                 sends: false,
                 receives: false,
@@ -3494,6 +3719,7 @@ impl WebRtcAudioSession {
                 mid: video_mid.into(),
                 payload_type: PT_H264_OFFER,
                 profile: "42e01f".into(),
+                fmtp: String::new(),
                 ssrc: None,
                 sends: false,
                 receives: false,
@@ -3505,6 +3731,7 @@ impl WebRtcAudioSession {
                 mid: share_mid.into(),
                 payload_type: PT_H264_SHARE_OFFER,
                 profile: "42e01f".into(),
+                fmtp: String::new(),
                 ssrc: None,
                 sends: false,
                 receives: false,
@@ -3580,6 +3807,7 @@ impl WebRtcAudioSession {
             ));
         }
         let held = Arc::new(AtomicBool::new(local.start_held));
+        let no_audio = Arc::new(AtomicBool::new(local.start_no_audio));
         // Each speaker's own audio (x-much2), when the meeting took it.
         let much_pt = Arc::new(std::sync::atomic::AtomicU8::new(
             offer.much_pt.filter(|_| local.meeting).unwrap_or(0),
@@ -3619,6 +3847,16 @@ impl WebRtcAudioSession {
         #[cfg(feature = "video")]
         let send_control =
             super::webrtc_video::SendControl::for_call(local.meeting, offer.media_processor);
+        // A peer whose level takes less than 720p30 gets less than that,
+        // with no processor to ask (and again from each answer that takes
+        // our camera, see `take_reoffer_answer`).
+        #[cfg(feature = "video")]
+        send_control.set_ceiling(
+            offer
+                .video
+                .as_ref()
+                .and_then(|v| super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp)),
+        );
         #[cfg(feature = "video")]
         let share_control =
             super::webrtc_video::SendControl::for_call(local.meeting, offer.media_processor);
@@ -3795,6 +4033,7 @@ impl WebRtcAudioSession {
             },
             much_pt: much_pt.clone(),
             held: held.clone(),
+            no_audio: no_audio.clone(),
             twcc: twcc.clone(),
             twcc_id: local.twcc_id,
             bwe: bwe.clone(),
@@ -4070,7 +4309,16 @@ impl WebRtcAudioSession {
             }
         };
 
-        let muted = Arc::new(AtomicBool::new(local.start_muted));
+        // The caller's flag when it handed one in (a mute from before the
+        // call's request counts); started muted, it's muted (never unmuted
+        // here).
+        let muted = local
+            .mute
+            .clone()
+            .unwrap_or_else(|| Arc::new(AtomicBool::new(local.start_muted)));
+        if local.start_muted {
+            muted.store(true, Ordering::SeqCst);
+        }
         let (dtmf_tx, dtmf_rx) = mpsc::unbounded_channel::<u8>();
         let dtmf_tx = offer.dtmf_for_codec().map(|_| dtmf_tx);
         let codec = offer.codec();
@@ -4086,6 +4334,7 @@ impl WebRtcAudioSession {
             mic_rx,
             muted: muted.clone(),
             held: held.clone(),
+            no_audio: no_audio.clone(),
             dtmf: offer.dtmf_for_codec().map(|pt| (pt, dtmf_rx)),
             encoder: super::audio_codec::Encoder::new(codec),
             bwe: bwe.clone(),
@@ -4261,9 +4510,11 @@ impl WebRtcAudioSession {
             slot_ranges,
             muted,
             held,
+            no_audio,
             dtmf_tx,
             local_sdp: std::sync::Mutex::new((String::new(), 2)),
             current_sdp: std::sync::Mutex::new(String::new()),
+            reoffer_pace: super::reoffer_pace::LegPace::default(),
             held_by_peer: AtomicBool::new(false),
             offer_content_type: std::sync::Mutex::new(
                 super::signaling::OFFER_CONTENT_TYPE.to_string(),
@@ -4357,8 +4608,10 @@ struct RecvCtx {
     /// clock rate.
     audio_ssrc: u32,
     audio_clock: u32,
-    /// On hold: the peer's audio isn't played.
+    /// On hold: the peer's audio isn't played (nor its video passed on).
     held: Arc<AtomicBool>,
+    /// Without audio: the peer's audio isn't played (its video is).
+    no_audio: Arc<AtomicBool>,
     /// In a meeting: arrival times for transport-wide congestion control,
     /// and the last SSRC the processor sent (feedback names one).
     twcc: Option<(
@@ -4389,6 +4642,53 @@ struct RecvCtx {
 #[cfg(feature = "video")]
 type KeyframeSlot = Arc<std::sync::Mutex<Option<Arc<AtomicBool>>>>;
 
+/// What the receive loop keeps per inbound SSRC. Each entry lives only as
+/// long as its SSRC's SRTP stream: [`srtp::SrtpStreams`] keeps at most
+/// `MAX_STREAMS` and evicts the least recently used, and each eviction
+/// drops the SSRC here too ([`RecvStreams::forget`]), so this holds no more
+/// SSRCs than that, and a stream that comes back starts clean.
+#[derive(Default)]
+struct RecvStreams {
+    /// Video streams seen, and streams nothing took, noted once each
+    /// (diagnostics).
+    noted: std::collections::HashSet<(u32, u8)>,
+    /// Each audio stream's next sequence number: a gap is concealed, a
+    /// packet behind it (late, already concealed) isn't played.
+    next_seq: std::collections::HashMap<u32, u16>,
+    /// OST_VIDEO_META: each video stream's last header shape.
+    #[cfg(feature = "video")]
+    video_meta: std::collections::HashMap<u32, (u32, String)>,
+}
+
+impl RecvStreams {
+    fn forget(&mut self, ssrc: u32) {
+        self.noted.retain(|(s, _)| *s != ssrc);
+        self.next_seq.remove(&ssrc);
+        #[cfg(feature = "video")]
+        self.video_meta.remove(&ssrc);
+    }
+
+    /// The SSRCs whose SRTP streams were evicted (`take_evicted`) go,
+    /// here and in the call's health counts.
+    fn follow(&mut self, gone: Vec<u32>, health: &super::call_health::Media) {
+        for ssrc in gone {
+            self.forget(ssrc);
+            health.forget_recv(ssrc);
+        }
+    }
+
+    /// The SSRCs anything is kept for.
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    fn ssrcs(&self) -> std::collections::HashSet<u32> {
+        let mut all: std::collections::HashSet<u32> = self.noted.iter().map(|(s, _)| *s).collect();
+        all.extend(self.next_seq.keys());
+        #[cfg(feature = "video")]
+        all.extend(self.video_meta.keys());
+        all
+    }
+}
+
 async fn recv_loop(ctx: RecvCtx) {
     let mut buf = vec![0u8; RECV_BUF];
     // This call's own health counts (never another call's).
@@ -4405,11 +4705,8 @@ async fn recv_loop(ctx: RecvCtx) {
     let mut off_path_dtls = 0u8;
     let mut dtls_seen = false;
     let mut unsigned_logged = 0u8;
-    // Video streams seen, and streams nothing took, noted once each
-    // (diagnostics).
-    let mut noted = std::collections::HashSet::<(u32, u8)>::new();
-    #[cfg(feature = "video")]
-    let mut video_meta = std::collections::HashMap::<u32, (u32, String)>::new();
+    // What is kept per inbound SSRC, for as long as its SRTP stream lives.
+    let mut per_ssrc = RecvStreams::default();
     #[cfg(feature = "video")]
     let mut video_meta_lines = 0u32;
     // Read once per call, not per video packet.
@@ -4417,9 +4714,6 @@ async fn recv_loop(ctx: RecvCtx) {
     let video_meta_on = std::env::var_os("OST_VIDEO_META").is_some();
     let mut spatializer = super::spatial::Spatializer::new(super::audio_codec::CALL_RATE);
     let mut much = super::much::MuchMixer::new(super::audio_codec::CALL_RATE);
-    // Each audio stream's next sequence number: a gap is concealed, a
-    // packet behind it (late, already concealed) isn't played.
-    let mut next_seq = std::collections::HashMap::<u32, u16>::new();
     // Lost packets concealed, lost beyond concealment, and late ones, for
     // a line in the log every 10 s while there are any (diagnostics).
     let mut losses = (0u64, 0u64, 0u64);
@@ -4599,13 +4893,14 @@ async fn recv_loop(ctx: RecvCtx) {
                     continue;
                 }
                 let arrived = std::time::Instant::now();
-                let plain = {
+                let (plain, gone) = {
                     let mut guard = ctx.srtp.lock().await;
                     match guard.as_mut() {
-                        Some(c) => c.unprotect(data).ok(),
-                        None => None,
+                        Some(c) => (c.unprotect(data).ok(), c.take_evicted()),
+                        None => (None, Vec::new()),
                     }
                 };
+                per_ssrc.follow(gone, &health);
                 let Some(plain) = plain else {
                     ctx.stats.lock().await.packets_undecryptable += 1;
                     continue;
@@ -4680,7 +4975,7 @@ async fn recv_loop(ctx: RecvCtx) {
                             .find(|v| v.pt.load(Ordering::Relaxed) == pt && v.range.is_none())
                     })
                 {
-                    if noted.insert((ssrc, pt)) {
+                    if per_ssrc.noted.insert((ssrc, pt)) {
                         tracing::debug!(ssrc, pt, to = stream.rx.key(), "video stream routed");
                     }
                     // OST_VIDEO_META=1: each video stream's header extensions
@@ -4693,7 +4988,7 @@ async fn recv_loop(ctx: RecvCtx) {
                             .map(|w| w.split(':').next().unwrap_or(w))
                             .collect::<Vec<_>>()
                             .join(" ");
-                        let seen = video_meta.entry(ssrc).or_default();
+                        let seen = per_ssrc.video_meta.entry(ssrc).or_default();
                         seen.0 += 1;
                         if seen.0 <= 20 || seen.1 != shape || meta.contains('[') {
                             video_meta_lines += 1;
@@ -4733,7 +5028,7 @@ async fn recv_loop(ctx: RecvCtx) {
                 let is_audio = decoder.handles(pt) || much_packet;
                 if !is_audio
                     && let Ok(pkt) = rtp::decode(&plain)
-                    && noted.insert((pkt.ssrc, pt))
+                    && per_ssrc.noted.insert((pkt.ssrc, pt))
                 {
                     tracing::debug!(ssrc = pkt.ssrc, pt, len, "RTP stream nothing receives");
                 }
@@ -4768,10 +5063,12 @@ async fn recv_loop(ctx: RecvCtx) {
                 if let (Some(tx), Ok(pkt)) = (&ctx.spk_tx, rtp::decode(&plain))
                     && is_audio
                     && !ctx.held.load(Ordering::Relaxed)
+                    && !ctx.no_audio.load(Ordering::Relaxed)
                 {
                     // Packets lost just before this one (none for the
                     // first; a packet behind the line has been concealed).
-                    let gap = next_seq
+                    let gap = per_ssrc
+                        .next_seq
                         .get(&pkt.ssrc)
                         .map(|&want| pkt.sequence_number.wrapping_sub(want) as i16);
                     if losses != (0, 0, 0) && losses_logged.elapsed() >= Duration::from_secs(10) {
@@ -4793,7 +5090,9 @@ async fn recv_loop(ctx: RecvCtx) {
                             .on_packet(pkt.sequence_number);
                         continue;
                     }
-                    next_seq.insert(pkt.ssrc, pkt.sequence_number.wrapping_add(1));
+                    per_ssrc
+                        .next_seq
+                        .insert(pkt.ssrc, pkt.sequence_number.wrapping_add(1));
                     let missing = gap.map_or(0, |g| usize::try_from(g).unwrap_or(0));
                     let lost = if missing <= super::audio_codec::MAX_CONCEALED {
                         missing
@@ -4835,7 +5134,7 @@ async fn recv_loop(ctx: RecvCtx) {
                         st.audio_loss.on_packet(pkt.sequence_number);
                         st.audio_samples_received += stereo.len() as u64;
                     }
-                    if noted.insert((pkt.ssrc, pkt.payload_type)) {
+                    if per_ssrc.noted.insert((pkt.ssrc, pkt.payload_type)) {
                         tracing::debug!(
                             ssrc = pkt.ssrc,
                             pt = pkt.payload_type,
@@ -4867,6 +5166,8 @@ struct SendCtx {
     mic_rx: Option<std::sync::mpsc::Receiver<Vec<i16>>>,
     muted: Arc<AtomicBool>,
     held: Arc<AtomicBool>,
+    /// Without audio: the microphone stays out, muted or not.
+    no_audio: Arc<AtomicBool>,
     /// The telephone-event payload type and the keys to send.
     dtmf: Option<(u8, mpsc::UnboundedReceiver<u8>)>,
     /// Encodes the microphone (Opus or PCMU, as negotiated).
@@ -4875,43 +5176,19 @@ struct SendCtx {
     bwe: Option<super::send_bwe::Shared>,
 }
 
-/// Every report block's (SSRC, LSR, DLSR) in a compound RTCP packet.
-fn report_timings(rtcp: &[u8]) -> Vec<(u32, u32, u32)> {
+/// Every report block (24 bytes) of the sender and receiver reports in a
+/// compound RTCP packet. A report's blocks are read only within the report
+/// itself (as its length says, and as far as the packet goes), so the
+/// blocks never overlap: a packet of `n` bytes has at most `n / 24`.
+fn report_blocks(rtcp: &[u8]) -> Vec<&[u8]> {
     let mut out = Vec::new();
     let mut at = 0;
     while at + 8 <= rtcp.len() {
         let rc = usize::from(rtcp[at] & 0x1f);
         let pt = rtcp[at + 1];
         let len = (usize::from(u16::from_be_bytes([rtcp[at + 2], rtcp[at + 3]])) + 1) * 4;
-        let blocks = match pt {
-            200 => at + 28,
-            201 => at + 8,
-            _ => {
-                at += len.max(4);
-                continue;
-            }
-        };
-        for i in 0..rc {
-            let Some(b) = rtcp.get(blocks + i * 24..blocks + i * 24 + 24) else {
-                break;
-            };
-            let word = |o: usize| u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
-            out.push((word(0), word(16), word(20)));
-        }
-        at += len.max(4);
-    }
-    out
-}
-
-/// The report block on `ssrc` in a compound RTCP packet (SR or RR):
-/// (fraction lost, cumulative lost, extended highest sequence, jitter).
-fn report_block(rtcp: &[u8], ssrc: u32) -> Option<(u8, u32, u32, u32)> {
-    let mut at = 0;
-    while at + 8 <= rtcp.len() {
-        let rc = usize::from(rtcp[at] & 0x1f);
-        let pt = rtcp[at + 1];
-        let len = (usize::from(u16::from_be_bytes([rtcp[at + 2], rtcp[at + 3]])) + 1) * 4;
-        let blocks = match pt {
+        let end = (at + len).min(rtcp.len());
+        let first = match pt {
             200 => at + 28,
             201 => at + 8,
             _ => {
@@ -4920,20 +5197,40 @@ fn report_block(rtcp: &[u8], ssrc: u32) -> Option<(u8, u32, u32, u32)> {
             }
         };
         for i in 0..rc {
-            let b = rtcp.get(blocks + i * 24..blocks + i * 24 + 24)?;
-            if u32::from_be_bytes([b[0], b[1], b[2], b[3]]) == ssrc {
-                let lost = u32::from_be_bytes([0, b[5], b[6], b[7]]);
-                return Some((
-                    b[4],
-                    lost,
-                    u32::from_be_bytes([b[8], b[9], b[10], b[11]]),
-                    u32::from_be_bytes([b[12], b[13], b[14], b[15]]),
-                ));
+            let Some(b) = rtcp.get(first + i * 24..(first + i * 24 + 24).min(end)) else {
+                break;
+            };
+            if b.len() < 24 {
+                break;
             }
+            out.push(b);
         }
-        at += len.max(4);
+        at += len;
     }
-    None
+    out
+}
+
+/// Every report block's (SSRC, LSR, DLSR) in a compound RTCP packet.
+fn report_timings(rtcp: &[u8]) -> Vec<(u32, u32, u32)> {
+    let word = |b: &[u8], o: usize| u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+    report_blocks(rtcp)
+        .into_iter()
+        .map(|b| (word(b, 0), word(b, 16), word(b, 20)))
+        .collect()
+}
+
+/// The report block on `ssrc` in a compound RTCP packet (SR or RR):
+/// (fraction lost, cumulative lost, extended highest sequence, jitter).
+fn report_block(rtcp: &[u8], ssrc: u32) -> Option<(u8, u32, u32, u32)> {
+    let b = report_blocks(rtcp)
+        .into_iter()
+        .find(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) == ssrc)?;
+    Some((
+        b[4],
+        u32::from_be_bytes([0, b[5], b[6], b[7]]),
+        u32::from_be_bytes([b[8], b[9], b[10], b[11]]),
+        u32::from_be_bytes([b[12], b[13], b[14], b[15]]),
+    ))
 }
 
 /// A dial-pad tone being sent: its event, start timestamp and packets sent.
@@ -5070,19 +5367,7 @@ async fn forward_video(
                 );
             }
             if let Some(r) = &resend {
-                let c = r.counts();
-                if c.asked != resend_logged.asked {
-                    tracing::info!(
-                        ssrc,
-                        asked = c.asked - resend_logged.asked,
-                        resent = c.resent - resend_logged.resent,
-                        missing = c.missing - resend_logged.missing,
-                        held = c.held - resend_logged.held,
-                        kbytes = (c.resent_bytes - resend_logged.resent_bytes) / 1000,
-                        "video packets retransmitted (10 s)"
-                    );
-                    resend_logged = c;
-                }
+                log_resent(ssrc, r, &mut resend_logged);
             }
         }
         // A probe, between frames: nothing waits behind it.
@@ -5105,6 +5390,7 @@ async fn forward_video(
                     peer,
                     &srtp,
                     b,
+                    resend.as_deref(),
                 )
                 .await;
             }
@@ -5193,6 +5479,28 @@ impl SentVideo {
     }
 }
 
+/// What a line's retransmission did since `logged`, to the log when NACKs
+/// asked for anything (every 10 s, from the paced video loop); `logged`
+/// then moves on. Whether a line went.
+#[cfg(feature = "video")]
+fn log_resent(ssrc: u32, r: &super::rtx::Resender, logged: &mut super::rtx::Counts) -> bool {
+    let c = r.counts();
+    if c.asked == logged.asked {
+        return false;
+    }
+    tracing::info!(
+        ssrc,
+        asked = c.asked - logged.asked,
+        resent = c.resent - logged.resent,
+        missing = c.missing - logged.missing,
+        held = c.held - logged.held,
+        kbytes = (c.resent_bytes - logged.resent_bytes) / 1000,
+        "video packets retransmitted (10 s)"
+    );
+    *logged = c;
+    true
+}
+
 /// A NACK for the line (never, without retransmission).
 #[cfg(feature = "video")]
 async fn resend_asked(resend: Option<&super::rtx::Resender>) {
@@ -5232,6 +5540,7 @@ async fn send_probe(
     peer: Route,
     srtp: &Mutex<Option<srtp::SrtpStreams>>,
     bwe: &super::send_bwe::Shared,
+    rtx: Option<&super::rtx::Resender>,
 ) -> u16 {
     let (mut last, timestamp) = after;
     let size = super::send_bwe::PROBE_PADDING + 12 + 8 + 16;
@@ -5239,17 +5548,29 @@ async fn send_probe(
     let start = tokio::time::Instant::now();
     let mut sent = 0;
     for i in 0..cluster.packets {
-        let Some(seq) = line.take_seq_after(last) else {
-            break;
+        // On the RTX stream when the line resends (nothing in the media
+        // numbering that a NACK could ask for and never get); else numbered
+        // on after the media, never past media numbered since.
+        let padding = rtx
+            .filter(|_| line.numbered_last(last))
+            .and_then(|r| r.padding(pt, timestamp, super::send_bwe::PROBE_PADDING));
+        let mut p = match padding {
+            Some(p) => p,
+            None if rtx.is_some_and(|r| r.payload_type(pt).is_some()) => break,
+            None => {
+                let Some(seq) = line.take_seq_after(last) else {
+                    break;
+                };
+                last = seq;
+                super::webrtc_video::padding_packet(
+                    pt,
+                    seq,
+                    timestamp,
+                    line.ssrc(),
+                    super::send_bwe::PROBE_PADDING,
+                )
+            }
         };
-        last = seq;
-        let mut p = super::webrtc_video::padding_packet(
-            pt,
-            seq,
-            timestamp,
-            line.ssrc(),
-            super::send_bwe::PROBE_PADDING,
-        );
         bwe.lock().unwrap_or_else(|e| e.into_inner()).stamp_probe(
             &mut p,
             std::time::Instant::now(),
@@ -5328,7 +5649,9 @@ async fn send_loop(mut ctx: SendCtx) {
             }
             _ => {
                 tone = None;
-                let held = ctx.held.load(Ordering::Relaxed);
+                // (Without audio, as on hold: no microphone and no shared
+                // computer sound, whether or not it's muted.)
+                let held = ctx.held.load(Ordering::Relaxed) || ctx.no_audio.load(Ordering::Relaxed);
                 let live = !ctx.muted.load(Ordering::Relaxed) && !held;
                 let mic = frame.filter(|_| live);
                 // Shared computer sound (Include sound) goes in with the
@@ -5722,7 +6045,7 @@ fn split_srtp_keys(
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
-mod tests {
+pub(in crate::calling) mod tests {
     use super::*;
 
     const OFFER: &str = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1 2\r\n\
@@ -5807,6 +6130,53 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         ];
         let share = offered_sharing(&sdp, &sections, Some(107)).unwrap();
         assert_eq!((share.mid.as_str(), share.payload_type), ("11", 107));
+    }
+
+    #[cfg(feature = "video")]
+    #[test]
+    fn the_ceiling_follows_the_payload_type_the_camera_is_sent_on() {
+        // A re-offer whose camera line adds PT 107 at 3.1, ranked first,
+        // while the camera keeps sending on PT 108 at 3.0.
+        let sdp = "v=0\r\nm=video 9 RTP/SAVP 107 108\r\na=mid:1\r\na=sendrecv\r\n\
+                   a=rtpmap:107 H264/90000\r\n\
+                   a=fmtp:107 packetization-mode=1;profile-level-id=42e01f\r\n\
+                   a=rtpmap:108 H264/90000\r\n\
+                   a=fmtp:108 packetization-mode=1;profile-level-id=42E01E\r\n";
+        let held = camera_ceiling(sdp, "1", 108, false).expect("PT 108 is there");
+        let held = held.expect("3.0 holds the camera");
+        assert_eq!((held.max_fs, held.max_fps), (1620, 25));
+        // On PT 107 nothing would hold it.
+        assert_eq!(camera_ceiling(sdp, "1", 107, false), Some(None));
+        // A payload type the line doesn't carry, or another line: the
+        // ceiling is left as it is.
+        assert_eq!(camera_ceiling(sdp, "1", 99, false), None);
+        assert_eq!(camera_ceiling(sdp, "2", 108, false), None);
+    }
+
+    // (Video's own limits: the engine's tests also build without video,
+    // as tools/ci/dtls-openssl4.sh builds them with audio alone.)
+    #[cfg(feature = "video")]
+    #[test]
+    fn a_peers_level_reaches_the_camera_limits() {
+        let line = |fmtp: &str| {
+            format!(
+                "v=0\r\nm=video 9 RTP/SAVP 107\r\na=mid:1\r\na=sendrecv\r\n\
+                 a=rtpmap:107 H264/90000\r\na=fmtp:107 {fmtp}\r\n"
+            )
+        };
+        let limits = |fmtp: &str| {
+            let v = video_line(&line(fmtp), "1", None).unwrap();
+            super::super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp)
+        };
+        // Baseline 3.0 and nothing raised: less than 720p30.
+        let l = limits("profile-level-id=42C01E;packetization-mode=1").unwrap();
+        assert_eq!((l.max_fs, l.max_fps), (1620, 25));
+        // Raised by max-fs and max-mbps, or a higher level: no limit.
+        assert!(
+            limits("profile-level-id=42C01E;packetization-mode=1;max-fs=3600;max-mbps=108000")
+                .is_none()
+        );
+        assert!(limits("profile-level-id=42C02A;packetization-mode=1").is_none());
     }
 
     #[test]
@@ -6092,6 +6462,8 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
                 mid: "1".into(),
                 payload_type: 108,
                 profile: "42e01f".into(),
+                fmtp: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"
+                    .into(),
                 ssrc: Some(3236),
                 sends: true,
                 receives: true,
@@ -6615,6 +6987,8 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
                 answered_pts: None,
                 start_muted: false,
                 start_held: false,
+                start_no_audio: false,
+                mute: None,
                 candidates: vec![
                     candidate("192.0.2.1", 5000, ice::CandidateType::Host, None),
                     candidate(
@@ -6657,6 +7031,8 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
                 answered_pts: None,
                 start_muted: false,
                 start_held: false,
+                start_no_audio: false,
+                mute: None,
                 candidates: vec![ice::IceCandidate {
                     foundation: "1".into(),
                     component: 1,
@@ -6689,7 +7065,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
     /// came live (2026-11-16): the lines of our first offer under its own
     /// mids (audio 1, camera 2, slots 5–13, sharing 3, data 4), Teams'
     /// RTP/AVP dialect, no setup or directions, H.265 first.
-    fn processor_move_offer() -> String {
+    pub(in crate::calling) fn processor_move_offer() -> String {
         let video = |mid: &str, label: &str, stream: u32, range: (u32, u32)| {
             format!(
                 "m=video 3478 RTP/AVP 114 122 107 123 115 125 99\r\nc=IN IP4 52.113.222.85\r\n\
@@ -6834,15 +7210,25 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
         assert!(sections[0].starts_with("audio ") && sections[0].contains("a=label:main-audio"));
         // Our camera sendrecv, the slots receive only (range 1-1), sharing
         // sendrecv: H.264 at the processor's type, DTLS active.
-        // The camera with the processor's RTX for it (TASK-0921); the slots
-        // without (we don't NACK).
-        assert!(
-            sections[1].starts_with("video ")
-                && sections[1].contains(" RTP/SAVP 107 99\r\n")
-                && sections[1].contains("a=fmtp:99 apt=107\r\n"),
-            "{}",
-            sections[1]
-        );
+        // The camera with the processor's RTX for it (TASK-0921) where OST
+        // sends video; an audio-only build (no video feature: no RTX)
+        // answers the camera with H.264 alone. The slots never take RTX
+        // (we don't NACK).
+        assert!(sections[1].starts_with("video "), "{}", sections[1]);
+        if cfg!(feature = "video") {
+            assert!(
+                sections[1].contains(" RTP/SAVP 107 99\r\n")
+                    && sections[1].contains("a=fmtp:99 apt=107\r\n"),
+                "{}",
+                sections[1]
+            );
+        } else {
+            assert!(
+                sections[1].contains(" RTP/SAVP 107\r\n") && !sections[1].contains("rtx/90000"),
+                "{}",
+                sections[1]
+            );
+        }
         assert!(!sections[2].contains("rtx/90000"), "{}", sections[2]);
         assert!(sections[1].contains("a=sendrecv") && sections[1].contains("a=label:main-video"));
         assert!(sections[2].contains("a=recvonly") && sections[2].contains("a=x-ssrc-range:1-1"));
@@ -6900,6 +7286,67 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
         );
         // Every line carries the DTLS fingerprint the data channel uses.
         assert_eq!(o.matches("a=fingerprint:").count(), n + 4);
+    }
+
+    /// What the receive loop keeps per SSRC goes with the SSRC's SRTP
+    /// stream: however many streams the peer starts, it never holds more
+    /// SSRCs than the SRTP streams do, and an evicted stream that comes
+    /// back starts clean (counted, no clock).
+    #[test]
+    fn per_ssrc_state_goes_with_its_srtp_stream() {
+        use srtp::{MAX_STREAMS, SrtpKeyingMaterial, SrtpStreams};
+        let key = |b: u8| SrtpKeyingMaterial {
+            master_key: [b; 16],
+            master_salt: [b ^ 0x5a; 14],
+            tag: 1,
+        };
+        let (ours, theirs) = (key(1), key(2));
+        let mut rx = SrtpStreams::new(&ours, &theirs).unwrap();
+        // One sender per SSRC, as a media processor forwards many.
+        let mut senders = std::collections::HashMap::<u32, SrtpStreams>::new();
+        let mut send = |ssrc: u32, seq: u16| {
+            senders
+                .entry(ssrc)
+                .or_insert_with(|| SrtpStreams::new(&theirs, &ours).unwrap())
+                .protect(&rtp::encode(111, seq, 0, ssrc, &[0; 20]))
+                .unwrap()
+        };
+        let health = super::super::call_health::Media::default();
+        health.stream(super::super::call_health::Kind::AudioSend, 7);
+        let mut per_ssrc = RecvStreams::default();
+        // As the receive loop does with each packet that opens.
+        let receive = |rx: &mut SrtpStreams, per_ssrc: &mut RecvStreams, sealed: &[u8]| {
+            let plain = rx.unprotect(sealed).unwrap();
+            per_ssrc.follow(rx.take_evicted(), &health);
+            let pkt = rtp::decode(&plain).unwrap();
+            per_ssrc.noted.insert((pkt.ssrc, pkt.payload_type));
+            per_ssrc.noted.insert((pkt.ssrc, 96));
+            let seen_before = per_ssrc.next_seq.contains_key(&pkt.ssrc);
+            per_ssrc
+                .next_seq
+                .insert(pkt.ssrc, pkt.sequence_number.wrapping_add(1));
+            health.stream(super::super::call_health::Kind::AudioRecv, pkt.ssrc);
+            health.stream(super::super::call_health::Kind::VideoRecv, pkt.ssrc);
+            seen_before
+        };
+        let n = 20 * MAX_STREAMS as u32;
+        for ssrc in 1..=n {
+            receive(&mut rx, &mut per_ssrc, &send(ssrc, 1));
+            assert!(per_ssrc.ssrcs().len() <= MAX_STREAMS);
+            assert!(per_ssrc.noted.len() <= 2 * MAX_STREAMS);
+            // Two receiving kinds per live SSRC, and our own stream.
+            assert!(health.stream_count() <= 2 * MAX_STREAMS + 1);
+        }
+        let live: std::collections::HashSet<u32> = (n - MAX_STREAMS as u32 + 1..=n).collect();
+        assert_eq!(per_ssrc.ssrcs(), live);
+        assert_eq!(health.stream_count(), 2 * MAX_STREAMS + 1);
+        assert!(health.sending(7).is_some());
+        // SSRC 1 was evicted long ago: back, it has no sequence number to
+        // judge a gap or a late packet by.
+        assert!(!receive(&mut rx, &mut per_ssrc, &send(1, 2)));
+        assert!(per_ssrc.ssrcs().len() <= MAX_STREAMS);
+        // A live one keeps its state.
+        assert!(receive(&mut rx, &mut per_ssrc, &send(n, 2)));
     }
 }
 

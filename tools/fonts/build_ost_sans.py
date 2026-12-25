@@ -13,9 +13,14 @@ of the app's own strings (TASK-0724: OST's Qt layout against Teams desktop
   modified version), the original copyright notices kept and ours added;
 - the Semibold file's advance widths scaled by 1 / 1.0165 (rounded to whole
   font units), its outlines, side bearings and kerning untouched;
-- the DSIG table dropped (a modified font's signature no longer holds).
+- the DSIG table dropped (a modified font's signature no longer holds);
+- a visible missing-glyph box. Selawik's .notdef is empty, so where OST
+  Sans stands in for Segoe UI in web pages (TASK-0975), a character that no
+  font on the system has drew as a blank, and the reader couldn't tell that
+  something was missing. It is now an outlined box up to the cap height,
+  with its advance width unchanged.
 
-Every other file keeps Selawik's metrics and outlines byte for byte.
+Every other glyph keeps Selawik's metrics and outlines byte for byte.
 
 Usage (from the repository root, with fontTools from requirements.txt):
 
@@ -36,6 +41,7 @@ import io
 import sys
 from pathlib import Path
 
+from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -62,16 +68,17 @@ FILES = {
 # Selawik Semibold's width over Segoe UI Semibold's (TASK-0724: 1.0188, 1.0161
 # and 1.0171 at 12, 14 and 16 px).
 SEMIBOLD_SCALE = 1 / 1.0165
-VERSION = "OST Sans 1.0"
+VERSION = "OST Sans 1.1"
 COPYRIGHT_ADD = (
-    " Modifications (OST Sans: renamed, Semibold advance widths scaled) "
+    " Modifications (OST Sans: renamed, Semibold advance widths scaled, "
+    "a missing-glyph box) "
     "copyright (c) 2026 Randy Northrup."
 )
 DESCRIPTION = (
     "OST Sans is a modified version of Selawik 1.01 by Microsoft Corporation, "
     "made for OST (https://github.com/RandyNorthrup/ost). The Semibold's advance "
-    "widths are scaled by 1/1.0165 to match Segoe UI Semibold; outlines are "
-    "unchanged. Not affiliated with Microsoft."
+    "widths are scaled by 1/1.0165 to match Segoe UI Semibold, and .notdef is a "
+    "visible box; other outlines are unchanged. Not affiliated with Microsoft."
 )
 
 
@@ -111,16 +118,47 @@ def scale_advances(font: TTFont, factor: float) -> None:
     font["OS/2"].recalcAvgCharWidth(font)
 
 
+# The missing-glyph box, in font units of a 2048 em: its side bearings and
+# its stroke, from the baseline to the cap height (OS/2 sCapHeight).
+NOTDEF_SIDE = 160
+NOTDEF_STROKE = 110
+
+
+def notdef_box(font: TTFont) -> None:
+    """An outlined box for .notdef, in its advance width (unchanged)."""
+    adv, _ = font["hmtx"].metrics[".notdef"]
+    top = font["OS/2"].sCapHeight
+    x0, x1, s = NOTDEF_SIDE, adv - NOTDEF_SIDE, NOTDEF_STROKE
+    pen = TTGlyphPen(None)
+    # The outer contour clockwise, the inner one counter-clockwise: a
+    # hollow box.
+    for pts in (
+        [(x0, 0), (x0, top), (x1, top), (x1, 0)],
+        [(x0 + s, s), (x1 - s, s), (x1 - s, top - s), (x0 + s, top - s)],
+    ):
+        pen.moveTo(pts[0])
+        for pt in pts[1:]:
+            pen.lineTo(pt)
+        pen.closePath()
+    glyph = pen.glyph()
+    glyph.recalcBounds(font["glyf"])
+    font["glyf"][".notdef"] = glyph
+    font["hmtx"].metrics[".notdef"] = (adv, glyph.xMin)
+
+
 def build() -> dict[str, str]:
     out: dict[str, str] = {}
     for src, (dst, style) in FILES.items():
         data = (UPSTREAM / src).read_bytes()
         if sha256(data) != UPSTREAM_SHA256[src]:
             raise SystemExit(f"{src}: SHA-256 {sha256(data)} isn't the pinned upstream file")
-        font = TTFont(io.BytesIO(data), recalcTimestamp=False)
+        # (No bounding box or maxp recalculation: that would recompile every
+        # glyph. The box is inside the head bbox and under maxp's limits.)
+        font = TTFont(io.BytesIO(data), recalcTimestamp=False, recalcBBoxes=False)
         if "DSIG" in font:
             del font["DSIG"]
         rename(font, style)
+        notdef_box(font)
         if style == "Semibold":
             scale_advances(font, SEMIBOLD_SCALE)
         buf = io.BytesIO()

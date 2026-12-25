@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T15:41:00Z'
-updated_date: '2026-12-20T17:01:00Z'
+updated_date: '2026-12-24T20:14:00Z'
 labels:
   - performance
   - 0.6.1
@@ -53,4 +53,6 @@ TASK-0849's re-run (2026-12-19 13:20 UTC, OST Test 2 on testpc2, Teams 26334.170
 
 - Built so far (2026-12-20): AC #1, #2, #4 and #5. AC #3 in part: the refused chat is known ("OST meet now check 3", a Meet now chat), Teams never asks for its read horizons, and OST now asks once per session. The rule Teams uses to skip it isn't found yet.
 - Checks on 1a2f874a0: ghbuild clippy and the full harness tests (teams-cli 3898, desktop 662) pass.
+
+- 2026-12-24 19:34 UTC (testpc2, OST Test 2): the Meet now chat has 1 member (Admin, not OST Test 2), its creator isn't OST Test 2, historydisclosed false, and its read horizons answer 403: here the 403 is a chat OST Test 2 isn't in, not a meeting chat's rule. How Teams handles it isn't measured yet. The ten opens before and after in the same slot gave no numbers: the runner's RUST_LOG lacked ost_perf=debug.
 <!-- SECTION:NOTES:END -->

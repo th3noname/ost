@@ -302,7 +302,7 @@ the packages build it):
 | time | 0.3.55 | MIT OR Apache-2.0 | https://github.com/time-rs/time |
 | time-core | 0.1.9 | MIT OR Apache-2.0 | https://github.com/time-rs/time |
 | tinystr | 0.8.5 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
-| tokio | 1.54.1 | MIT | https://github.com/tokio-rs/tokio |
+| tokio | 1.54.2 | MIT | https://github.com/tokio-rs/tokio |
 | tokio-macros | 2.7.2 | MIT | https://github.com/tokio-rs/tokio |
 | tokio-native-tls | 0.3.1 | MIT | https://github.com/tokio-rs/tls |
 | tokio-stream | 0.1.19 | MIT | https://github.com/tokio-rs/tokio |
@@ -316,11 +316,11 @@ the packages build it):
 | tower-http | 0.6.11 | MIT | https://github.com/tower-rs/tower-http |
 | tower-layer | 0.3.3 | MIT | https://github.com/tower-rs/tower |
 | tower-service | 0.3.3 | MIT | https://github.com/tower-rs/tower |
-| tracing | 0.1.44 | MIT | https://github.com/tokio-rs/tracing |
-| tracing-attributes | 0.1.31 | MIT | https://github.com/tokio-rs/tracing |
+| tracing | 0.1.45 | MIT | https://github.com/tokio-rs/tracing |
+| tracing-attributes | 0.1.32 | MIT | https://github.com/tokio-rs/tracing |
 | tracing-core | 0.1.36 | MIT | https://github.com/tokio-rs/tracing |
 | tracing-log | 0.2.0 | MIT | https://github.com/tokio-rs/tracing |
-| tracing-subscriber | 0.3.23 | MIT | https://github.com/tokio-rs/tracing |
+| tracing-subscriber | 0.3.24 | MIT | https://github.com/tokio-rs/tracing |
 | tract-core | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
 | tract-data | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
 | tract-extra | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
@@ -371,8 +371,8 @@ the packages build it):
 | zlib-rs | 0.6.8 | Zlib | https://github.com/trifectatechfoundation/zlib-rs |
 | zmij | 1.0.23 | MIT | https://github.com/dtolnay/zmij |
 | zruntime | 0.2.2 | MIT | https://github.com/z-galaxy/zruntime |
-| zune-core | 0.5.3 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image |
-| zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg |
+| zune-core | 0.5.6 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image |
+| zune-jpeg | 0.5.17 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg |
 
 ### Licence texts
 
@@ -7572,7 +7572,7 @@ SOFTWARE.
 
 #### MIT License (MIT)
 
-- tokio 1.54.1 (by Tokio Contributors)
+- tokio 1.54.2 (by Tokio Contributors)
 - tokio-stream 0.1.19 (by Tokio Contributors)
 - tokio-util 0.7.20 (by Tokio Contributors)
 
@@ -7632,11 +7632,11 @@ SOFTWARE.
 #### MIT License (MIT)
 
 - tokio-native-tls 0.3.1 (by Tokio Contributors)
-- tracing 0.1.44 (by Eliza Weisman, Tokio Contributors)
-- tracing-attributes 0.1.31 (by Tokio Contributors, Eliza Weisman, David Barsky)
+- tracing 0.1.45 (by Eliza Weisman, Tokio Contributors)
+- tracing-attributes 0.1.32 (by Tokio Contributors, Eliza Weisman, David Barsky)
 - tracing-core 0.1.36 (by Tokio Contributors)
 - tracing-log 0.2.0 (by Tokio Contributors)
-- tracing-subscriber 0.3.23 (by Eliza Weisman, David Barsky, Tokio Contributors)
+- tracing-subscriber 0.3.24 (by Eliza Weisman, David Barsky, Tokio Contributors)
 
 ````text
 Copyright (c) 2019 Tokio Contributors
@@ -8296,8 +8296,8 @@ Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 
 #### MIT License (MIT)
 
-- zune-core 0.5.3
-- zune-jpeg 0.5.15 (by caleb)
+- zune-core 0.5.6
+- zune-jpeg 0.5.17 (by caleb)
 
 ````text
 MIT License

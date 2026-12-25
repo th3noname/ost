@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' quick-start dialog for an app you have ("Let's go": the app
@@ -90,7 +91,7 @@ Popup {
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
 
-    readonly property var info: { const r = appHostBackend.appDetailsJson ? JSON.parse(appHostBackend.appDetailsJson) : null; return r && app && r.app === app.id ? r : null }
+    readonly property var info: { const r = Backends.appHost.appDetailsJson ? JSON.parse(Backends.appHost.appDetailsJson) : null; return r && app && r.app === app.id ? r : null }
     readonly property var d: info && info.details ? info.details : null
     readonly property var places: d && d.places ? d.places : ({})
     /// The places it supports, in Teams' order: the app's preferred place
@@ -129,14 +130,14 @@ Popup {
         app = a; expanded = ""; picked = null; bubble = null; scope = ""; query = ""; search.text = ""; cfetIds = []; cfetChecked = false
         found = []; fresh = []; powerQuery = ""; meetingHits = []
         flick.contentY = 0
-        appHostBackend.appDetailsLoad(a.id)
-        backend.eventsRequest("appPlaceMeetings", meetingsTag, "{}")
+        Backends.appHost.appDetailsLoad(a.id)
+        Backends.core.eventsRequest("appPlaceMeetings", meetingsTag, "{}")
         // (Hidden ones too: a search can offer them.)
-        backend.eventsRequest("appPlaceChats", chatsTag, JSON.stringify({ chats: chatsList.filter(c => c.isGroup === true && !c.unlisted && !isMeetingChat(c)).map(c => c.id) }))
+        Backends.core.eventsRequest("appPlaceChats", chatsTag, JSON.stringify({ chats: chatsList.filter(c => c.isGroup === true && !c.unlisted && !isMeetingChat(c)).map(c => c.id) }))
         open()
     }
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id === root.chatsTag) {
                 try { root.cfetIds = JSON.parse(json).cfet || [] } catch (e) { root.cfetIds = [] }
@@ -222,7 +223,7 @@ Popup {
     property var meetingHits: []
     readonly property string meetingSearchTag: meetingsTag + "m"
     onQueryChanged: {
-        if (query && (!d || places.meeting)) backend.eventsRequest("appPlaceMeetingSearch", meetingSearchTag, JSON.stringify({ query: query }))
+        if (query && (!d || places.meeting)) Backends.core.eventsRequest("appPlaceMeetingSearch", meetingSearchTag, JSON.stringify({ query: query }))
         // (Teams moves a search's suggestions in with the others when the
         // search changes.)
         const ids = {}
@@ -241,7 +242,7 @@ Popup {
             if (!root.d) { restart(); return }
             if (!root.places.chat) return
             root.powerQuery = root.query
-            backend.eventsRequest("appPlaceSearch", root.searchTag, JSON.stringify({ query: root.query }))
+            Backends.core.eventsRequest("appPlaceSearch", root.searchTag, JSON.stringify({ query: root.query }))
         }
     }
     // (Not an external access thread either: OST offers no app there, as
@@ -272,7 +273,7 @@ Popup {
         return out
     }
 
-    readonly property var teamsList: { try { return JSON.parse(chatBackend.teamsJson || "[]") } catch (e) { return [] } }
+    readonly property var teamsList: { try { return JSON.parse(Backends.chat.teamsJson || "[]") } catch (e) { return [] } }
     readonly property var chatsList: chatStore.list
     /// Why a channel can't take the app (Teams' unsupported text), or "".
     function unsupported(t, c) {
@@ -536,7 +537,7 @@ Popup {
                 visible: !root.expanded
                 x: (parent.width - 96) / 2 - 1; y: 56; width: 96; height: 96
                 Rectangle { anchors.fill: parent; radius: 48; color: root.th.quoteFill }
-                Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(root.app ? (root.app.icon || (root.d ? root.d.icon : "")) : "") }
+                Image { anchors.fill: parent; source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(root.app ? (root.app.icon || (root.d ? root.d.icon : "")) : "") }
                     sourceSize: Qt.size(192, 192); fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true }
                 // (Its corners take the band's shade: the accent at 20% of
                 // the way down the band, the veil's fifth at the edges.)
@@ -657,7 +658,7 @@ Popup {
         Item {
             visible: !root.expanded
             x: 16; y: 20; width: 48; height: 48
-            Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(root.app ? (root.app.icon || "") : "") }
+            Image { anchors.fill: parent; source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(root.app ? (root.app.icon || "") : "") }
                 sourceSize: Qt.size(96, 96); fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true }
             RoundedCorners { anchors.fill: parent; radius: 6; background: root.th.surface }
         }

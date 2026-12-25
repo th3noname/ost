@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
@@ -12,23 +13,25 @@ import QtQuick.Controls
 // options: [[value, label]]; `label` is what it shows.
 Rectangle {
     id: dd
+    /// The window's theme, typed: read it as dd.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property string label
     property var options: []
     property string accessibleName
     signal picked(string code)
     height: 30; radius: 4
-    color: theme.surface
-    border.color: theme.stroke; border.width: 0.67
-    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 0.67; color: theme.textSecondary }
+    color: dd.th.surface
+    border.color: dd.th.stroke; border.width: 0.67
+    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: dd.th.tableBorder; color: dd.th.textSecondary }
     Text {
         x: 12; anchors.verticalCenter: parent.verticalCenter
         width: parent.width - 52; elide: Text.ElideRight
         textFormat: Text.PlainText
         text: dd.label
-        font.family: theme.font; font.pixelSize: 14
-        color: theme.text
+        font.family: dd.th.font; font.pixelSize: 14
+        color: dd.th.text
     }
-    FluentIcon { x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textStrong }
+    FluentIcon { x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: dd.th.textStrong }
     HoverHandler { cursorShape: Qt.PointingHandCursor }
     TapHandler { onTapped: list.visible ? list.close() : list.open() }
     Accessible.role: Accessible.ComboBox
@@ -39,7 +42,7 @@ Rectangle {
         padding: 4
         width: dd.width + 1.33
         height: Math.min(300, col.implicitHeight + 8)
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: dd.th.surface }
         // The rows are made the first time the list opens (TASK-0492):
         // closed lists in hidden dialogs held thousands of objects at idle.
         property bool built: false
@@ -68,14 +71,14 @@ Rectangle {
                         id: opt
                         required property var modelData
                         width: col.width; height: 32; radius: 4
-                        color: oh.hovered ? theme.menuHover : "transparent"
+                        color: oh.hovered ? dd.th.menuHover : "transparent"
                         Text {
                             x: 8; anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - 16; elide: Text.ElideRight
                             textFormat: Text.PlainText
                             text: opt.modelData[1]
-                            font.family: theme.font; font.pixelSize: 14
-                            color: theme.onFill(opt, theme.text)
+                            font.family: dd.th.font; font.pixelSize: 14
+                            color: dd.th.onFill(opt, dd.th.text)
                         }
                         HoverHandler { id: oh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { list.close(); dd.picked(opt.modelData[0]) } }

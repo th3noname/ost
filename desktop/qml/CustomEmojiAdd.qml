@@ -3,9 +3,9 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
-import QtCore
 
 // Teams' Add emoji flow (791494, 416188; dialog measured on winpc):
 // 1. A file chooser for .png, .jpeg and .gif.
@@ -59,8 +59,10 @@ Item {
             smooth: true; mipmap: true
             onStatusChanged: if (status === Image.Ready) {
                 canvas.visible = true
-                const dir = String(StandardPaths.writableLocation(StandardPaths.CacheLocation)).replace(/^file:\/\//, "")
-                const out = dir + "/custom-emoji-" + Date.now() + ".png"
+                // (In this profile's own folder, owner-only: the shared
+                // cache is cleaned at another profile's sign-out.)
+                const out = Backends.chat.newPicturePath()
+                if (!out) { canvas.visible = false; return }
                 canvas.grabToImage(r => {
                     canvas.visible = false
                     if (r.saveToFile(out)) { root.picture = "file://" + out; root.openDialog() }
@@ -72,7 +74,7 @@ Item {
     function openDialog() {
         const base = sourceName.replace(/\.[^.]*$/, "").toLowerCase().replace(/[\W_]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "")
         nameField.text = /^[a-z0-9-_]{1,50}$/.test(base) ? base : ""
-        chatBackend.customEmojiResult = ""
+        Backends.chat.customEmojiResult = ""
         dialog.open()
         nameField.forceActiveFocus()
     }
@@ -82,21 +84,22 @@ Item {
     readonly property bool taken: {
         if (name.length === 0 || badName) return false
         if (["star", "follow", "acks"].indexOf(name) >= 0) return true
-        const custom = chatBackend.customEmojiJson ? JSON.parse(chatBackend.customEmojiJson) : []
+        const customJson = Backends.chat.customEmojiJson
+        const custom = customJson ? JSON.parse(customJson) : []
         if (custom.some(e => e.shortcut === name)) return true
-        const cat = backend.emoticonCatalogJson()
+        const cat = Backends.core.emoticonCatalogJson()
         const list = cat ? JSON.parse(cat) : []
         return list.some(c => c.emoticons.some(e => (e.shortcuts || []).indexOf("(" + name + ")") >= 0 || e.id === name))
     }
     readonly property string error: badName ? qsTr("Names must be lowercase and can’t contain special characters or spaces.")
-        : (taken || chatBackend.customEmojiResult === "duplicate") ? qsTr("An emoji with that name already exists. Try another name.")
-        : chatBackend.customEmojiResult === "error" ? qsTr("Something went wrong. Please try again.") : ""
-    readonly property bool adding: chatBackend.customEmojiResult === "adding"
+        : (taken || Backends.chat.customEmojiResult === "duplicate") ? qsTr("An emoji with that name already exists. Try another name.")
+        : Backends.chat.customEmojiResult === "error" ? qsTr("Something went wrong. Please try again.") : ""
+    readonly property bool adding: Backends.chat.customEmojiResult === "adding"
 
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onCustomEmojiResultChanged() {
-            const r = chatBackend.customEmojiResult
+            const r = Backends.chat.customEmojiResult
             if (r === "ok") dialog.close()
             else if (r.indexOf("limit:") === 0) { limitDialog.limit = r.slice(6); limitDialog.open() }
         }
@@ -145,7 +148,7 @@ Item {
                 x: 18; width: parent.width - 36; anchors.verticalCenter: parent.verticalCenter
                 font.family: root.th.font; font.pixelSize: 16; color: root.th.text
                 maximumLength: 60; clip: true; selectByMouse: true
-                onTextChanged: if (chatBackend.customEmojiResult === "duplicate" || chatBackend.customEmojiResult === "error") chatBackend.customEmojiResult = ""
+                onTextChanged: if (Backends.chat.customEmojiResult === "duplicate" || Backends.chat.customEmojiResult === "error") Backends.chat.customEmojiResult = ""
                 Keys.onReturnPressed: if (addButton.can) addButton.add()
                 Text { visible: !nameField.text; text: "(" + qsTr("Enter a name for your emoji") + ")"; font: nameField.font; color: root.th.textSecondary }
                 Accessible.role: Accessible.EditableText
@@ -174,7 +177,7 @@ Item {
             Rectangle {
                 x: 32; y: 42; width: 28; height: 28; radius: 14
                 color: root.th.pick("#E6E6E6", "#3D3D3D", "#000000")
-                Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.picture("https://teams.public.onecdn.static.microsoft/evergreen-assets/personal-expressions/v2/assets/emoticons/1f4ce_paperclip/default/50_f.png") }
+                Image { anchors.fill: parent; source: { Backends.core.emoticonsVersion; return Backends.core.picture("https://teams.public.onecdn.static.microsoft/evergreen-assets/personal-expressions/v2/assets/emoticons/1f4ce_paperclip/default/50_f.png") }
                     fillMode: Image.PreserveAspectFit; asynchronous: true }
                 Rectangle { x: 18; y: 18; width: 10; height: 10; radius: 5; color: root.th.hc("#6BB700", "#000000"); border.color: root.th.surface; border.width: 1.5 }
             }
@@ -214,7 +217,7 @@ Item {
         Rectangle {
             id: addButton
             readonly property bool can: root.name.length > 0 && !root.badName && !root.taken && !root.adding && root.picture.length > 0
-            function add() { chatBackend.addCustomEmoji(root.name, root.picture) }
+            function add() { Backends.chat.addCustomEmoji(root.name, root.picture) }
             x: 479.3; y: 577.3; width: 96; height: 31.3; radius: 4
             color: !can && !root.adding ? root.th.bgDisabled : addHover.hovered ? root.th.brandHover : root.th.brandFill
             Text { visible: !root.adding; anchors.centerIn: parent; text: qsTr("Add emoji"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(addButton, addButton.can ? "white" : root.th.disabledStrong) }

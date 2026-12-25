@@ -34,6 +34,9 @@ Popup {
     /// The call's camera is on (the preview is then the call's own video).
     property bool cameraOn: false
     signal moreVideoSettings()
+    /// Style my room's "Decorate" tile: the pane on Style my room
+    /// (TASK-0778).
+    signal styleMyRoom()
     /// "More avatar settings": the pane on its Avatars tab.
     signal moreAvatarSettings()
     signal turnOnVideo()
@@ -57,7 +60,7 @@ Popup {
     property string blocked: ""
     property bool previewing: false
     onOpened: {
-        const d = JSON.parse(callBackend.videoDevices())
+        const d = JSON.parse(Backends.call.videoDevices())
         // Teams opens on Avatars when your avatar is your video, or when
         // there's no camera to show.
         tab = avatarsOffered && ((videoEffects.avatarCamera && cameraOn) || (d.devices || []).length === 0) ? "avatars" : "effects"
@@ -66,10 +69,10 @@ Popup {
         root.blocked = root.cameras.length ? "" : d.blocked || ""
         videoEffects.load()
         // Teams previews the camera in the flyout while video is off.
-        previewing = !cameraOn && (cameras.length > 0 || videoEffects.avatarCamera) && callBackend.setCameraPreview(true)
+        previewing = !cameraOn && (cameras.length > 0 || videoEffects.avatarCamera) && Backends.call.setCameraPreview(true)
         if (tab === "avatars") enterAvatars()
     }
-    onClosed: if (previewing) { previewing = false; callBackend.setCameraPreview(false) }
+    onClosed: if (previewing) { previewing = false; Backends.call.setCameraPreview(false) }
     readonly property bool avatarsShown: opened && tab === "avatars" && avatarsOffered
     onAvatarsShownChanged: videoEffects.avatarViews += avatarsShown ? 1 : -1
     // Teams: the Avatars tab with your video off makes the avatar the
@@ -77,15 +80,15 @@ Popup {
     // video off brings your camera back.
     function enterAvatars() {
         if (cameraOn || videoEffects.avatarCamera) return
-        if (previewing) callBackend.setCameraPreview(false)
+        if (previewing) Backends.call.setCameraPreview(false)
         videoEffects.setAvatarCamera(true)
-        previewing = callBackend.setCameraPreview(true)
+        previewing = Backends.call.setCameraPreview(true)
     }
     function enterEffects() {
         if (cameraOn || !videoEffects.avatarCamera) return
-        if (previewing) callBackend.setCameraPreview(false)
+        if (previewing) Backends.call.setCameraPreview(false)
         videoEffects.setAvatarCamera(false)
-        previewing = cameras.length > 0 && callBackend.setCameraPreview(true)
+        previewing = cameras.length > 0 && Backends.call.setCameraPreview(true)
     }
     onTabChanged: if (opened) { if (tab === "avatars") enterAvatars(); else enterEffects() }
 
@@ -235,7 +238,7 @@ Popup {
                 // with it, and the flyout closes.
                 TapHandler {
                     onTapped: {
-                        if (root.previewing) { root.previewing = false; callBackend.setCameraPreview(false) }
+                        if (root.previewing) { root.previewing = false; Backends.call.setCameraPreview(false) }
                         videoEffects.setAvatarCamera(true)
                         videoEffects.saveAvatar()
                         if (!root.cameraOn && videoEffects.avatarId) root.turnOnVideo()
@@ -278,9 +281,9 @@ Popup {
                     onTapped: {
                         if (row.chosen) return
                         root.current = row.modelData.path
-                        callBackend.setCameraDevice(row.modelData.path)
+                        Backends.call.setCameraDevice(row.modelData.path)
                         // The flyout's preview follows the new camera.
-                        if (root.previewing) { callBackend.setCameraPreview(false); callBackend.setCameraPreview(true) }
+                        if (root.previewing) { Backends.call.setCameraPreview(false); Backends.call.setCameraPreview(true) }
                     }
                 }
                 Accessible.role: Accessible.RadioButton
@@ -288,44 +291,60 @@ Popup {
                 Accessible.checked: row.chosen
             }
         }
-        Item { width: 326; height: 10 }
-        Rectangle { width: 326; height: 1 / Screen.devicePixelRatio; color: root.th.divider }
-        Item { width: 326; height: 10 }
-        Text {
-            width: 326; height: 16; verticalAlignment: Text.AlignVCenter
-            text: qsTr("Backgrounds")
-            font.family: root.th.font; font.pixelSize: 12
-            color: root.th.text
-        }
-        Item { width: 326; height: 10 }
-        Row {
-            spacing: 6
-            height: 50
-            EffectTile {
-                visible: root.fx.showNone
-                width: 77; height: 48
-                kind: "none"; label: qsTr("None"); accessibleName: qsTr("No background effect")
-                selected: root.fx.applied === "none"
-                onPicked: root.fx.setBackground("none")
+        // The Backgrounds part with its divider: Teams leaves it out under
+        // No filters unless the organization has images (TASK-0721).
+        Column {
+            visible: root.fx.backgroundsPart
+            width: 326
+            Item { width: 326; height: 10 }
+            Rectangle { width: 326; height: 1 / Screen.devicePixelRatio; color: root.th.divider }
+            Item { width: 326; height: 10 }
+            Text {
+                width: 326; height: 16; verticalAlignment: Text.AlignVCenter
+                text: qsTr("Backgrounds")
+                font.family: root.th.font; font.pixelSize: 12
+                color: root.th.text
             }
-            EffectTile {
-                visible: root.fx.showOps
-                width: 77; height: 48
-                kind: "blur"; label: root.fx.blurLabel
-                blurKind: root.fx.blurKind
-                selected: root.fx.applied === "blur"
-                onPicked: root.fx.setBackground("blur")
-                onBlurPicked: kind => root.fx.setBlur(kind)
-            }
-            Repeater {
-                model: root.fx.quickImages(2)
+            Item { width: 326; height: 10 }
+            Row {
+                spacing: 6
+                height: 50
                 EffectTile {
-                    required property var modelData
+                    visible: root.fx.showNone
                     width: 77; height: 48
-                    thumb: modelData.thumb; animated: modelData.animated
-                    label: modelData.name; accessibleName: qsTr("%1 background effect").arg(modelData.name)
-                    selected: root.fx.applied === modelData.id
-                    onPicked: root.fx.setBackground(modelData.id)
+                    kind: "none"; label: qsTr("None"); accessibleName: qsTr("No background effect")
+                    selected: root.fx.applied === "none"
+                    onPicked: root.fx.setBackground("none")
+                }
+                EffectTile {
+                    visible: root.fx.showOps
+                    width: 77; height: 48
+                    kind: "blur"; label: root.fx.blurLabel
+                    blurKind: root.fx.blurKind
+                    selected: root.fx.applied === "blur"
+                    onPicked: root.fx.setBackground("blur")
+                    onBlurPicked: kind => root.fx.setBlur(kind)
+                }
+                // Teams' Style my room entry, after Blur (TASK-0778); the
+                // row keeps its four places until Teams' own quick picker
+                // with the tile is measured.
+                EffectTile {
+                    objectName: "styleMyRoomTile"
+                    visible: root.fx.showStyleMyRoom
+                    width: 77; height: 48
+                    kind: "decorate"; label: qsTr("Decorate", "calling:kap897t9e")
+                    onPicked: { root.close(); root.styleMyRoom() }
+                }
+                Repeater {
+                    model: root.fx.quickImages(root.fx.showStyleMyRoom ? 1 : 2)
+                    EffectTile {
+                        required property var modelData
+                        width: 77; height: 48
+                        thumb: modelData.thumb; animated: modelData.animated
+                        label: modelData.name; accessibleName: qsTr("%1 background effect").arg(modelData.name)
+                        selected: root.fx.applied === modelData.id
+                        onPicked: root.fx.setBackground(modelData.id)
+                    }
                 }
             }
         }

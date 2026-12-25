@@ -22,7 +22,7 @@ const FOREIGN = "https://evil.example";
 const DOMAINS = ["*.sharepoint.com", "outlook.office.com"];
 
 // Load the host with `source` (app_host.js unless a test changes it).
-async function host({ source = SOURCE, cfg = {}, fullTrust = false } = {}) {
+async function host({ source = SOURCE, cfg = {}, fullTrust = false, more = {} } = {}) {
     const posted = [];
     const requests = [];
     const events = [];
@@ -42,6 +42,7 @@ async function host({ source = SOURCE, cfg = {}, fullTrust = false } = {}) {
         joinedTeams: () => JSON.stringify({ userJoinedTeams: [{ teamId: "t1" }] }),
         saveTab: () => JSON.stringify({ ok: true })
     };
+    Object.assign(answers, more);
     const ost = {
         config: JSON.stringify(config),
         theme: "dark",
@@ -575,3 +576,54 @@ test("a hidden app may make only the calls Teams allows then, and not too many",
 function wait(ms) {
     return new Promise(r => setTimeout(r, ms));
 }
+
+// The test harness's page guard asks about a change to an existing event
+// (TASK-0844): the host passes the question to OST and posts the signed
+// answer back to the asking frame, only for frames of the app.
+test("the page guard's question goes to OST and its answer back, from the app's frames only", async () => {
+    const h = await host({ cfg: { harnessGuard: true }, more: { harnessCheck: () => JSON.stringify({ id: "0123456789abcdef0123456789abcdef", ok: true, sig: "s1" }) } });
+    const q = { id: "0123456789abcdef0123456789abcdef", method: "PATCH", url: "https://graph.microsoft.com/v1.0/me/events/AAMk1",
+                action: "", postData: "", body: "{}", extra: "dropped" };
+    const nested = h.nestedWindow();
+    let before = h.posted.length;
+    h.message({ ostHarnessCheck: q }, "https://outlook.office.com", nested);
+    await settle();
+    const asked = h.requests.filter(r => r.kind === "harnessCheck");
+    assert.equal(asked.length, 1);
+    // (Only the request's own fields go to OST.)
+    assert.deepEqual(asked[0].payload, { id: q.id, method: "PATCH", url: q.url, action: "", postData: "", body: "{}" });
+    assert.deepEqual(h.posted.slice(before), [{ data: { ostHarnessAnswer: { id: q.id, ok: true, sig: "s1" } }, target: "*", nested: true }]);
+    // From the app's own frame too.
+    before = h.posted.length;
+    h.message({ ostHarnessCheck: q }, APP);
+    await settle();
+    assert.equal(h.posted.slice(before).filter(p => p.data.ostHarnessAnswer).length, 1);
+    // Not from a window outside the app, nor with an id the guard doesn't make.
+    const count = () => h.requests.filter(r => r.kind === "harnessCheck").length;
+    const n0 = count();
+    h.message({ ostHarnessCheck: q }, "https://evil.example", h.otherWindow());
+    h.message({ ostHarnessCheck: Object.assign({}, q, { id: "x" }) }, APP);
+    await settle();
+    assert.equal(count(), n0);
+});
+
+test("without OST's harnessGuard (a release build, a normal run) the question goes nowhere and nothing is posted back", async () => {
+    for (const cfg of [{}, { harnessGuard: false }, { harnessGuard: "true" }]) {
+        const h = await host({ cfg, more: { harnessCheck: () => JSON.stringify({ id: "0123456789abcdef0123456789abcdef", ok: true, sig: "s1" }) } });
+        const q = { id: "0123456789abcdef0123456789abcdef", method: "PATCH", url: "https://graph.microsoft.com/v1.0/me/events/AAMk1", action: "", postData: "", body: "{}" };
+        const before = h.posted.length;
+        h.message({ ostHarnessCheck: q }, APP);
+        h.message({ ostHarnessCheck: q }, "https://outlook.office.com", h.nestedWindow());
+        await settle();
+        assert.equal(h.requests.filter(r => r.kind === "harnessCheck").length, 0, JSON.stringify(cfg));
+        assert.equal(h.posted.slice(before).filter(p => p.data && p.data.ostHarnessAnswer).length, 0, JSON.stringify(cfg));
+    }
+});
+
+test("an answer for another question is not posted", async () => {
+    const h = await host({ cfg: { harnessGuard: true }, more: { harnessCheck: () => JSON.stringify({ id: "ffffffffffffffffffffffffffffffff", ok: true, sig: "s" }) } });
+    const before = h.posted.length;
+    h.message({ ostHarnessCheck: { id: "0123456789abcdef0123456789abcdef", method: "POST", url: "https://x.example/", body: "" } }, APP);
+    await settle();
+    assert.equal(h.posted.slice(before).filter(p => p.data && p.data.ostHarnessAnswer).length, 0);
+});

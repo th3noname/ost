@@ -7,8 +7,7 @@
 //!
 //! The module's caches (names, members, the chat list's older slices) are
 //! shared by every test in the process: each test uses ids of its own, and
-//! everything that reads the chat list (whose older slices are kept for ten
-//! minutes) is in one test, `the_chat_list_as_teams_lists_it`.
+//! everything that reads the chat list takes a turn with `chat_list_turn`.
 
 use super::*;
 use crate::config::Config;
@@ -813,6 +812,29 @@ async fn messages_are_sent_as_teams_sends_them() {
         .await
         .unwrap_err();
     assert!(e.to_string().contains("HTTP 403"), "{e}");
+}
+
+/// A message of several lines goes with its line breaks (TUI Ctrl+Enter,
+/// teams-cli send), escaped once, as the desktop sends it.
+#[tokio::test]
+async fn a_multi_line_message_keeps_its_line_breaks() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:send-lines1074@thread.v2";
+    let url = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}/messages",
+        super::super::path_segment(chat)
+    );
+    server.json("POST", &url, 201, json!({"OriginalArrivalTime": 1}));
+    send_message_with_client(&client, chat, "first line\nsecond <b>& more\nthird")
+        .await
+        .unwrap();
+    let sent = server.requests_to(&url);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].json()["content"],
+        "<p>first line<br>second &lt;b&gt;&amp; more<br>third</p>"
+    );
 }
 
 #[tokio::test]
@@ -1738,14 +1760,20 @@ fn find<'a>(chats: &'a [ChatInfo], id: &str) -> &'a ChatInfo {
         .unwrap_or_else(|| panic!("{id} not listed"))
 }
 
-/// Everything that reads the chat list, in order: its older slices are
+pub(super) async fn chat_list_turn() -> tokio::sync::MutexGuard<'static, ()> {
+    // Listing chats runs the chat sync, whose state is the process's: take
+    // the sync tests' turn so neither sees the other's requests or waits.
+    let guard = crate::api::chat_sync::net_tests::turn().await;
+    forget_older_in_run();
+    guard
+}
+
+/// The chat list checks, in order: its older slices are
 /// kept (for a day, for the whole process, and on disk for the next start:
 /// TASK-0908) once read.
 #[tokio::test]
 async fn the_chat_list_as_teams_lists_it() {
-    // Listing chats runs the chat sync, whose state is the process's: take
-    // the sync tests' turn so neither sees the other's requests or waits.
-    let _sync = crate::api::chat_sync::net_tests::turn().await;
+    let _sync = chat_list_turn().await;
     let dir = std::env::temp_dir().join(format!(
         "ost-chat-list-{}-{}",
         std::process::id(),
@@ -2359,6 +2387,87 @@ async fn the_chat_list_as_teams_lists_it() {
         assert!(server.requests_to(&thread_url(named)).is_empty());
     }
 
+    // 10–13. `teams-cli chats` prints the list once, so it reads the names a
+    // hold left itself (TASK-1031, Codex on #902): after the hold, within
+    // its bound; a longer hold isn't waited for; no hold, one read.
+    {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let ids = hold_list(&server, "7", 12, Some(4), false);
+        let (chats, left) = chats_to_print(&client, 50, std::time::Duration::from_secs(20))
+            .await
+            .unwrap();
+        assert!(!left);
+        for id in &ids {
+            assert_eq!(find(&chats, id).name, "Ann and Ben");
+        }
+        assert_eq!(server.requests_to(CSA).len(), 2, "one more list read");
+        assert!(!chat_names_left());
+    }
+    {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let ids = hold_list(&server, "8", 12, Some(4), false);
+        let started = std::time::Instant::now();
+        let (chats, left) = chats_to_print(&client, 50, std::time::Duration::from_secs(2))
+            .await
+            .unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(left, "the stderr line");
+        assert_eq!(server.requests_to(CSA).len(), 1);
+        assert_ne!(find(&chats, &ids[4]).name, "Ann and Ben");
+    }
+    {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let ids = hold_list(&server, "9", 4, None, false);
+        let (chats, left) = chats_to_print(&client, 50, std::time::Duration::from_secs(20))
+            .await
+            .unwrap();
+        assert!(!left);
+        assert_eq!(find(&chats, &ids[0]).name, "Ann and Ben");
+        assert_eq!(server.requests_to(CSA).len(), 1);
+        assert!(!chat_names_left());
+    }
+    // 13. The list read again fails: the first list comes back, names
+    // left (the stderr line), no error.
+    {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let ids = hold_list(&server, "10", 12, Some(4), true);
+        let (chats, left) = chats_to_print(&client, 50, std::time::Duration::from_secs(20))
+            .await
+            .expect("the first list");
+        assert!(left, "the stderr line");
+        assert!(server.requests_to(CSA).len() >= 2, "read again");
+        assert_eq!(find(&chats, &ids[0]).name, "Ann and Ben");
+        assert_ne!(find(&chats, &ids[4]).name, "Ann and Ben");
+        // (Cleared, not left to other tests' list reads.)
+        TITLES_LEFT.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+    // 14. The read after the hold keeps its pace past the budget: the
+    // budget bounds the wait for the hold, not the read (16 names left, four
+    // chunks with TITLE_READ_GAP between, after the wait leaves under a
+    // second of it): every name read, none cut off.
+    {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let ids = hold_list(&server, "14", 20, Some(4), false);
+        let budget = std::time::Duration::from_millis(5200);
+        let started = std::time::Instant::now();
+        let (chats, left) = chats_to_print(&client, 50, budget).await.unwrap();
+        assert!(!left);
+        for id in &ids {
+            assert_eq!(find(&chats, id).name, "Ann and Ben");
+        }
+        assert!(started.elapsed() > budget, "{:?}", started.elapsed());
+        assert_eq!(server.requests_to(CSA).len(), 2);
+    }
+
     KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -2503,4 +2612,105 @@ async fn older_slices_are_kept_for_the_next_start_of_the_same_account() {
     super::forget_older_in_run();
     KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `n` untitled group chats of the signed-in user with Ann and Ben, the
+/// second four refused first with a `hold` s wait (TASK-1031).
+/// With `list_fails_again`, list reads after the first are answered 500.
+fn hold_list(
+    server: &MockServer,
+    tag: &str,
+    n: usize,
+    hold: Option<u32>,
+    list_fails_again: bool,
+) -> Vec<String> {
+    mock_aad(server, "test-mt");
+    let ids: Vec<String> = (0..n)
+        .map(|i| format!("19:hold-cli1031-{tag}-{i}@thread.v2"))
+        .collect();
+    let list = Reply::json(
+        200,
+        json!({"conversations": ids.iter().map(|id| json!({"id": id,
+            "threadProperties": {"threadType": "chat", "rosterVersion": "1"}})).collect::<Vec<_>>()}),
+    );
+    let mut lists = vec![list];
+    if list_fails_again {
+        lists.push(Reply::status(500));
+    }
+    server.sequence("GET", CSA, lists);
+    let members = json!({"members": [{"id": me_mri()}, {"id": ANN}, {"id": BEN}]});
+    for (i, id) in ids.iter().enumerate() {
+        match hold {
+            Some(secs) if i / 4 == 1 => {
+                server.sequence(
+                    "GET",
+                    &thread_url(id),
+                    vec![
+                        Reply::json(429, json!({})).header("retry-after", &secs.to_string()),
+                        Reply::json(200, members.clone()),
+                    ],
+                );
+            }
+            _ => {
+                server.json("GET", &thread_url(id), 200, members.clone());
+            }
+        }
+    }
+    mock_short_profiles(
+        server,
+        SHORT_PROFILE,
+        vec![
+            json!({"mri": ANN, "displayName": "Ann Alpha", "givenName": "Ann", "surname": "Alpha"}),
+            json!({"mri": BEN, "displayName": "Ben Beta", "givenName": "Ben", "surname": "Beta"}),
+        ],
+    );
+    server.json(
+        "POST",
+        "https://graph.microsoft.com/v1.0/$batch",
+        200,
+        json!({"responses": []}),
+    );
+    ids
+}
+
+// A quick message (ChatBackend::send_quick_message: a profile card's, the
+// title bar's "/chat <person>") that the chat service throttles, or that
+// can't reach it, is an error, never "sent": its answer is ok=false and the
+// message is kept in the person's card (TASK-1012).
+#[tokio::test]
+async fn a_quick_message_throttled_or_without_a_network_is_an_error() {
+    use crate::api::client::chat_gate;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:quick-1012@thread.v2";
+    let url = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}/messages",
+        super::super::path_segment(chat)
+    );
+    server.on("POST", &url, |_| {
+        Reply::json(429, json!({})).header("retry-after", "3")
+    });
+    let e = send_message_with_client(&client, chat, "hello")
+        .await
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("HTTP 429"), "{e:#}");
+    // While the service holds calls, the next one is refused before it goes.
+    let e = send_message_with_client(&client, chat, "hello")
+        .await
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("throttled"), "{e:#}");
+    assert_eq!(server.requests_to(&url).len(), 1);
+    // (The hold ends here, not in another test given this server's port.)
+    tokio::time::sleep(chat_gate::remaining(&url)).await;
+    chat_gate::note(&url, 200, None);
+    assert_eq!(chat_gate::remaining(&url), std::time::Duration::ZERO);
+
+    // No network: the service can't be reached at all.
+    let server = MockServer::start();
+    let client = server.sign_in();
+    drop(server);
+    let e = send_message_with_client(&client, chat, "hello")
+        .await
+        .unwrap_err();
+    assert!(!format!("{e:#}").contains("HTTP "), "{e:#}");
 }

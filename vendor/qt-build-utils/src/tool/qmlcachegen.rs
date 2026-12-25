@@ -6,7 +6,7 @@
 use crate::{utils, QmlUri, QtInstallation, QtTool};
 use std::{
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, ExitStatus, Stdio},
 };
 
 /// Arguments for a [QtToolQmlCacheGen]
@@ -48,7 +48,11 @@ impl QtToolQmlCacheGen {
 
     /// The files [Self::compile] writes for a given qml file, without
     /// running qmlcachegen (OST: so unchanged QML isn't compiled again).
-    pub fn products(&self, common_args: &QmlCacheArguments, file: impl AsRef<Path>) -> QmlCacheProducts {
+    pub fn products(
+        &self,
+        common_args: &QmlCacheArguments,
+        file: impl AsRef<Path>,
+    ) -> QmlCacheProducts {
         let qml_uri_dirs = common_args.uri.as_dirs();
         let qmlcachegen_dir = QtTool::QmlCacheGen.writable_path().join(&qml_uri_dirs);
         QmlCacheProducts {
@@ -71,6 +75,16 @@ impl QtToolQmlCacheGen {
         common_args: QmlCacheArguments,
         file: impl AsRef<Path>,
     ) -> QmlCacheProducts {
+        self.compile_measured(common_args, file).0
+    }
+
+    /// OST (TASK-1017): [Self::compile], and qmlcachegen's own peak resident set size in KiB
+    /// (on unix; None elsewhere), so the caller can name a QML file that needs too much memory.
+    pub fn compile_measured(
+        &self,
+        common_args: QmlCacheArguments,
+        file: impl AsRef<Path>,
+    ) -> (QmlCacheProducts, Option<u64>) {
         let uri = common_args.uri;
         let qml_uri_dirs = uri.as_dirs();
 
@@ -103,30 +117,33 @@ impl QtToolQmlCacheGen {
                 .into_owned(),
         ];
 
-        let cmd = Command::new(&self.executable)
-            .args(common_args.iter().chain(&specific_args))
+        let mut cmd = Command::new(&self.executable);
+        cmd.args(common_args.iter().chain(&specific_args))
             // Binaries should work without environment and this prevents
             // LD_LIBRARY_PATH from causing different Qt version clashes
-            .env_clear()
-            .output()
-            .unwrap_or_else(|_| {
-                panic!(
-                    "qmlcachegen failed for {} in QML module {uri}",
-                    file.as_ref().display()
-                )
-            });
-        if !cmd.status.success() {
+            .env_clear();
+        let (status, stderr, peak_kib) = run_measured(&mut cmd).unwrap_or_else(|_| {
             panic!(
-                "qmlcachegen failed for {} in QML module {uri}:\n{}",
+                "qmlcachegen failed for {} in QML module {uri}",
+                file.as_ref().display()
+            )
+        });
+        if !status.success() {
+            let detail = failure_detail(status, peak_kib);
+            panic!(
+                "qmlcachegen failed for {} in QML module {uri}{detail}:\n{}",
                 file.as_ref().display(),
-                String::from_utf8_lossy(&cmd.stderr)
+                String::from_utf8_lossy(&stderr)
             );
         }
 
-        QmlCacheProducts {
-            qml_cache_path,
-            qml_resource_path,
-        }
+        (
+            QmlCacheProducts {
+                qml_cache_path,
+                qml_resource_path,
+            },
+            peak_kib,
+        )
     }
 
     /// Compile a loader for given qml resource paths
@@ -178,5 +195,121 @@ impl QtToolQmlCacheGen {
         }
 
         qmlcachegen_loader
+    }
+}
+
+/// OST (TASK-1017): what a failed qmlcachegen's panic adds after the file: a kill by a signal
+/// (the kernel's OOM killer sends SIGKILL) says so, with how much memory it had reached.
+fn failure_detail(status: ExitStatus, peak_kib: Option<u64>) -> String {
+    #[cfg(unix)]
+    let how = {
+        use std::os::unix::process::ExitStatusExt;
+        status.signal().map_or_else(String::new, |sig| {
+            format!(
+                " (killed by signal {sig}{})",
+                if sig == 9 {
+                    ", SIGKILL: out of memory?"
+                } else {
+                    ""
+                }
+            )
+        })
+    };
+    #[cfg(not(unix))]
+    let how = {
+        let _ = status;
+        String::new()
+    };
+    let peak = peak_kib.map_or_else(String::new, |k| {
+        format!(" at a peak of {:.1} GB", k as f64 / 1_048_576.0)
+    });
+    format!("{how}{peak}")
+}
+
+/// OST (TASK-1017): runs `cmd` (stdin and stdout null, stderr captured) and returns its exit status,
+/// its stderr and, on unix, its own peak resident set size in KiB from its own wait4.
+/// getrusage(RUSAGE_CHILDREN) would give the largest of every child this build script has had,
+/// the C++ compiler's included, and couldn't name the file.
+#[cfg(unix)]
+fn run_measured(cmd: &mut Command) -> std::io::Result<(ExitStatus, Vec<u8>, Option<u64>)> {
+    use std::io::Read;
+    use std::os::unix::process::ExitStatusExt;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let mut err = child.stderr.take().expect("qmlcachegen's stderr is piped");
+    // Read stderr while it runs, so a full pipe can't block it.
+    let reader = std::thread::spawn(move || {
+        let mut v = Vec::new();
+        let _ = err.read_to_end(&mut v);
+        v
+    });
+    let pid = libc::pid_t::try_from(child.id()).expect("a pid fits pid_t");
+    let mut status: libc::c_int = 0;
+    // SAFETY: rusage is plain old data; all zeroes is a valid value for wait4 to overwrite.
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    let waited = loop {
+        // SAFETY: pid is our own child, not yet waited for (std's Child is never waited on
+        // after this, and dropping it doesn't wait); status and usage are valid for writes.
+        let r = unsafe { libc::wait4(pid, &mut status, 0, &mut usage) };
+        if r != -1 {
+            break Ok(());
+        }
+        let e = std::io::Error::last_os_error();
+        if e.kind() != std::io::ErrorKind::Interrupted {
+            break Err(e);
+        }
+    };
+    let stderr = reader.join().unwrap_or_default();
+    waited?;
+    // ru_maxrss is in KiB on Linux and the BSDs, in bytes on macOS.
+    let raw = u64::try_from(usage.ru_maxrss).unwrap_or(0);
+    let kib = if cfg!(target_os = "macos") {
+        raw / 1024
+    } else {
+        raw
+    };
+    Ok((ExitStatus::from_raw(status), stderr, Some(kib)))
+}
+
+#[cfg(not(unix))]
+fn run_measured(cmd: &mut Command) -> std::io::Result<(ExitStatus, Vec<u8>, Option<u64>)> {
+    let out = cmd.stdin(Stdio::null()).output()?;
+    Ok((out.status, out.stderr, None))
+}
+
+#[cfg(all(test, unix))]
+mod ost_run_measured_tests {
+    use super::{failure_detail, run_measured};
+    use std::process::Command;
+
+    #[test]
+    fn a_child_killed_by_sigkill_is_named_as_such() {
+        let (status, _, peak) =
+            run_measured(Command::new("/bin/sh").args(["-c", "kill -KILL $$"])).unwrap();
+        assert!(!status.success());
+        let d = failure_detail(status, peak);
+        assert!(
+            d.starts_with(" (killed by signal 9, SIGKILL: out of memory?) at a peak of "),
+            "{d}"
+        );
+    }
+
+    #[test]
+    fn the_peak_is_the_childs_own_and_stderr_is_kept() {
+        // The shell holds a 40 MB string, so its own peak passes 40 MB.
+        let script = "x=$(head -c 40000000 /dev/zero | tr '\\0' a); echo ${#x} >&2; exit 3";
+        let (status, stderr, peak) =
+            run_measured(Command::new("/bin/sh").args(["-c", script])).unwrap();
+        assert_eq!(status.code(), Some(3));
+        assert_eq!(String::from_utf8_lossy(&stderr).trim(), "40000000");
+        let kib = peak.expect("unix measures the peak");
+        assert!(kib > 40_000 && kib < 400_000, "peak {kib} KiB");
+        assert_eq!(
+            failure_detail(status, peak),
+            format!(" at a peak of {:.1} GB", kib as f64 / 1_048_576.0)
+        );
     }
 }

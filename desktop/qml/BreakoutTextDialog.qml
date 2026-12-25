@@ -63,7 +63,7 @@ Popup {
         border.color: root.rename ? "transparent" : root.th.stroke; border.width: 0.67
         Rectangle {
             anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
-            width: parent.width - 2; height: field.activeFocus ? 2 : (root.rename ? 0 : 0.67)
+            width: parent.width - 2; height: field.activeFocus ? 2 : (root.rename ? 0 : root.th.tableBorder)
             color: field.activeFocus ? root.th.brand : root.th.textSecondary
         }
         TextInput {

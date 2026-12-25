@@ -11,8 +11,9 @@ import QtQuick.Controls
 // review H-05; desktop/tests/qml_text_format.mjs).
 Item {
     Component.onCompleted: {
-        const tip = ToolTip.toolTip
-        if (tip && tip.contentItem && tip.contentItem.textFormat !== undefined)
-            tip.contentItem.textFormat = Text.PlainText
+        // (The style's text item, typed: a Text, or a Label, which is one.)
+        const label = ToolTip.toolTip?.contentItem as Text
+        if (label)
+            label.textFormat = Text.PlainText
     }
 }

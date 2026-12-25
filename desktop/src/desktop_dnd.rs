@@ -37,6 +37,7 @@ trait Notifications {
 async fn gnome_banners_off() -> Option<bool> {
     let out = tokio::process::Command::new("gsettings")
         .args(["get", "org.gnome.desktop.notifications", "show-banners"])
+        .envs(crate::qt_env::kept_envs())
         .output()
         .await
         .ok()?;

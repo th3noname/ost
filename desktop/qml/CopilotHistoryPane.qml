@@ -3,6 +3,7 @@
 
 import QtQuick
 
+import com.ost.desktop
 // View Copilot history (a post view's More, Teams' viewSummaryHistory: its
 // own Copilot's history for the post, isHistoryOnly), measured on winpc
 // 2026-11-24 (TASK-0265, "OST TEST 265 plain post" in its window): in the
@@ -20,9 +21,11 @@ import QtQuick
 //   conversation." (14/20, 7 under it, centred).
 Rectangle {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     signal closed()
-    color: theme.surface
-    Rectangle { width: 0.67; height: parent.height; color: theme.divider }
+    color: root.th.surface
+    Rectangle { width: root.th.tableBorder; height: parent.height; color: root.th.divider }
     readonly property string learnMoreUrl: "https://support.microsoft.com/en-us/office/use-copilot-in-microsoft-teams-chat-and-channels-cccccca2-9dc8-49a9-ab76-b1a8ee21486c"
     Item {
         id: header
@@ -36,9 +39,9 @@ Rectangle {
             x: 45; y: 3.7
             width: closeButton.x - x - 8; elide: Text.ElideRight
             text: qsTr("Copilot history")
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
             Accessible.role: Accessible.Heading
         }
         Text {
@@ -46,25 +49,25 @@ Rectangle {
             x: 45; y: 23.7
             width: Math.min(implicitWidth, closeButton.x - x - 8); elide: Text.ElideRight
             text: qsTr("Learn what’s in Copilot history")
-            font.family: theme.font; font.pixelSize: 14; font.underline: true
+            font.family: root.th.font; font.pixelSize: 14; font.underline: true
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: learnHover.hovered ? theme.brandHover : theme.brandForeground1
+            color: learnHover.hovered ? root.th.brandHover : root.th.brandForeground1
             HoverHandler { id: learnHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: backend.openExternal(root.learnMoreUrl) }
+            TapHandler { onTapped: Backends.core.openExternal(root.learnMoreUrl) }
             Accessible.role: Accessible.Link
             Accessible.name: text
         }
         Rectangle {
             id: closeButton
             x: parent.width - 52; y: 8; width: 32; height: 31.3; radius: 4
-            color: closeHover.hovered ? theme.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(closeButton, closeHover.hovered ? theme.brand : theme.textStrong) }
+            color: closeHover.hovered ? root.th.hover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeButton, closeHover.hovered ? root.th.brand : root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.closed() }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
     }
     Item {
         id: body
@@ -87,18 +90,18 @@ Rectangle {
                 width: parent.width; topPadding: 20; height: 40
                 horizontalAlignment: Text.AlignHCenter
                 text: qsTr("No history yet.")
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
+                font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: root.th.text
             }
             Text {
                 width: parent.width; topPadding: 7
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: qsTr("This is where you'll find your old Copilot requests and summaries for this conversation.")
-                font.family: theme.font; font.pixelSize: 14
+                font.family: root.th.font; font.pixelSize: 14
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: root.th.text
             }
         }
     }

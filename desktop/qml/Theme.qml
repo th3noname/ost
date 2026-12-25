@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import "message_date.mjs" as MessageDate
 import "markdown_safe.mjs" as MarkdownSafe
 import "local_date.mjs" as LocalDate
@@ -124,7 +125,7 @@ QtObject {
     /// Teams' regional formats (Settings ▸ General ▸ Language and regional
     /// formats; read once, as a change applies after a restart). Every
     /// date and time OST shows goes through these.
-    readonly property var regional: JSON.parse(backend.regionalFormatsJson())
+    readonly property var regional: JSON.parse(Backends.core.regionalFormatsJson())
     /// Teams' App language reads right to left (Arabic, Hebrew, Persian):
     /// it then mirrors its whole layout (dir="rtl"); src/i18n.cpp mirrors
     /// OST's windows the same way.
@@ -132,7 +133,7 @@ QtObject {
     /// The icons Teams mirrors then (its Fluent icons' flipInRtl), by stem.
     readonly property var rtlFlips: {
         const m = ({})
-        if (rtl) JSON.parse(backend.rtlFlipIconsJson()).forEach(n => m[n] = true)
+        if (rtl) JSON.parse(Backends.core.rtlFlipIconsJson()).forEach(n => m[n] = true)
         return m
     }
     /// Whether a Fluent icon ("arrow-reply-20-filled") is drawn mirrored.
@@ -266,6 +267,11 @@ QtObject {
     /// entities, so text from other people never becomes markup (an <img>
     /// in it would load). The one escaper QML uses (html_text.mjs).
     function esc(t) { return HtmlText.escape(t) }
+    /// Markup as the plain text a screen reader reads: every
+    /// Accessible.name taken from text shown as markup (rich or styled)
+    /// goes through it (TASK-1109, html_text.mjs plainText). Never plain
+    /// text: its "<" and "&" are its own.
+    function plain(html) { return HtmlText.plainText(html) }
     /// Plain text as HTML (esc) with `re`'s matches (a global pattern, on
     /// the text as typed) written as `replacement` ($1…$9: the groups,
     /// escaped): a search term's bold, a typed name's highlight.
@@ -298,7 +304,18 @@ QtObject {
             return tag
         })
     }
-    readonly property real tableBorder: Math.max(0.67, 1 / ((screens[0] || { devicePixelRatio: 1 }).devicePixelRatio || 1))
+    /// The app's hairline (dividers, an input's line at rest, tables'
+    /// borders): one device pixel on every screen, never less (TASK-0731).
+    /// Teams' lines were measured at 150 %, where 0.67 is one pixel; at
+    /// 100 % a 0.67 line between two pixel centres isn't drawn at all. With
+    /// screens of different scales it is one pixel on the lowest.
+    readonly property real tableBorder: hairlineFor(screens.map(s => s.devicePixelRatio || 1))
+    /// The hairline for screens of these scales: 1 / the lowest, and 0.67
+    /// (Teams' measured line) from 150 % up.
+    function hairlineFor(scales) {
+        const low = scales.length ? Math.min(...scales) : 1
+        return Math.max(0.67, 1 / low)
+    }
 
     // Find in chat's highlight (Teams' mark: #F9E2AE behind #242424, light
     // and dark alike).
@@ -319,6 +336,7 @@ QtObject {
 
     // Brand
     readonly property color brand: pick("#5B5FC7", "#7F85F5", "#1AEBFF")          // BrandForeground1 / indicators
+    readonly property color radioChosen: pick("#5B5FC7", "#7F85F5", "#FFFFFF")    // a chosen image tile's radio: brand, white in High contrast (Teams 26334's General tiles, testpc2 2026-12-22; TASK-0675)
     readonly property color brandFill: pick("#5B5FC7", "#4F52B2", "#FFFFFF")      // BrandBackground (buttons)
     readonly property color brandHover: pick("#4F52B2", "#5B5FC7", "#1AEBFF")
     /// A primary button held down: BrandBackgroundPressed, measured in Teams

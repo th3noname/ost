@@ -3,11 +3,11 @@ id: TASK-0726
 title: >-
   Notification banners on the monitor Teams desktop uses with two monitors
   (issue #401)
-status: In Progress
+status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-12T02:18:00Z'
-updated_date: '2026-12-14T06:57:00Z'
+updated_date: '2026-12-24T03:52:00Z'
 labels:
   - parity
   - desktop
@@ -52,4 +52,17 @@ Live 2026-12-14 on linuxlt (02:00-02:16 UTC, c9aa3f38, cache off, in-use guard o
 - Keyboard (--banner-keys-test, OST's own steps): Ctrl+Alt+T's path, the quick reply's path, the main window activated while the banner holds the keyboard, and dismissed: the keyboard comes back to the main window every time, on real KWin (Wayland and X11) and in a sandbox KWin; on testpc1 WSLg X11 too. The X11 transient toggle (c9aa3f38) is what fixed the activate-while-holding case (41ecd3b4 still lost the keyboard there, signed in, 2026-12-13 21:45).
 - Headless sandboxes (tools/testinfra, nothing on the real screen), outputs at 0,0 and -1920,0: sway and Hyprland put the banner on the leftmost output (log: leftmost output; Hyprland's layer list: ost-notifications, overlay, on it) and keep it there when the main window moves; a sandbox KWin uses KDE's primary (first in output order), not the leftmost.
 - Open, as follow-ups: a later task (XWayland: the banner sits 46 px lower than on Wayland, _NET_WORKAREA is one rectangle for the X desktop) and a later task (sway/Hyprland: Ctrl+Alt+T and a programmatic focus don't give an on-demand layer surface the keyboard).
+
+- 2026-12-24 (test-infra, closing check on main c086318e5): the output choice (native.cpp, kde_output_order_v1, the "banner output:" log line) and the two harness modes are on main. AC #2's Wayland half, open on 2026-12-12 morning, is covered by the linuxlt runs of 2026-12-12 and 2026-12-14 above.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OST's notification banners use the monitor Teams desktop uses with two monitors, the primary, and stay there when the main window moves (issue #401).
+
+- Teams 26304 measured on testpc2: its toasts use the primary monitor whatever the main window does, and stay when it moves; they show above a full-screen window.
+- X11: the banner goes to RandR's primary. Wayland: the layer surface is named the primary output (KDE: kde_output_order_v1; compositors without one: the leftmost output), on the overlay layer so it shows above a full-screen window. OST logs the output and the rule once.
+- Live: testpc2 WSLg X11 (two screens), linuxlt KDE Plasma 6 Wayland and XWayland (two monitors, both directions), headless sway and Hyprland sandboxes; --banner-screen-test and --banner-keys-test.
+- Follow-ups filed as tasks of their own: X11 and XWayland's gap above the panel, and sway/Hyprland giving the banner the keyboard.
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -84,6 +84,33 @@ fn a_meetings_people_are_named_by_their_data_sources() {
     assert_eq!(viewing, Some(22));
     assert_eq!(roster_sources(&[], r.first()), (vec![], Some(11)));
     assert_eq!(roster_sources(&[], None), (vec![], None));
+    // Every data source in the roster, the share's too, once each: only
+    // they can be viewers who ask for control.
+    assert_eq!(all_data_sources(&r), vec![11, 21, 22]);
+    assert_eq!(
+        all_data_sources(&[r[1].clone(), r[1].clone()]),
+        vec![21, 22]
+    );
+    assert!(all_data_sources(&[]).is_empty());
+}
+
+/// The call's media is told the roster's data sources when they change,
+/// and all of them again when a call (a held one too) comes into the
+/// window, which forgets what it told: a held call's roster comes back
+/// whole, so resuming tells every one of its sources.
+#[test]
+fn the_roster_is_told_again_when_a_call_comes_back() {
+    let r = roster();
+    assert_eq!(roster_to_tell(&[], &r), Some(vec![11, 21, 22]));
+    assert_eq!(roster_to_tell(&[11, 21, 22], &r), None);
+    assert_eq!(roster_to_tell(&[11, 21, 22], &r[1..]), Some(vec![21, 22]));
+    assert_eq!(roster_to_tell(&[21, 22], &[]), Some(vec![]));
+    assert_eq!(roster_to_tell(&[], &[]), None);
+    // Held and back: told nothing since, the whole roster goes again.
+    let told: Vec<u32> = Vec::new();
+    assert_eq!(roster_to_tell(&told, &r), Some(vec![11, 21, 22]));
+    // A 1:1 call's other side, named again from its mixer entry.
+    assert_eq!(roster_to_tell(&told, &r[..1]), Some(vec![11]));
 }
 
 /// Losing the focus lets go of Teams' four modifiers and of any key

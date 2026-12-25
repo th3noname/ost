@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
@@ -9,6 +10,7 @@ import QtMultimedia
 import com.ost.desktop
 import "settings_rows.mjs" as SettingsRows
 import "settings_tabs.mjs" as SettingsTabs
+import "window_cards.mjs" as WindowCards
 
 // Settings (Ctrl+,), laid out as Teams desktop's (measured on winpc
 // 2026-11-10; the pane's width on testpc1 2026-12-11, TASK-0669):
@@ -41,8 +43,8 @@ Rectangle {
     /// rows wrap in a page area narrower than 768, settings_rows.mjs,
     /// TASK-0670).
     readonly property bool notifStacked: SettingsRows.rowsStacked(content.width)
-    onSubPageChanged: if (subPage === "attendantHours") settingsBackend.changeSetting("mt", "bookings", JSON.stringify({ op: "load" }))
-    color: theme.surface
+    onSubPageChanged: if (subPage === "attendantHours") Backends.settings.changeSetting("mt", "bookings", JSON.stringify({ op: "load" }))
+    color: root.th.surface
 
     /// A personal account (Teams for personal use): its own pages
     /// (Teams desktop 26304 with OST Personal 2, 2026-11-28): General,
@@ -50,11 +52,50 @@ Rectangle {
     /// Privacy, Accessibility, Devices, People, Files and links, Plans and
     /// upgrades, Teams Insider (About Teams at the bottom); no Calls, App
     /// permissions or Recognition, and its own Privacy options.
-    readonly property bool personal: backend.personalAccount
+    readonly property bool personal: Backends.core.personalAccount
+    /// Settings ▸ Notifications and activity ▸ Meetings' meeting-chat
+    /// controls (MeetingChatCard, TASK-0931), for the harness; and scrolled
+    /// into view.
+    function meetingChatCardItemForTest() { return mcCardItem }
+    function meetingChatScrollForTest() {
+        root.scrollToForTest(mcCardItem.firstRowForTest().mapToItem(content.contentItem, 0, 0).y - 160)
+    }
+    /// Settings ▸ General's window cards as Teams 26334's General page
+    /// picks them by ECS (window_cards.mjs, TASK-0675): {values, unset,
+    /// chatPolicy} read when a page opens and again when ECS loads (it may
+    /// land after Settings, with the General page open, on a first
+    /// sign-in), each unset flag Teams' prod default; windowFlagsForTest
+    /// overrides the ECS answers (the harness: {"core.enableWindowModeLayout":
+    /// true, ...}).
+    property var windowFlagsForTest: null
+    readonly property var windowFlags: {
+        void root.page
+        void Backends.settings.ecsLoads
+        const o = root.windowFlagsForTest
+        return WindowCards.readFlags(o ? (a, k) => (o[a + "." + k] === undefined ? "" : JSON.stringify(o[a + "." + k])) : (a, k) => Backends.core.ecsSetting(a, k))
+    }
+    /// {consolidated, rows: ["content" | "pages" | "chats"]}.
+    readonly property var windowCards: WindowCards.windowCards(root.windowFlags)
+    onWindowFlagsChanged: if (root.page === "general") console.info("Settings: window cards " + JSON.stringify(root.windowCards) + ", flags " + JSON.stringify(root.windowFlags.values) + ", unset (Teams' defaults) " + JSON.stringify(root.windowFlags.unset) + ", chat " + root.windowFlags.chatPolicy)
+    /// Each window choice and where Teams keeps it: content, Teams' client
+    /// preference windowing.shouldOpenContentInNewWindow (kept on this
+    /// device); pages, messagingSettings.shouldOpenFCMInNewWindow; new
+    /// chats, messagingSettings.alwaysPopOutNewChat (window_cards.mjs'
+    /// STORES, which the separate cards, WindowCard.qml, use too).
+    function windowPopout(key) { return WindowCards.windowPopout(key, n => Backends.settings.setting(n), root.props) }
+    property int windowContentVersion: 0
+    function chooseWindow(key, popout) {
+        const c = WindowCards.windowSave(key, popout)
+        if (c[0] === "setSetting") Backends.settings.setSetting(c[1], c[2])
+        else Backends.settings.changeSetting(c[1], c[2], c[3])
+        root.windowContentVersion++
+    }
+    /// The harness's view of the window cards.
+    function windowCardsForTest() { return { cards: root.windowCards, flags: root.windowFlags } }
     /// Its pages' data (api::personal_settings via Backend.loadSettings).
     readonly property var pers: synced.personal || ({})
     /// Synced contacts' Sync or Remove (an account from contactSyncs).
-    function contactSync(a, on) { settingsBackend.changeSetting("personal", "contactSync", JSON.stringify({ id: a.id, source: a.source, owner: a.account, on: on })) }
+    function contactSync(a, on) { Backends.settings.changeSetting("personal", "contactSync", JSON.stringify({ id: a.id, source: a.source, owner: a.account, on: on })) }
     function syncedContactsForTest() { return JSON.stringify(root.pers.contactSyncs || []) }
     function openContactSyncQrForTest() { syncQr.open() }
     function closeContactSyncQrForTest() { syncQr.close() }
@@ -95,13 +136,13 @@ Rectangle {
     property var searchResults: []
     function runSearch() {
         searched = query
-        searchResults = query.trim() ? JSON.parse(settingsBackend.settingsSearch(query, JSON.stringify(searchContext()))) : []
+        searchResults = query.trim() ? JSON.parse(Backends.settings.settingsSearch(query, JSON.stringify(searchContext()))) : []
     }
     /// What the index depends on: the account, and the conditional
     /// settings these pages show right now.
     function searchContext() {
         const work = !personal
-        const u = settingsBackend.updateJson ? JSON.parse(settingsBackend.updateJson) : ({})
+        const u = Backends.settings.updateJson ? JSON.parse(Backends.settings.updateJson) : ({})
         const shownFlags = {
             copilot: !!window.copilotState.settingsToggle && window.copilotInstalled && work,
             copilotHistory: !!window.copilotState.deleteHistory && work,
@@ -120,8 +161,9 @@ Rectangle {
         }
         return {
             personal: personal,
-            flags: Object.keys(shownFlags).filter(k => shownFlags[k]),
-            downloadDir: filesBackend.downloadLocation(),
+            // (General's window cards as ECS picks them: window_cards.mjs.)
+            flags: Object.keys(shownFlags).filter(k => shownFlags[k]).concat(WindowCards.windowSearchFlags(root.windowCards)),
+            downloadDir: Backends.files.downloadLocation(),
             apps: (mt.appNotifications || []).map(a => ({ id: a.id, name: a.name }))
         }
     }
@@ -180,12 +222,12 @@ Rectangle {
     function searchUiForTest() {
         const rows = []
         for (let i = 0; i < results.count; i++) {
-            const r = results.itemAtIndex(i)
+            const r = results.itemAtIndex(i) as SearchHit
             if (r) rows.push([Math.round(r.mapToItem(root, 0, 0).y * 10) / 10, Math.round(r.height), r.modelData.label])
         }
         return { query: find.text, clear: clearFind.visible, pages: !nav.searching, results: rows, none: nav.searching && results.count === 0, focus: find.activeFocus ? "box" : results.activeFocus ? "results:" + results.currentIndex : "" }
     }
-    function pickResultForTest(i) { const r = results.itemAtIndex(i); if (r) r.pick() }
+    function pickResultForTest(i) { const r = results.itemAtIndex(i) as SearchHit; if (r) r.pick() }
     /// Opens a result and says what it found: the setting's element and
     /// its section's, by the text they show.
     function resolveHitForTest(hit) {
@@ -200,24 +242,21 @@ Rectangle {
     function openAppPermForTest(name) { const a = (appPerms.data_.apps || []).find(x => x.name === name); appPerms.open = a ? a.id : "" }
     onPageChanged: {
         subPage = ""
-        if (page === "accounts") otherAccounts = JSON.parse(backend.otherAccountsJson())
-        if (page === "apppermissions") appHostBackend.loadPermissionApps(JSON.stringify((chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).map(t => t.thread_id).filter(t => !!t)))
+        if (page === "accounts") otherAccounts = JSON.parse(Backends.core.otherAccountsJson())
+        if (page === "apppermissions") Backends.appHost.loadPermissionApps(JSON.stringify((Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []).map(t => t.thread_id).filter(t => !!t)))
     }
     // (Teams unmounts Settings when you leave it: Find in Settings starts
     // empty next time.)
     onVisibleChanged: {
-        if (visible) settingsBackend.loadSettings()
+        if (visible) Backends.settings.loadSettings()
         else if (find.text) { find.text = ""; searchDebounce.stop(); runSearch() }
     }
 
-    // Synced settings (user properties parsed; the middle tier's).
-    // (settingsBackend through one property: qmllint sees `root.sb.x` as
-    // qualified.)
-    readonly property var sb: settingsBackend
     /// The theme, read once (an unqualified `theme` is a qmllint finding
     /// each time).
     readonly property Theme th: theme
-    readonly property var synced: root.sb.settingsJson ? JSON.parse(root.sb.settingsJson) : ({ props: {}, mt: {} })
+    // Synced settings (user properties parsed; the middle tier's).
+    readonly property var synced: Backends.settings.settingsJson ? JSON.parse(Backends.settings.settingsJson) : ({ props: {}, mt: {} })
     readonly property var props: synced.props || {}
     readonly property var mt: synced.mt || {}
     function prop(name, path, dflt) {
@@ -227,13 +266,13 @@ Rectangle {
     }
     // A nested patch for an object property: patch("a.b", v) -> {a: {b: v}}.
     function patch(path, value) { const o = {}; let c = o; const ks = path.split("."); ks.slice(0, -1).forEach(k => { c[k] = {}; c = c[k] }); c[ks[ks.length - 1]] = value; return o }
-    function setProp(name, path, value) { settingsBackend.changeSetting("prop", name, JSON.stringify(path ? patch(path, value) : value)) }
-    function setMt(name, value) { settingsBackend.changeSetting("mt", name, JSON.stringify(value)) }
-    function local(name, dflt) { const v = settingsBackend.setting(name); return v === "" ? dflt : v }
+    function setProp(name, path, value) { Backends.settings.changeSetting("prop", name, JSON.stringify(path ? patch(path, value) : value)) }
+    function setMt(name, value) { Backends.settings.changeSetting("mt", name, JSON.stringify(value)) }
+    function local(name, dflt) { const v = Backends.settings.setting(name); return v === "" ? dflt : v }
     // What the organization's policy manages (TASK-0501, teams_cli::policy):
     // a locked setting reads as the policy sets it, its control is
     // disabled, and "Managed by your organization" shows under it.
-    readonly property var orgPolicy: { try { return JSON.parse(settingsBackend.managedPolicyJson()) } catch (e) { return ({}) } }
+    readonly property var orgPolicy: { try { return JSON.parse(Backends.settings.managedPolicyJson()) } catch (e) { return ({}) } }
     function locked(name) { return !!orgPolicy.locked && orgPolicy.locked[name] !== undefined }
     function accountLocked(name) { return (orgPolicy.account || []).some(a => a.name === name) }
     signal settingsChanged()
@@ -245,7 +284,7 @@ Rectangle {
     signal recognitionRequested(string kind)
     function startRecognition(kind) {
         recognitionRequested(kind)
-        const st = callBackend.recognitionJson ? JSON.parse(callBackend.recognitionJson) : ({})
+        const st = Backends.call.recognitionJson ? JSON.parse(Backends.call.recognitionJson) : ({})
         if (kind === "face") { faceDialog.voiceEnrolled = !!st.voice; faceDialog.show() }
         else { voiceDialog.faceEnrolled = !!st.face; voiceDialog.show() }
     }
@@ -299,8 +338,8 @@ Rectangle {
         property string file
         property string label: qsTr("Preview sound")
         width: 32; height: 31.3; radius: 4
-        color: pbHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: root.previewFile === pb.file ? "stop-20-filled" : "play-20"; size: 20; color: theme.onFill(pb, theme.text) }
+        color: pbHover.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: root.previewFile === pb.file ? "stop-20-filled" : "play-20"; size: 20; color: root.th.onFill(pb, root.th.text) }
         HoverHandler { id: pbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.previewSound(pb.file) }
         Accessible.role: Accessible.Button
@@ -336,22 +375,22 @@ Rectangle {
         property string privacyName
         textFormat: Text.StyledText
         text: lead.replace("<a>", "<a href=\"learn\">") + " <a href=\"privacy\">" + qsTr("Privacy Policy") + "</a>"
-        linkColor: theme.brandForeground1
+        linkColor: root.th.brandForeground1
         wrapMode: Text.Wrap
-        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-        color: theme.textSecondary
-        onLinkActivated: link => backend.openExternal(link === "learn"
+        font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+        color: root.th.textSecondary
+        onLinkActivated: link => Backends.core.openExternal(link === "learn"
             ? "https://learn.microsoft.com/en-us/microsoftteams/rooms/voice-and-face-recognition?branch=main#data-retention"
             : "https://myaccount.microsoft.com/settingsandprivacy/privacy")
         HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         Accessible.role: Accessible.StaticText
-        Accessible.name: lead.replace(/<[^>]+>/g, "") + " " + privacyName
+        Accessible.name: root.th.plain(lead) + " " + privacyName
     }
     // Recognition's 12/16 secondary text.
     component RecognitionSmall: Text {
         wrapMode: Text.Wrap
-        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-        color: theme.textSecondary
+        font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+        color: root.th.textSecondary
     }
 
     component RecognitionCard: Rectangle {
@@ -397,8 +436,8 @@ Rectangle {
         height: (rowLabel ? rowCol.y + rowCol.height + (rc.rowStacked ? 12 + 31.3 : 0) : optIn ? optInCol.y + optInCol.height : textCol.y + textCol.height) + 16.6
         radius: 8
         color: "transparent"
-        border.color: theme.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
-        FluentIcon { x: 12.7; y: 16.7; name: rc.icon; size: 20; color: theme.text }
+        border.color: root.th.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
+        FluentIcon { x: 12.7; y: 16.7; name: rc.icon; size: 20; color: root.th.text }
 
         Column {
             id: textCol
@@ -406,8 +445,8 @@ Rectangle {
             Text {
                 textFormat: Text.PlainText
                 text: rc.title
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                color: root.th.text
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -419,21 +458,21 @@ Rectangle {
             Rectangle {
                 visible: !!rc.badge
                 width: badgeRow.implicitWidth + 16; height: 24; radius: 8
-                color: theme.pick("#F5F5F5", "#2E2E2E", "#000000")
+                color: root.th.pick("#F5F5F5", "#2E2E2E", "#000000")
                 Row {
                     id: badgeRow
                     x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                    FluentIcon { visible: !rc.badgeWave; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-circle-20"; size: 16; color: theme.brandFill }
+                    FluentIcon { visible: !rc.badgeWave; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-circle-20"; size: 16; color: root.th.brandFill }
                     // Teams' sound-wave picture: four bars.
                     Item {
                         visible: rc.badgeWave
                         width: 12; height: 12; anchors.verticalCenter: parent.verticalCenter
                         Repeater {
                             model: [[0, 1.71, 8.57], [2.86, 4.29, 3.43], [5.71, 0, 12], [8.57, 3.43, 5.14]]
-                            delegate: Rectangle { required property var modelData; x: modelData[0]; y: modelData[1]; width: 0.95; height: modelData[2]; radius: 0.48; color: theme.brandFill }
+                            delegate: Rectangle { required property var modelData; x: modelData[0]; y: modelData[1]; width: 0.95; height: modelData[2]; radius: 0.48; color: root.th.brandFill }  // hairline: a bar of the sound-wave glyph, not a line
                         }
                     }
-                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rc.badge; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rc.badge; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textSecondary }
                 }
             }
         }
@@ -451,7 +490,7 @@ Rectangle {
             visible: !!rc.infoTip
             x: 745.7 + rc.shift; y: textCol.y + (textCol.height - 31.3) / 2
             width: 31.3; height: 31.3
-            FluentIcon { anchors.centerIn: parent; name: "info-20"; size: 20; color: theme.text }
+            FluentIcon { anchors.centerIn: parent; name: "info-20"; size: 20; color: root.th.text }
             HoverHandler { id: infoHover }
             ToolTip.visible: infoHover.hovered
             ToolTip.text: rc.infoTip
@@ -469,8 +508,8 @@ Rectangle {
                 textFormat: Text.PlainText
                 text: rc.optInTitle
                 wrapMode: Text.Wrap
-                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                color: root.th.text
             }
             RecognitionSmall { width: parent.width; textFormat: Text.PlainText; text: rc.optInAbout }
             Item { width: 1; height: 15 }
@@ -494,8 +533,8 @@ Rectangle {
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
                 text: rc.rowLabel
-                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                color: root.th.text
             }
             RecognitionSmall { text: qsTr("Takes about 30 seconds.") }
         }
@@ -523,10 +562,10 @@ Rectangle {
         width: parent ? parent.width : 0
         height: 20.7 + 20 + acCol.height + 20.6
         radius: 8; color: "transparent"
-        border.color: theme.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
-        FluentIcon { visible: !!ac.icon; x: 18.7; y: (ac.height - 20) / 2; name: ac.icon; size: 20; color: theme.text }
+        border.color: root.th.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
+        FluentIcon { visible: !!ac.icon; x: 18.7; y: (ac.height - 20) / 2; name: ac.icon; size: 20; color: root.th.text }
         Image { asynchronous: true; visible: !ac.icon; x: 18.7; y: (ac.height - 20) / 2; width: 20; height: 20; source: "../assets/logo.png"; sourceSize: Qt.size(40, 40); smooth: true }
-        Text { x: 56.7; y: 20.7; textFormat: Text.PlainText; text: ac.title; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+        Text { x: 56.7; y: 20.7; textFormat: Text.PlainText; text: ac.title; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
         Column { id: acCol; x: 56.7; y: 40.7; width: ac.width - 113.4 }
         Accessible.role: Accessible.Grouping
         Accessible.name: title
@@ -538,13 +577,13 @@ Rectangle {
         property bool external: true
         signal activated()
         height: 16.1; spacing: 8
-        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: al.label; font.family: theme.font; font.pixelSize: 14; color: alHover.hovered ? theme.brandHover : theme.brandForeground1; font.underline: alHover.hovered }
-        FluentIcon { visible: al.external; anchors.verticalCenter: parent.verticalCenter; name: "open-16"; size: 16; color: theme.brandForeground1 }
+        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: al.label; font.family: root.th.font; font.pixelSize: 14; color: alHover.hovered ? root.th.brandHover : root.th.brandForeground1; font.underline: alHover.hovered }
+        FluentIcon { visible: al.external; anchors.verticalCenter: parent.verticalCenter; name: "open-16"; size: 16; color: root.th.brandForeground1 }
         HoverHandler { id: alHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: { if (al.url) backend.openExternal(al.url); else al.activated() } }
+        TapHandler { onTapped: { if (al.url) Backends.core.openExternal(al.url); else al.activated() } }
         Accessible.role: Accessible.Link
         Accessible.name: external ? qsTr("%1 (opens in new window)").arg(label) : label
-        Accessible.onPressAction: { if (al.url) backend.openExternal(al.url); else al.activated() }
+        Accessible.onPressAction: { if (al.url) Backends.core.openExternal(al.url); else al.activated() }
     }
 
     // Left: title, find box, pages.
@@ -559,13 +598,13 @@ Rectangle {
         width: Math.max(280, Math.min(windowWidth >= 1680 ? 500 : windowWidth >= 1500 ? 420 : windowWidth >= 1280 ? 380 : windowWidth >= 1024 ? 320 : 280,
                                       560, windowWidth - 388))
         height: parent.height
-        color: theme.pane
+        color: root.th.pane
         Text {
             x: 32; y: 20
             text: qsTr("Settings")
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
+            font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold
             lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
         // Find in Settings (Teams' juno-search-settings-input, measured on
         // winpc 2026-11-29): the pane's width less 48 (232) x 32 at 32, 73, the input's Fluent shadow 2
@@ -576,24 +615,24 @@ Rectangle {
         Item {
             id: findBox
             x: 32; y: 73; width: nav.width - 48; height: 32
-            FluentSurface { anchors.fill: parent; depth: 2; radius: 4; color: theme.input }
+            FluentSurface { anchors.fill: parent; depth: 2; radius: 4; color: root.th.input }
             Rectangle {
                 visible: find.activeFocus
                 anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1
-                color: theme.brand
+                color: root.th.brand
             }
             TextInput {
                 id: find
                 x: 12.7; width: parent.width - x - (clearFind.visible ? 36.7 : 12)
                 anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
-                selectionColor: theme.brand; selectedTextColor: "white"
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.text
+                selectionColor: root.th.brand; selectedTextColor: "white"
                 clip: true
                 onTextChanged: { root.query = text; searchDebounce.restart() }
                 Keys.onEscapePressed: e => { if (text.length > 0) { text = ""; e.accepted = true } else e.accepted = false }
                 Keys.onDownPressed: if (results.count > 0) { results.currentIndex = 0; results.forceActiveFocus() }
-                Text { visible: !find.text; width: find.width; elide: Text.ElideRight; text: qsTr("Find in Settings") + " (Ctrl+F)"; color: theme.textSecondary; font: find.font }
+                Text { visible: !find.text; width: find.width; elide: Text.ElideRight; text: qsTr("Find in Settings") + " (Ctrl+F)"; color: root.th.textSecondary; font: find.font }
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Find in settings", "framework:k69llrdua")
             }
@@ -602,8 +641,8 @@ Rectangle {
                 visible: find.text.length > 0
                 x: parent.width - 10.7 - width; anchors.verticalCenter: parent.verticalCenter
                 width: 24; height: 23.3; radius: 4
-                color: clfh.hovered ? theme.hover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: clfh.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: theme.onFill(clearFind, theme.textStrong) }
+                color: clfh.hovered ? root.th.hover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: clfh.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: root.th.onFill(clearFind, root.th.textStrong) }
                 HoverHandler { id: clfh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { find.text = ""; find.forceActiveFocus() } }
                 Accessible.role: Accessible.Button
@@ -731,10 +770,12 @@ Rectangle {
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             keyNavigationEnabled: true
             Keys.onUpPressed: e => { if (currentIndex <= 0) { find.forceActiveFocus(); e.accepted = true } else decrementCurrentIndex() }
-            Keys.onReturnPressed: if (currentItem) currentItem.pick()
-            Keys.onEnterPressed: if (currentItem) currentItem.pick()
-            Keys.onSpacePressed: if (currentItem) currentItem.pick()
-            delegate: Item {
+            Keys.onReturnPressed: if (currentItem) (currentItem as SearchHit).pick()
+            Keys.onEnterPressed: if (currentItem) (currentItem as SearchHit).pick()
+            Keys.onSpacePressed: if (currentItem) (currentItem as SearchHit).pick()
+            delegate: SearchHit {}
+            // (A type of its own, so pick() is typed where it's called.)
+            component SearchHit: Item {
                 id: hitItem
                 required property var modelData
                 required property int index
@@ -745,27 +786,27 @@ Rectangle {
                     readonly property var modelData: hitItem.modelData
                     readonly property int index: hitItem.index
                     x: 17; width: parent.width - 34; height: 40; radius: 4
-                    color: hith.hovered ? theme.hc(theme.surface, theme.hcHighlight) : "transparent"
+                    color: hith.hovered ? root.th.hc(root.th.surface, root.th.hcHighlight) : "transparent"
                     function pick() { hitItem.pick() }
                     // The keyboard's focus ring (2 px NeutralForeground1).
                     Rectangle {
                         visible: results.activeFocus && results.currentIndex === hitRow.index
                         anchors.fill: parent; radius: 4
-                        color: "transparent"; border.width: 2; border.color: theme.text
+                        color: "transparent"; border.width: 2; border.color: root.th.text
                     }
                     FluentIcon {
                         x: 14; anchors.verticalCenter: parent.verticalCenter; size: 20
                         name: root.categoryIcon(hitRow.modelData.category)
-                        color: theme.onFill(hitRow, theme.text)
+                        color: root.th.onFill(hitRow, root.th.text)
                     }
                     Text {
                         x: 42; width: parent.width - 58; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: hitRow.modelData.label
                         elide: Text.ElideRight; maximumLineCount: 1
-                        font.family: theme.font; font.pixelSize: 14
+                        font.family: root.th.font; font.pixelSize: 14
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.onFill(hitRow, theme.text)
+                        color: root.th.onFill(hitRow, root.th.text)
                     }
                     HoverHandler { id: hith; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { results.currentIndex = hitRow.index; hitRow.pick() } }
@@ -792,9 +833,9 @@ Rectangle {
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: qsTr("We didn't find any matches.", "framework:kkp4kzog")
-                font.family: theme.font; font.pixelSize: 14
+                font.family: root.th.font; font.pixelSize: 14
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: root.th.text
             }
         }
     }
@@ -805,7 +846,7 @@ Rectangle {
         id: header
         anchors { left: nav.right; right: parent.right; top: parent.top }
         height: 61
-        color: theme.surface
+        color: root.th.surface
         // Teams' page title (entity-header) ends in a 1 px border, the
         // header's last pixel row, at rest and scrolled alike, with no
         // shadow: #E0E0E0 in Light, #0A0A0A in Dark, white in High contrast
@@ -824,32 +865,32 @@ Rectangle {
                 visible: !!root.subPage
                 textFormat: Text.PlainText
                 text: (root.pages.find(p => p.key === root.page) || {}).label || ""
-                font.family: theme.font; font.pixelSize: 18; lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-                color: crumbHover.hovered ? theme.text : theme.textStrong
+                font.family: root.th.font; font.pixelSize: 18; lineHeight: 25.7; lineHeightMode: Text.FixedHeight
+                color: crumbHover.hovered ? root.th.text : root.th.textStrong
                 HoverHandler { id: crumbHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.subPage = "" }
                 Accessible.role: Accessible.Link
                 Accessible.name: text
             }
-            FluentIcon { visible: !!root.subPage; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: theme.textStrong }
+            FluentIcon { visible: !!root.subPage; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: root.th.textStrong }
             // Intelligent call delegation's own sub-pages: "Calls ›
             // Intelligent call delegation › Voice and greeting".
             Text {
                 visible: root.attendantSub
                 text: qsTr("Intelligent call delegation")
-                font.family: theme.font; font.pixelSize: 18; lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-                color: crumb2Hover.hovered ? theme.text : theme.textStrong
+                font.family: root.th.font; font.pixelSize: 18; lineHeight: 25.7; lineHeightMode: Text.FixedHeight
+                color: crumb2Hover.hovered ? root.th.text : root.th.textStrong
                 HoverHandler { id: crumb2Hover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.subPage = "attendant" }
                 Accessible.role: Accessible.Link
                 Accessible.name: text
             }
-            FluentIcon { visible: root.attendantSub; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: theme.textStrong }
+            FluentIcon { visible: root.attendantSub; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: root.th.textStrong }
             Text {
                 textFormat: Text.PlainText
                 text: root.subPage === "attendantGreeting" ? qsTr("Voice and greeting") : root.subPage === "attendantInstructions" ? qsTr("Custom instructions") : root.subPage === "attendantHours" ? qsTr("Follow-ups") : root.subPage === "channelNotifs" ? qsTr("Manage") : root.subPage === "attendant" ? qsTr("Intelligent call delegation") : root.subPage === "callGroup" ? qsTr("Call group") : root.subPage === "delegates" ? qsTr("Manage delegates") : root.subPage === "oof" ? qsTr("Out of office") : root.subPage === "priority" ? qsTr("Manage priority access") : root.subPage === "blocked" ? qsTr("Manage blocked people") : root.subPage === "spellcheck" ? qsTr("Manage spellcheck languages") : root.subPage === "status" ? qsTr("Manage status notifications") : root.subPage === "connected" ? qsTr("Manage devices") : root.subPage === "stationary" ? qsTr("Stationary device location") : root.subPage === "ddv" ? qsTr("Diagnostic data viewer") : root.subPage === "interpreters" ? qsTr("Manage interpreters") : root.subPage === "findMe" ? qsTr("Manage how people can find you") : root.subPage === "profile" ? qsTr("Your profile") : root.subPage === "tflBlocked" ? qsTr("Blocked users") : root.subPage === "tflSync" ? qsTr("Synced contacts") : root.page === "about" ? qsTr("About OST") : (root.pages.find(p => p.key === root.page) || {}).label || ""
-                font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight
+                color: root.th.text
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -857,13 +898,13 @@ Rectangle {
         // Teams' About header button when an update is available: Update
         // now (OST: the release's page, to get it).
         SettingsParts.Button {
-            readonly property var u: settingsBackend.updateJson ? JSON.parse(settingsBackend.updateJson) : ({})
+            readonly property var u: Backends.settings.updateJson ? JSON.parse(Backends.settings.updateJson) : ({})
             visible: root.page === "about" && u.state === "available"
             primary: true
             anchors.right: parent.right; anchors.rightMargin: Math.max(22, content.width - pageCol.x - pageCol.width)
             y: 14.8
             label: qsTr("Update now")
-            onClicked: if (u.url) backend.openExternal(u.url)
+            onClicked: if (u.url) Backends.core.openExternal(u.url)
         }
     }
 
@@ -885,7 +926,7 @@ Rectangle {
             visible: false
             color: "transparent"
             border.width: 1
-            border.color: theme.dark ? "#E9835E" : "#DA3B01"
+            border.color: root.th.dark ? "#E9835E" : "#DA3B01"
             property Item card: null
             function show(c) {
                 card = c
@@ -921,18 +962,18 @@ Rectangle {
                     label: qsTr("Auto-start OST")
                     usable: !root.locked("autoStart")
                     checked: root.local("autoStart", "false") === "true"
-                    onToggled: on => { settingsBackend.setSetting("autoStart", on ? "true" : "false"); checked = on }
+                    onToggled: on => { Backends.settings.setSetting("autoStart", on ? "true" : "false"); checked = on }
                 }
                 SettingsParts.Managed { indent: 28; visible: root.locked("autoStart") }
                 SettingsParts.CheckRow {
                     label: qsTr("Open application in background")
                     checked: root.local("openInBackground", "false") === "true"
-                    onToggled: on => { settingsBackend.setSetting("openInBackground", on ? "true" : "false"); checked = on }
+                    onToggled: on => { Backends.settings.setSetting("openInBackground", on ? "true" : "false"); checked = on }
                 }
                 SettingsParts.CheckRow {
                     label: qsTr("On close, keep the application running")
                     checked: root.local("keepRunning", "true") !== "false"
-                    onToggled: on => { settingsBackend.setSetting("keepRunning", on ? "true" : "false"); checked = on }
+                    onToggled: on => { Backends.settings.setSetting("keepRunning", on ? "true" : "false"); checked = on }
                 }
             }
             // Teams' "Opening content in Teams windows" (measured on winpc
@@ -946,45 +987,42 @@ Rectangle {
             // and new chats (the synced alwaysPopOutNewChat).
             SettingsParts.Card {
                 id: windowModeCard
-                visible: root.page === "general" && !root.subPage
+                visible: root.page === "general" && !root.subPage && root.windowCards.consolidated
                 icon: "chat-multiple-20"; title: qsTr("Opening content in OST windows")
                 bodyGap: 24.6
                 subtitle: qsTr("Choose to open the following content in either the main window or a new window. This will only apply to this account.")
-                property string contentMode: root.local("openContentIn", "main")
-                readonly property bool chatPopout: root.prop("userPersonalSettings", ["messagingSettings", "alwaysPopOutNewChat"], false) === true
-                readonly property string variant: theme.classic ? "classic" : theme.pick("default", "dark", "contrast")
+                readonly property string variant: root.th.classic ? "classic" : root.th.pick("default", "dark", "contrast")
                 Row {
                     x: 8.3; spacing: 28
                     Repeater {
                         model: [{ key: "mainwindow", label: qsTr("Main window") }, { key: "popout", label: qsTr("New window") }]
                         Column {
+                            id: newChatChoice
                             required property var modelData
                             spacing: 4
-                            Image { asynchronous: true; width: 148; height: 88; source: "../assets/settings/new-chat-" + modelData.key + "-" + windowModeCard.variant + ".svg"; sourceSize: Qt.size(296, 176); fillMode: Image.PreserveAspectFit }
-                            Text { width: 146.7; textFormat: Text.PlainText; text: modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                            Image { asynchronous: true; width: 148; height: 88; source: "../assets/settings/new-chat-" + newChatChoice.modelData.key + "-" + windowModeCard.variant + ".svg"; sourceSize: Qt.size(296, 176); fillMode: Image.PreserveAspectFit }
+                            Text { width: 146.7; textFormat: Text.PlainText; text: newChatChoice.modelData.label; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                         }
                     }
                 }
                 SettingsParts.Gap { size: 24.7 }
                 Item {
                     width: parent.width; height: 29
-                    Text { width: 346.5; height: 29; verticalAlignment: Text.AlignVCenter; text: qsTr("Content"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-                    Text { x: 346.5; width: 108; height: 29; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; text: qsTr("Main window"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-                    Text { x: 454.5; width: 108; height: 29; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; text: qsTr("New window"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
+                    Text { width: 346.5; height: 29; verticalAlignment: Text.AlignVCenter; text: qsTr("Content"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text }
+                    Text { x: 346.5; width: 108; height: 29; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; text: qsTr("Main window"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text }
+                    Text { x: 454.5; width: 108; height: 29; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; text: qsTr("New window"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text }
                 }
                 Repeater {
                     model: [{ key: "content", label: qsTr("Notifications and links to chats, channels, and messages") },
-                            { key: "chats", label: qsTr("New chats") }]
+                            { key: "pages", label: qsTr("Pages", "framework:k26v8yvi3") },
+                            { key: "chats", label: qsTr("New chats") }].filter(r => root.windowCards.rows.indexOf(r.key) >= 0)
                     Item {
                         id: wmRow
                         required property var modelData
                         width: parent.width; height: 32
-                        readonly property bool popout: modelData.key === "content" ? windowModeCard.contentMode === "popout" : windowModeCard.chatPopout
-                        function choose(p) {
-                            if (modelData.key === "content") { settingsBackend.setSetting("openContentIn", p ? "popout" : "main"); windowModeCard.contentMode = p ? "popout" : "main" }
-                            else root.setProp("userPersonalSettings", "messagingSettings.alwaysPopOutNewChat", p)
-                        }
-                        Text { width: 346.5; height: 32; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: wmRow.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        readonly property bool popout: { void root.windowContentVersion; void root.synced; return root.windowPopout(modelData.key) }
+                        function choose(p) { root.chooseWindow(modelData.key, p) }
+                        Text { width: 346.5; height: 32; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: wmRow.modelData.label; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                         Repeater {
                             model: [false, true]
                             Item {
@@ -999,6 +1037,16 @@ Rectangle {
                             }
                         }
                     }
+                }
+            }
+            // Teams 26334's separate window cards (settings-app's wp, wb and
+            // wv), without the consolidated flag: a card each for the
+            // content, pages and new chats with its flag (WindowCard.qml).
+            Repeater {
+                model: root.page === "general" && !root.subPage && !root.windowCards.consolidated ? root.windowCards.rows : []
+                WindowCard {
+                    required property string modelData
+                    key: modelData; th: root.th; settings: Backends.settings
                 }
             }
             // Teams' Meeting card (measured on winpc 2026-11-16). "New
@@ -1016,7 +1064,7 @@ Rectangle {
                     sublabel: qsTr("Meetings are easier than ever with a simplified, organized, and intuitive experience.")
                     on: root.local("newMeetingControls", "false") === "true"
                     onToggled: v => {
-                        settingsBackend.setSetting("newMeetingControls", v ? "true" : "false")
+                        Backends.settings.setSetting("newMeetingControls", v ? "true" : "false")
                         newControlsRow.on = v
                         if (!v) root.feedbackRequested("problem", "New meeting controls", "Turned off New meeting controls")
                     }
@@ -1025,7 +1073,7 @@ Rectangle {
                     id: leaveRow
                     label: qsTr("Ask me to confirm when I leave a meeting")
                     on: root.local("leaveConfirmation", "false") === "true"
-                    onToggled: v => { settingsBackend.setSetting("leaveConfirmation", v ? "true" : "false"); leaveRow.on = v }
+                    onToggled: v => { Backends.settings.setSetting("leaveConfirmation", v ? "true" : "false"); leaveRow.on = v }
                 }
             }
             // Teams' Language and regional formats card (measured on winpc
@@ -1041,23 +1089,23 @@ Rectangle {
                 icon: "local-language-20"; title: qsTr("Language and regional formats")
                 // (Teams 26304's note, testpc1 2026-12-11, TASK-0680.)
                 subtitle: qsTr("Restart OST to apply language and regional format settings")
-                property var opts: JSON.parse(backend.regionalOptionsJson())
+                property var opts: JSON.parse(Backends.core.regionalOptionsJson())
                 property bool followOs: opts.followOs
                 property string appLanguage: opts.appLanguage
                 property string dateFormat: opts.dateFormat || opts.os.dateFormat
                 property string timeFormat: opts.timeFormat || opts.os.timeFormat
                 onVisibleChanged: if (visible) reset()
                 function reset() {
-                    opts = JSON.parse(backend.regionalOptionsJson())
+                    opts = JSON.parse(Backends.core.regionalOptionsJson())
                     followOs = opts.followOs; appLanguage = opts.appLanguage
                     dateFormat = opts.dateFormat || opts.os.dateFormat; timeFormat = opts.timeFormat || opts.os.timeFormat
                 }
                 readonly property bool changed: followOs !== opts.followOs || (!followOs && (appLanguage !== opts.appLanguage || dateFormat !== (opts.dateFormat || opts.os.dateFormat) || timeFormat !== (opts.timeFormat || opts.os.timeFormat)))
                 // Teams' samples: January 31 of this year, 1:01 to 23:59.
-                function dateSample(p) { return theme.fmtDate(new Date(new Date().getFullYear(), 0, 31), p) }
+                function dateSample(p) { return root.th.fmtDate(new Date(new Date().getFullYear(), 0, 31), p) }
                 function timeSample(p) {
                     const q = p.replace(/tt/g, "AP"), y = new Date().getFullYear()
-                    return theme.fmtTime(new Date(y, 0, 31, 1, 1), q) + " - " + theme.fmtTime(new Date(y, 0, 31, 23, 59), q)
+                    return root.th.fmtTime(new Date(y, 0, 31, 1, 1), q) + " - " + root.th.fmtTime(new Date(y, 0, 31, 23, 59), q)
                 }
                 // The current choice first, then the others in Teams' order.
                 function ordered(list, cur) { return [cur].concat(list.filter(x => x !== cur)) }
@@ -1071,14 +1119,14 @@ Rectangle {
                 // Teams' "Manage Windows settings": the desktop's own region
                 // settings (KDE or GNOME), 15 under the switch.
                 SettingsParts.Link {
-                    visible: settingsBackend.hasOsSettings("region")
+                    visible: Backends.settings.hasOsSettings("region")
                     text: qsTr("Manage OS settings", "framework:k2ui0wj94"); font.pixelSize: 14
                     height: 16.1; verticalAlignment: Text.AlignVCenter
-                    onClicked: settingsBackend.openOsSettings("region")
+                    onClicked: Backends.settings.openOsSettings("region")
                     Accessible.role: Accessible.Link
                     Accessible.name: text
                 }
-                SettingsParts.Gap { size: settingsBackend.hasOsSettings("region") ? 15 : 4 }
+                SettingsParts.Gap { size: Backends.settings.hasOsSettings("region") ? 15 : 4 }
                 SettingsParts.SubHeading { text: qsTr("App language") }
                 SettingsParts.Gap { size: 10.6 }
                 SearchCombobox {
@@ -1119,7 +1167,7 @@ Rectangle {
                     x: -8
                     primary: true
                     label: regionalCard.followOs ? qsTr("Restart") : qsTr("Save and restart")
-                    onClicked: backend.saveRegionalAndRestart(regionalCard.followOs, regionalCard.appLanguage, regionalCard.dateFormat, regionalCard.timeFormat)
+                    onClicked: Backends.core.saveRegionalAndRestart(regionalCard.followOs, regionalCard.appLanguage, regionalCard.dateFormat, regionalCard.timeFormat)
                 }
                 SettingsParts.Gap { size: regionalCard.changed ? 10 : 0 }
             }
@@ -1129,18 +1177,18 @@ Rectangle {
                 visible: root.page === "general" && !root.subPage
                 icon: "globe-20"; title: qsTr("Time zone")
                 subtitle: qsTr("You can adjust the time zone from your OS settings.")
-                SettingsParts.SubHeading { textFormat: Text.PlainText; text: qsTr("Current time zone: %1").arg(backend.timeZoneName()) }
+                SettingsParts.SubHeading { textFormat: Text.PlainText; text: qsTr("Current time zone: %1").arg(Backends.core.timeZoneName()) }
                 // Teams' "Manage Windows settings": the desktop's own date
                 // and time settings (KDE or GNOME).
                 SettingsParts.Link {
-                    visible: settingsBackend.hasOsSettings("timezone")
+                    visible: Backends.settings.hasOsSettings("timezone")
                     text: qsTr("Manage OS settings", "framework:k7ikk1urg"); font.pixelSize: 14
                     height: 16.1; verticalAlignment: Text.AlignVCenter
-                    onClicked: settingsBackend.openOsSettings("timezone")
+                    onClicked: Backends.settings.openOsSettings("timezone")
                     Accessible.role: Accessible.Link
                     Accessible.name: qsTr("Link to Manage your OS time zone settings")
                 }
-                SettingsParts.Gap { size: settingsBackend.hasOsSettings("timezone") ? 15 : 8 }
+                SettingsParts.Gap { size: Backends.settings.hasOsSettings("timezone") ? 15 : 8 }
             }
             // Teams' Translation card (measured on winpc 2026-11-14): the
             // language to translate into (a searchable combobox of Teams'
@@ -1151,20 +1199,20 @@ Rectangle {
                 id: translationCard
                 visible: root.page === "general" && !root.subPage
                 icon: "translate-20-filled"; title: qsTr("Translation")
-                property var settings: JSON.parse(settingsBackend.translationSettingsJson())
-                property var languages: JSON.parse(settingsBackend.translationLanguagesJson())
+                property var settings: JSON.parse(Backends.settings.translationSettingsJson())
+                property var languages: JSON.parse(Backends.settings.translationLanguagesJson())
                 Connections {
-                    target: settingsBackend
-                    function onTranslationLanguagesReady() { translationCard.languages = JSON.parse(settingsBackend.translationLanguagesJson()) }
+                    target: Backends.settings
+                    function onTranslationLanguagesReady() { translationCard.languages = JSON.parse(Backends.settings.translationLanguagesJson()) }
                 }
                 onVisibleChanged: if (visible) {
-                    settings = JSON.parse(settingsBackend.translationSettingsJson())
-                    if (languages.length === 0) languages = JSON.parse(settingsBackend.translationLanguagesJson())
+                    settings = JSON.parse(Backends.settings.translationSettingsJson())
+                    if (languages.length === 0) languages = JSON.parse(Backends.settings.translationLanguagesJson())
                 }
                 function nameOf(code) { const l = languages.find(x => x.code === code); return l ? l.name : code }
                 function save(key, value) {
-                    settingsBackend.setSetting(key, value)
-                    settings = JSON.parse(settingsBackend.translationSettingsJson())
+                    Backends.settings.setSetting(key, value)
+                    settings = JSON.parse(Backends.settings.translationSettingsJson())
                 }
                 readonly property var modes: ["SUGGEST_TRANSLATION", "ALWAYS_TRANSLATE", "NEVER_TRANSLATE"]
                 // The other known languages (yours is its own chip).
@@ -1225,14 +1273,14 @@ Rectangle {
                             readonly property bool removable: index > 0
                             width: chipRow.width + 24; height: 31.3
                             radius: height / 2
-                            color: chipHover.hovered && removable ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
-                            border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+                            color: chipHover.hovered && removable ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : root.th.surface
+                            border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
                             Row {
                                 id: chipRow
                                 x: 12; anchors.verticalCenter: parent.verticalCenter
                                 spacing: 4
-                                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: translationCard.nameOf(chip.modelData); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(chip, theme.text) }
-                                FluentIcon { visible: chip.removable; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-20"; size: 20; color: theme.onFill(chip, theme.text) }
+                                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: translationCard.nameOf(chip.modelData); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(chip, root.th.text) }
+                                FluentIcon { visible: chip.removable; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-20"; size: 20; color: root.th.onFill(chip, root.th.text) }
                             }
                             HoverHandler { id: chipHover; enabled: chip.removable; cursorShape: Qt.PointingHandCursor }
                             TapHandler { enabled: chip.removable; onTapped: translationCard.save("translationKnown", JSON.stringify(translationCard.settings.known.filter(k => k !== chip.modelData))) }
@@ -1254,16 +1302,16 @@ Rectangle {
                 icon: "local-language-20"; title: qsTr("Editor spellcheck")
                 subtitle: qsTr("Customize Editor to check for spelling and grammar improvements in up to three languages. If you'd like to include a different language or remove an old one, select Manage spellcheck languages.")
                 trailing: Component { SettingsParts.Button { label: qsTr("Manage"); onClicked: root.subPage = "spellcheck" } }
-                property var st: JSON.parse(settingsBackend.editorSettingsJson())
+                property var st: JSON.parse(Backends.settings.editorSettingsJson())
                 /// The languages you saved (Teams 26304 lists only those:
                 /// with none, the card is its text and Manage, TASK-0680).
                 readonly property var saved: st.saved || []
                 property string selected: ""
                 Connections {
-                    target: settingsBackend
-                    function onEditorSettingsChanged() { editorSpellCard.st = JSON.parse(settingsBackend.editorSettingsJson()) }
+                    target: Backends.settings
+                    function onEditorSettingsChanged() { editorSpellCard.st = JSON.parse(Backends.settings.editorSettingsJson()) }
                 }
-                onVisibleChanged: if (visible) settingsBackend.editorReadSettings()
+                onVisibleChanged: if (visible) Backends.settings.editorReadSettings()
                 function nameOf(code) { const l = st.supported.find(x => x.code === code); return l ? l.native : code }
                 Column {
                     width: parent.width
@@ -1284,7 +1332,7 @@ Rectangle {
                 // checkboxes (greyed while the category is off).
                 readonly property string optLang: selected || saved[0] || ""
                 property var cats: []
-                function loadCats() { cats = optLang ? JSON.parse(settingsBackend.editorCategoriesJson(optLang)).filter(c => c.priority <= 0) : [] }
+                function loadCats() { cats = optLang ? JSON.parse(Backends.settings.editorCategoriesJson(optLang)).filter(c => c.priority <= 0) : [] }
                 onOptLangChanged: loadCats()
                 onStChanged: loadCats()
                 function value(id, def) { const m = st.critiques[optLang]; return m && m[id] !== undefined ? Number(m[id]) : def }
@@ -1292,7 +1340,7 @@ Rectangle {
                     const all = JSON.parse(JSON.stringify(st.critiques || {}))
                     all[optLang] = all[optLang] || {}
                     all[optLang][id] = String(v)
-                    settingsBackend.setSetting("editorCritiques", JSON.stringify(all))
+                    Backends.settings.setSetting("editorCritiques", JSON.stringify(all))
                 }
                 SettingsParts.Gap { size: editorSpellCard.optLang ? 15 : 0 }
                 SettingsParts.SwitchRow {
@@ -1301,7 +1349,7 @@ Rectangle {
                     on: editorSpellCard.st.autocorrect.indexOf(editorSpellCard.optLang) >= 0
                     onToggled: v => {
                         const l = editorSpellCard.st.autocorrect.filter(x => x !== editorSpellCard.optLang)
-                        settingsBackend.setSetting("editorAutoCorrect", JSON.stringify(v ? l.concat([editorSpellCard.optLang]) : l))
+                        Backends.settings.setSetting("editorAutoCorrect", JSON.stringify(v ? l.concat([editorSpellCard.optLang]) : l))
                     }
                 }
                 Repeater {
@@ -1392,19 +1440,19 @@ Rectangle {
                 Row {
                     visible: !!storageCard.st.total
                     spacing: 4; height: 33
-                    Text { anchors.baseline: ofText.baseline; textFormat: Text.PlainText; text: storageCard.used; font.family: theme.font; font.pixelSize: 24; font.weight: Font.DemiBold; color: theme.text }
-                    Text { id: ofText; anchors.bottom: parent.bottom; anchors.bottomMargin: 4; textFormat: Text.PlainText; text: qsTr("of %1 GB (%2%)").arg(Math.round(storageCard.st.total / storageCard.gb)).arg(Math.max(storageCard.st.used > 0 ? 1 : 0, Math.round(100 * storageCard.st.used / storageCard.st.total))); font.family: theme.font; font.pixelSize: 16; color: theme.text }
+                    Text { anchors.baseline: ofText.baseline; textFormat: Text.PlainText; text: storageCard.used; font.family: root.th.font; font.pixelSize: 24; font.weight: Font.DemiBold; color: root.th.text }
+                    Text { id: ofText; anchors.bottom: parent.bottom; anchors.bottomMargin: 4; textFormat: Text.PlainText; text: qsTr("of %1 GB (%2%)").arg(Math.round(storageCard.st.total / storageCard.gb)).arg(Math.max(storageCard.st.used > 0 ? 1 : 0, Math.round(100 * storageCard.st.used / storageCard.st.total))); font.family: root.th.font; font.pixelSize: 16; color: root.th.text }
                 }
                 Rectangle {
                     visible: !!storageCard.st.total
                     width: parent.width - 28; height: 4; radius: 2
-                    color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
-                    Rectangle { height: parent.height; radius: 2; color: theme.brand; width: storageCard.st.total ? Math.max(4, parent.width * storageCard.st.used / storageCard.st.total) : 0 }
+                    color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+                    Rectangle { height: parent.height; radius: 2; color: root.th.brand; width: storageCard.st.total ? Math.max(4, parent.width * storageCard.st.used / storageCard.st.total) : 0 }
                 }
                 SettingsParts.Gap { size: 12 }
-                SettingsParts.Link { text: qsTr("Learn more about cloud storage"); onClicked: backend.openExternal("https://go.microsoft.com/fwlink/?linkid=2236870") }
+                SettingsParts.Link { text: qsTr("Learn more about cloud storage"); onClicked: Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2236870") }
                 SettingsParts.Gap { size: 12 }
-                SettingsParts.Button { label: qsTr("Manage"); onClicked: backend.openExternal("https://account.microsoft.com/") }
+                SettingsParts.Button { label: qsTr("Manage"); onClicked: Backends.core.openExternal("https://account.microsoft.com/") }
             }
             // Teams' Efficiency mode card (measured on winpc 2026-11-14):
             // three radios with second lines; "auto" is Teams' default.
@@ -1415,7 +1463,7 @@ Rectangle {
                 bodyGap: 26
                 subtitle: qsTr("This mode reduces processor, memory and network usage and is ideal for lower performance devices or those under heavy load. Turning this on may affect some functionality such as camera resolution.")
                 property string mode: root.local("efficiencyMode", "auto")
-                function pick(m) { mode = m; settingsBackend.setSetting("efficiencyMode", m) }
+                function pick(m) { mode = m; Backends.settings.setSetting("efficiencyMode", m) }
                 SettingsParts.RadioRow { label: qsTr("Use only when resources are low (Default)"); sublabel: qsTr("Reduce processor and memory usage when reduced resources are detected."); checked: efficiencyCard.mode === "auto"; onPicked: efficiencyCard.pick("auto") }
                 SettingsParts.RadioRow { label: qsTr("Never use efficiency mode"); sublabel: qsTr("Prioritize a richer experience, using more system resources."); checked: efficiencyCard.mode === "off"; onPicked: efficiencyCard.pick("off") }
                 SettingsParts.RadioRow { label: qsTr("Always use efficiency mode"); sublabel: qsTr("Reduce processor and memory use at all times."); checked: efficiencyCard.mode === "on"; onPicked: efficiencyCard.pick("on") }
@@ -1440,15 +1488,15 @@ Rectangle {
                 visible: root.page === "general" && root.subPage === "spellcheck"
                 icon: "local-language-20"; title: qsTr("Spellcheck languages")
                 subtitle: qsTr("Select up to three languages you'd like Editor to work in. Make sure you select your preferred language at the top of the list.")
-                property var st: JSON.parse(settingsBackend.editorSettingsJson())
+                property var st: JSON.parse(Backends.settings.editorSettingsJson())
                 property string pick: ""
                 Connections {
-                    target: settingsBackend
-                    function onEditorSettingsChanged() { spellManage.st = JSON.parse(settingsBackend.editorSettingsJson()) }
+                    target: Backends.settings
+                    function onEditorSettingsChanged() { spellManage.st = JSON.parse(Backends.settings.editorSettingsJson()) }
                 }
-                onVisibleChanged: if (visible) { pick = ""; settingsBackend.editorReadSettings() }
+                onVisibleChanged: if (visible) { pick = ""; Backends.settings.editorReadSettings() }
                 function nameOf(code) { const l = st.supported.find(x => x.code === code); return l ? l.native : code }
-                function setLanguages(l) { settingsBackend.editorSetLanguages(JSON.stringify(l)) }
+                function setLanguages(l) { Backends.settings.editorSetLanguages(JSON.stringify(l)) }
                 SettingsParts.Gap { size: spellManage.st.languages.length ? 15 : 0 }
                 Repeater {
                     model: spellManage.st.languages
@@ -1457,14 +1505,14 @@ Rectangle {
                         required property string modelData
                         required property int index
                         width: 360; height: 40
-                        Text { y: 9.6; textFormat: Text.PlainText; text: spellManage.nameOf(langRow.modelData); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { y: 9.6; textFormat: Text.PlainText; text: spellManage.nameOf(langRow.modelData); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                         Rectangle {
                             id: hcFill1
                             visible: spellManage.st.languages.length > 1
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                             width: 32; height: 32; radius: 4
-                            color: moreHover.hovered || langMenu.opened ? theme.menuHover : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(hcFill1, theme.text) }
+                            color: moreHover.hovered || langMenu.opened ? root.th.menuHover : "transparent"
+                            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill1, root.th.text) }
                             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: langMenu.open() }
                             Accessible.role: Accessible.Button
@@ -1477,7 +1525,7 @@ Rectangle {
                                 MenuItem { text: qsTr("Remove"); onTriggered: spellManage.setLanguages(spellManage.st.languages.filter(x => x !== langRow.modelData)) }
                             }
                         }
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
                     }
                 }
                 SettingsParts.Gap { size: spellManage.st.languages.length ? 23.7 : 15 }
@@ -1510,18 +1558,18 @@ Rectangle {
                     width: 249.3; height: 30
                     readonly property var keys: ["system", "light", "dark", "classic", "highContrast"]
                     options: [{ label: qsTr("Follow operating system theme") }, { label: qsTr("Light") }, { label: qsTr("Dark") }, { label: qsTr("Classic") }, { label: qsTr("High contrast") }]
-                    current: Math.max(0, keys.indexOf(settingsBackend.themeMode))
+                    current: Math.max(0, keys.indexOf(Backends.settings.themeMode))
                     accessibleName: qsTr("Theme")
-                    onPicked: i => settingsBackend.setSetting("theme", keys[i])
+                    onPicked: i => Backends.settings.setSetting("theme", keys[i])
                 }
-                // Teams: only in the Light theme.
+                // Teams: only in the Light root.th.
                 SettingsParts.Gap { size: 16.7 }
                 SettingsParts.CheckRow {
                     rowHeight: 32
                     label: qsTr("Always use dark theme for calls and meetings")
-                    usable: !theme.dark && !theme.classic
+                    usable: !root.th.dark && !root.th.classic
                     checked: window.darkCallSetting
-                    onToggled: v => { settingsBackend.setSetting("darkCallTheme", v ? "true" : "false"); window.darkCallSetting = v }
+                    onToggled: v => { Backends.settings.setSetting("darkCallTheme", v ? "true" : "false"); window.darkCallSetting = v }
                 }
             }
             SettingsParts.Card {
@@ -1539,13 +1587,14 @@ Rectangle {
                             qsTr("medium", "messaging:kcv8hdqb2"), qsTr("medium dark", "messaging:kbkrx29m7"), qsTr("dark", "messaging:k2kcmet5z")]
                             .map(t => t.length ? t[0].toUpperCase() + t.slice(1) : t)
                         Item {
+                            id: toneDot
                             required property string modelData
                             required property int index
-                            readonly property bool on: backend.skinTone === index
+                            readonly property bool on: Backends.core.skinTone === toneDot.index
                             width: 42; height: 50
-                            Rectangle { x: 6; y: 6; width: 30; height: 30; radius: 15; color: ["#FFC83D", "#F7D7C4", "#D8B094", "#BB9167", "#8E562E", "#613D30"][index] }
-                            Rectangle { visible: parent.on; x: 6; y: 40; width: 30; height: 4; radius: 2; color: theme.brand }
-                            TapHandler { onTapped: { settingsBackend.changeSetting("prop", "preferredSkinToneIndex", JSON.stringify(String(index))); backend.skinTone = index } }
+                            Rectangle { x: 6; y: 6; width: 30; height: 30; radius: 15; color: ["#FFC83D", "#F7D7C4", "#D8B094", "#BB9167", "#8E562E", "#613D30"][toneDot.index] }
+                            Rectangle { visible: parent.on; x: 6; y: 40; width: 30; height: 4; radius: 2; color: root.th.brand }
+                            TapHandler { onTapped: { Backends.settings.changeSetting("prop", "preferredSkinToneIndex", JSON.stringify(String(toneDot.index))); Backends.core.skinTone = toneDot.index } }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             Accessible.role: Accessible.RadioButton
                             Accessible.name: modelData
@@ -1565,13 +1614,13 @@ Rectangle {
                     id: appBarNamesRow
                     label: qsTr("Show app names")
                     on: window.appBarNames
-                    onToggled: v => { settingsBackend.setSetting("appBarShowNames", v ? "true" : "false"); window.appBarNames = v }
+                    onToggled: v => { Backends.settings.setSetting("appBarShowNames", v ? "true" : "false"); window.appBarNames = v }
                 }
                 SettingsParts.SwitchRow {
                     label: qsTr("Auto collapse app bar")
                     sublabel: qsTr("The app bar will automatically collapse after you select an app.")
                     on: window.appBarAutoCollapse
-                    onToggled: v => { settingsBackend.setSetting("appBarAutoCollapse", v ? "true" : "false"); window.appBarAutoCollapse = v }
+                    onToggled: v => { Backends.settings.setSetting("appBarAutoCollapse", v ? "true" : "false"); window.appBarAutoCollapse = v }
                 }
             }
 
@@ -1587,10 +1636,10 @@ Rectangle {
                 Row {
                     spacing: 12.7
                     readonly property bool separate: window.splitView
-                    SettingsParts.ImageRadio { imageHeight: 80; label: qsTr("Combined"); image: "../assets/settings/simple-collab-picker-combined-" + theme.pick("light", "dark", "contrast") + ".svg"; checked: !parent.separate
-                        onPicked: settingsBackend.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ hasUserEnabledAdaptiveRailForDesktop: true, hasUserEnabledUnifiedAppForDesktop: true })) }
-                    SettingsParts.ImageRadio { imageHeight: 80; label: qsTr("Separate"); image: "../assets/settings/simple-collab-picker-separate-" + theme.pick("light", "dark", "contrast") + ".svg"; checked: parent.separate
-                        onPicked: settingsBackend.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ hasUserEnabledAdaptiveRailForDesktop: true, hasUserEnabledUnifiedAppForDesktop: false })) }
+                    SettingsParts.ImageRadio { imageHeight: 80; label: qsTr("Combined"); image: "../assets/settings/simple-collab-picker-combined-" + root.th.pick("light", "dark", "contrast") + ".svg"; checked: !parent.separate
+                        onPicked: Backends.settings.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ hasUserEnabledAdaptiveRailForDesktop: true, hasUserEnabledUnifiedAppForDesktop: true })) }
+                    SettingsParts.ImageRadio { imageHeight: 80; label: qsTr("Separate"); image: "../assets/settings/simple-collab-picker-separate-" + root.th.pick("light", "dark", "contrast") + ".svg"; checked: parent.separate
+                        onPicked: Backends.settings.changeSetting("prop", "simpleCollabUserSettings", JSON.stringify({ hasUserEnabledAdaptiveRailForDesktop: true, hasUserEnabledUnifiedAppForDesktop: false })) }
                 }
             }
             SettingsParts.Card {
@@ -1651,7 +1700,7 @@ Rectangle {
                             const p = {}
                             p["autoFollow" + modelData.key + "Threads"] = on
                             p["autoFollow" + modelData.key + "Posts"] = on
-                            settingsBackend.changeSetting("prop", "userPersonalSettings", JSON.stringify({ teamsAndChannelsSettings: p }))
+                            Backends.settings.changeSetting("prop", "userPersonalSettings", JSON.stringify({ teamsAndChannelsSettings: p }))
                         }
                     }
                 }
@@ -1668,12 +1717,12 @@ Rectangle {
                 // compose box (TASK-0617).
                 property string enterKey: { const v = root.prop("composeUserSettings", ["enterKeyBehavior"], ""); return v === "CreateNewLine" ? "newline" : v === "Default" ? "send" : root.local("enterKey", "send") }
                 function pick(k) {
-                    settingsBackend.setSetting("enterKey", k)
+                    Backends.settings.setSetting("enterKey", k)
                     root.setProp("composeUserSettings", "enterKeyBehavior", k === "newline" ? "CreateNewLine" : "Default")
                     root.settingsChanged()
                 }
                 SettingsParts.SubHeading { text: qsTr("When writing a message, press Enter to") }
-                Text { width: parent.width; text: qsTr("This setting doesn't apply when message formatting is active."); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                Text { width: parent.width; text: qsTr("This setting doesn't apply when message formatting is active."); wrapMode: Text.Wrap; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textSecondary }
                 SettingsParts.Gap { size: 10 }
                 SettingsParts.RadioRow { label: qsTr("Send the message"); checked: enterCard.enterKey === "send"; onPicked: enterCard.pick("send") }
                 SettingsParts.RadioRow { label: qsTr("Start a new line (to send, select Send or use %1).").arg("Ctrl+Enter"); checked: enterCard.enterKey === "newline"; onPicked: enterCard.pick("newline") }
@@ -1686,8 +1735,8 @@ Rectangle {
                 Row {
                     spacing: 12.7
                     readonly property string mode: root.prop("messageDensity", [], "COMFY")
-                    SettingsParts.ImageRadio { label: qsTr("Comfy"); image: "../assets/settings/chat-density-comfy-" + theme.pick("default", "dark", "contrast") + ".svg"; checked: parent.mode !== "COMPACT"; onPicked: root.setProp("messageDensity", "", "COMFY") }
-                    SettingsParts.ImageRadio { label: qsTr("Compact"); image: "../assets/settings/chat-density-compact-" + theme.pick("default", "dark", "contrast") + ".svg"; checked: parent.mode === "COMPACT"; onPicked: root.setProp("messageDensity", "", "COMPACT") }
+                    SettingsParts.ImageRadio { label: qsTr("Comfy"); image: "../assets/settings/chat-density-comfy-" + root.th.pick("default", "dark", "contrast") + ".svg"; checked: parent.mode !== "COMPACT"; onPicked: root.setProp("messageDensity", "", "COMFY") }
+                    SettingsParts.ImageRadio { label: qsTr("Compact"); image: "../assets/settings/chat-density-compact-" + root.th.pick("default", "dark", "contrast") + ".svg"; checked: parent.mode === "COMPACT"; onPicked: root.setProp("messageDensity", "", "COMPACT") }
                 }
                 // (Teams free's Chat card has Message density only.)
                 SettingsParts.SubHeading { visible: !root.personal; text: qsTr("When I open a chat, take me to"); gapAbove: 15 }
@@ -1696,22 +1745,22 @@ Rectangle {
                     visible: !root.personal
                     spacing: 12.7
                     readonly property bool lastRead: root.prop("userPersonalSettings", ["messagingSettings", "navigateToLastReadMessage"], true) !== false
-                    SettingsParts.ImageRadio { label: qsTr("Last read message"); image: "../assets/settings/chat-landing-unread-" + theme.pick("light", "dark", "contrast") + ".svg"; checked: parent.lastRead; onPicked: root.setProp("userPersonalSettings", "messagingSettings.navigateToLastReadMessage", true) }
-                    SettingsParts.ImageRadio { label: qsTr("Newest message"); image: "../assets/settings/chat-landing-latest-" + theme.pick("light", "dark", "contrast") + ".svg"; checked: !parent.lastRead; onPicked: root.setProp("userPersonalSettings", "messagingSettings.navigateToLastReadMessage", false) }
+                    SettingsParts.ImageRadio { label: qsTr("Last read message"); image: "../assets/settings/chat-landing-unread-" + root.th.pick("light", "dark", "contrast") + ".svg"; checked: parent.lastRead; onPicked: root.setProp("userPersonalSettings", "messagingSettings.navigateToLastReadMessage", true) }
+                    SettingsParts.ImageRadio { label: qsTr("Newest message"); image: "../assets/settings/chat-landing-latest-" + root.th.pick("light", "dark", "contrast") + ".svg"; checked: !parent.lastRead; onPicked: root.setProp("userPersonalSettings", "messagingSettings.navigateToLastReadMessage", false) }
                 }
             }
             SettingsParts.Card {
                 visible: root.page === "chats"
                 icon: "eye-20"; title: qsTr("Read receipts")
                 subtitle: qsTr("Let people know when you’ve seen their messages and know when they’ve seen yours. Close and reopen any chat windows for the setting to take effect in those chats.")
-                trailing: Component { SettingsParts.Toggle { on: settingsBackend.readReceipts; accessibleName: qsTr("Read receipts"); onToggled: v => settingsBackend.changeReadReceipts(v) } }
+                trailing: Component { SettingsParts.Toggle { on: Backends.settings.readReceipts; accessibleName: qsTr("Read receipts"); onToggled: v => Backends.settings.changeReadReceipts(v) } }
             }
             SettingsParts.Card {
                 visible: root.page === "chats" && !root.personal
                 icon: "arrow-sort-20"; title: qsTr("In post channels, show recent activity")
                 bodyGap: 26
-                SettingsParts.RadioRow { label: qsTr("At the top"); checked: chatBackend.channelPostsAtTop; onPicked: chatBackend.channelAction("posts-at-top", "", "", "") }
-                SettingsParts.RadioRow { label: qsTr("At the bottom"); checked: !chatBackend.channelPostsAtTop; onPicked: chatBackend.channelAction("posts-at-bottom", "", "", "") }
+                SettingsParts.RadioRow { label: qsTr("At the top"); checked: Backends.chat.channelPostsAtTop; onPicked: Backends.chat.channelAction("posts-at-top", "", "", "") }
+                SettingsParts.RadioRow { label: qsTr("At the bottom"); checked: !Backends.chat.channelPostsAtTop; onPicked: Backends.chat.channelAction("posts-at-bottom", "", "", "") }
             }
             SettingsParts.Card {
                 visible: root.page === "chats" && !root.personal
@@ -1730,14 +1779,13 @@ Rectangle {
                 /// OST draws Teams' banners here (else the desktop's own
                 /// notifications show, and place themselves).
                 // (The backend through one lookup, for its banner queries.)
-                readonly property var be: backend
-                readonly property bool ownBanners: be.bannerSupport() > 0
+                readonly property bool ownBanners: Backends.core.bannerSupport() > 0
                 /// The desktop names no primary output (Hyprland, sway):
                 /// Screen pins the banner to one (TASK-0833).
-                readonly property bool noPrimary: !be.bannerHasPrimary()
+                readonly property bool noPrimary: !Backends.core.bannerHasPrimary()
                 function ts(k, d) { return root.prop("userPersonalSettings", ["toastSettings", k], d) }
                 function setTs(k, v) { root.setProp("userPersonalSettings", "toastSettings." + k, v) }
-                function setMany(o) { settingsBackend.changeSetting("prop", "userPersonalSettings", JSON.stringify(o)) }
+                function setMany(o) { Backends.settings.changeSetting("prop", "userPersonalSettings", JSON.stringify(o)) }
                 // A notification kind's dropdown: 0 Activity and banner, 1 Activity only, 2 Off.
                 function level(keys, dflt) {
                     const t = ts(keys[0], undefined), a = root.prop("userPersonalSettings", ["activityGenerationSettings", keys[0]], undefined)
@@ -1753,6 +1801,7 @@ Rectangle {
             }
             SectionTitle { visible: root.page === "notifications" && !root.subPage; text: qsTr("General"); first: true }
             SettingsParts.Card {
+                id: muteAllCard
                 visible: root.page === "notifications" && !root.subPage
                 icon: "alert-off-20"; title: qsTr("Mute all notifications (except for calls and meetings)")
                 readonly property bool muted: notif.ts("muteGenericNotifications", "Off") === "On"
@@ -1760,9 +1809,9 @@ Rectangle {
                 SettingsParts.CheckRow {
                     visible: !root.personal
                     label: qsTr("Always allow urgent and priority contact notifications")
-                    usable: parent.parent.muted
+                    usable: muteAllCard.muted
                     checked: root.local("allowUrgentWhenMuted", "false") === "true"
-                    onToggled: v => { settingsBackend.setSetting("allowUrgentWhenMuted", v ? "true" : "false"); checked = v }
+                    onToggled: v => { Backends.settings.setSetting("allowUrgentWhenMuted", v ? "true" : "false"); checked = v }
                 }
             }
             // Teams' "When Windows Do not disturb is on, don't show Teams
@@ -1773,12 +1822,12 @@ Rectangle {
             SettingsParts.Card {
                 visible: root.page === "notifications" && !root.subPage && !root.personal
                 icon: "alert-snooze-20"; title: qsTr("When Do not disturb is on, don't show OST notifications")
-                trailing: Component { SettingsParts.Toggle { on: root.local("osDndBlock", "false") === "true"; accessibleName: qsTr("When Do not disturb is on, don't show OST notifications"); onToggled: v => { settingsBackend.setSetting("osDndBlock", v ? "true" : "false"); on = v } } }
+                trailing: Component { SettingsParts.Toggle { on: root.local("osDndBlock", "false") === "true"; accessibleName: qsTr("When Do not disturb is on, don't show OST notifications"); onToggled: v => { Backends.settings.setSetting("osDndBlock", v ? "true" : "false"); on = v } } }
                 SettingsParts.Link {
-                    visible: root.sb.hasOsSettings("notifications")
+                    visible: Backends.settings.hasOsSettings("notifications")
                     text: qsTr("Open Do not disturb settings"); font.pixelSize: 14
                     height: 20; verticalAlignment: Text.AlignVCenter
-                    onClicked: root.sb.openOsSettings("notifications")
+                    onClicked: Backends.settings.openOsSettings("notifications")
                     Accessible.role: Accessible.Link
                     Accessible.name: text
                 }
@@ -1818,10 +1867,10 @@ Rectangle {
             SettingsParts.Card {
                 visible: root.page === "notifications" && !root.subPage
                 icon: "eye-20"; title: qsTr("Display")
-                trailing: Component { SettingsParts.Button { label: qsTr("Test notification"); onClicked: settingsBackend.testNotification() } }
+                trailing: Component { SettingsParts.Button { label: qsTr("Test notification"); onClicked: Backends.settings.testNotification() } }
                 SettingsParts.CheckRow { rowHeight: 44; label: qsTr("Show message and content previews in notifications"); checked: notif.ts("ShowPreviewInToasts", "On") !== "Off"; onToggled: v => notif.setTs("ShowPreviewInToasts", v ? "On" : "Off") }
                 SettingsParts.CheckRow { rowHeight: 44; label: qsTr("Show notifications during calls and meetings"); checked: notif.ts("MuteNotificationsDuringMeetings", "Off") !== "On"; onToggled: v => notif.setTs("MuteNotificationsDuringMeetings", v ? "Off" : "On") }
-                SettingsParts.CheckRow { rowHeight: 44; label: qsTr("Flash taskbar when notifications are received"); checked: root.local("flashTaskbar", "true") !== "false"; onToggled: v => { settingsBackend.setSetting("flashTaskbar", v ? "true" : "false"); checked = v } }
+                SettingsParts.CheckRow { rowHeight: 44; label: qsTr("Flash taskbar when notifications are received"); checked: root.local("flashTaskbar", "true") !== "false"; onToggled: v => { Backends.settings.setSetting("flashTaskbar", v ? "true" : "false"); checked = v } }
                 // Dismiss notifications after: Teams puts its 293.3 dropdown
                 // at the row's end (67 in from the card's edge) in a page
                 // area 834 wide or more, and 10.6 under the label in a
@@ -1844,7 +1893,7 @@ Rectangle {
                         options: [{ label: qsTr("%n seconds", "settings:k1z6j877l_mf", 5) }, { label: qsTr("%n seconds", "settings:k1z6j877l_mf", 7) }, { label: qsTr("%n seconds", "settings:k1z6j877l_mf", 15) }, { label: qsTr("%n seconds", "settings:k1z6j877l_mf", 30) }, { label: qsTr("%n minutes", "settings:kdf2mzr5x_mf", 1) },{ label: qsTr("%n minutes", "settings:kdf2mzr5x_mf", 5) }]
                         current: Math.max(0, secs.indexOf(parseInt(root.local("toastSeconds", "5"))))
                         accessibleName: qsTr("Dismiss notifications after this amount of time")
-                        onPicked: i => settingsBackend.setSetting("toastSeconds", String(secs[i]))
+                        onPicked: i => Backends.settings.setSetting("toastSeconds", String(secs[i]))
                     }
                 }
                 // Where OST's banners go and how big they are (Teams' own
@@ -1864,8 +1913,8 @@ Rectangle {
                             imageHeight: 80
                             label: modelData.label
                             checked: cornerTiles.corner === modelData.key
-                            image: "../assets/settings/notification-position-" + modelData.key.toLowerCase() + "-" + theme.pick("default", "dark", "contrast") + "-" + (checked ? "active" : "inactive") + ".svg"
-                            onPicked: { settingsBackend.setSetting("notificationCorner", modelData.key); cornerTiles.corner = modelData.key }
+                            image: "../assets/settings/notification-position-" + modelData.key.toLowerCase() + "-" + root.th.pick("default", "dark", "contrast") + "-" + (checked ? "active" : "inactive") + ".svg"
+                            onPicked: { Backends.settings.setSetting("notificationCorner", modelData.key); cornerTiles.corner = modelData.key }
                         }
                     }
                 }
@@ -1894,7 +1943,7 @@ Rectangle {
                     })
                     current: Math.max(0, names.indexOf(pinned))
                     accessibleName: qsTr("Screen")
-                    onPicked: i => { root.sb.setSetting("bannerOutput", names[i]); pinned = names[i] }
+                    onPicked: i => { Backends.settings.setSetting("bannerOutput", names[i]); pinned = names[i] }
                 }
                 SettingsParts.SubHeading { visible: notif.ownBanners; text: qsTr("Size"); gapAbove: 12 }
                 SettingsParts.Gap { visible: notif.ownBanners; size: 12 }
@@ -1910,8 +1959,8 @@ Rectangle {
                             imageHeight: 80
                             label: modelData.label
                             checked: sizeTiles.size === modelData.key
-                            image: "../assets/settings/notification-style-" + modelData.key.toLowerCase() + "-" + theme.pick("default", "dark", "contrast") + "-" + (checked ? "active" : "inactive") + ".svg"
-                            onPicked: { settingsBackend.setSetting("notificationSize", modelData.key); sizeTiles.size = modelData.key }
+                            image: "../assets/settings/notification-style-" + modelData.key.toLowerCase() + "-" + root.th.pick("default", "dark", "contrast") + "-" + (checked ? "active" : "inactive") + ".svg"
+                            onPicked: { Backends.settings.setSetting("notificationSize", modelData.key); sizeTiles.size = modelData.key }
                         }
                     }
                 }
@@ -2005,7 +2054,7 @@ Rectangle {
                         // many lines it takes.)
                         readonly property real labelBlock: mentionLabel.height + SettingsRows.DROP_GAP
                         width: parent.width; height: 68.7 + (stacked ? labelBlock : 0)
-                        Text { id: mentionLabel; x: 6.6; y: mentionRow.stacked ? 0 : 5; width: mentionRow.stacked ? mentionRow.stackedWidth : parent.width - 6.6 - 249.3 - 28 - 24; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: mentionRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: mentionsCard.on ? theme.text : theme.disabled }
+                        Text { id: mentionLabel; x: 6.6; y: mentionRow.stacked ? 0 : 5; width: mentionRow.stacked ? mentionRow.stackedWidth : parent.width - 6.6 - 249.3 - 28 - 24; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: mentionRow.modelData.label; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: mentionsCard.on ? root.th.text : root.th.disabled }
                         OutlineDropdown {
                             x: mentionRow.stacked ? 6.6 : parent.width - 28 - width; y: mentionRow.stacked ? mentionRow.labelBlock : 0
                             width: mentionRow.stacked ? mentionRow.stackedWidth : 249.3; height: 30
@@ -2028,19 +2077,20 @@ Rectangle {
                     { icon: "clock-alarm-20", title: qsTr("Reminders"), keys: ["Reminder"] }
                 ]
                 SettingsParts.Card {
+                    id: notifTypeCard
                     required property var modelData
                     // (Teams free: Likes and reactions only.)
-                    visible: root.page === "notifications" && !root.subPage && (!root.personal || modelData.keys[0] === "Like")
-                    icon: modelData.icon; title: modelData.title
+                    visible: root.page === "notifications" && !root.subPage && (!root.personal || notifTypeCard.modelData.keys[0] === "Like")
+                    icon: notifTypeCard.modelData.icon; title: notifTypeCard.modelData.title
                     pad: 16.3; bottomPad: 16.4; minHeader: 0; iconX: 16.7; titleX: 61.7
                     stackTrailing: root.notifStacked
                     trailing: Component {
                         OutlineDropdown {
                             width: 249.3; height: 30
                             options: notif.levels
-                            current: notif.level(modelData.keys, 0)
-                            accessibleName: modelData.title
-                            onPicked: i => notif.setLevel(modelData.keys, i)
+                            current: notif.level(notifTypeCard.modelData.keys, 0)
+                            accessibleName: notifTypeCard.modelData.title
+                            onPicked: i => notif.setLevel(notifTypeCard.modelData.keys, i)
                         }
                     }
                 }
@@ -2063,47 +2113,16 @@ Rectangle {
                 SettingsParts.SwitchRow { rowHeight: 61; label: qsTr("Meeting start notifications"); on: notif.ts("MeetingWentLiveNotification", true) !== false
                     onToggled: v => notif.setMany(v ? { toastSettings: { MeetingWentLiveNotification: true }, activityGenerationSettings: { MeetingWentLiveNotification: true }, emailSettings: { MeetingWentLiveNotification: true } } : { toastSettings: { MeetingWentLiveNotification: false } }) }
                 SettingsParts.SwitchRow { rowHeight: 59.3; label: qsTr("Show meeting join bar"); on: notif.ts("liveMeetingStatusBanner", true) !== false; onToggled: v => notif.setTs("liveMeetingStatusBanner", v) }
-                // Teams' meeting chat notifications by your RSVP (chatSettings:
-                // Mute / Unmute / Mute until I join or send a message).
-                // Teams free has one row, "Meeting chat notifications"
-                // (Mute until I join or send a message unless changed; OST
-                // Personal 2's Teams 26304 shows that while its accepted
-                // meetings' value is Unmute, so it reads the other one),
-                // kept for both kinds of meeting.
-                Repeater {
-                    model: root.personal
-                        ? [{ key: "meetingChatNotificationForTentativeMeetings", also: "meetingChatNotificationForAcceptedMeetings", label: qsTr("Meeting chat notifications"), dflt: "MeetingsUserParticipatesIn" }]
-                        : [{ key: "meetingChatNotificationForAcceptedMeetings", label: qsTr("Meeting chat notifications for meetings I've accepted"), dflt: "MeetingsUserIsInvitedTo" },
-                            { key: "meetingChatNotificationForTentativeMeetings", label: qsTr("Meeting chat notifications for meetings marked as tentative or no response"), dflt: "MeetingsUserParticipatesIn" }]
-                    Item {
-                        id: mcRow
-                        required property var modelData
-                        readonly property var values: ["MeetingsManuallyUnmuted", "MeetingsUserIsInvitedTo", "MeetingsUserParticipatesIn"]
-                        // Teams: the label 5 under the dropdown's top; rows 68.7
-                        // apart, the two-line one 80.3 (its value wraps in
-                        // the 249.3 dropdown). Stacked: the label on the
-                        // dropdown's line, the dropdown (one line) 6 under it
-                        // and 10 in from the card's edge.
-                        readonly property bool stacked: root.notifStacked
-                        readonly property bool twoLine: !stacked && modelData.key.indexOf("Tentative") > 0 && !modelData.also
-                        readonly property real stackedWidth: SettingsRows.bodyRowDropWidth(parent.width + 86, 57, 0)
-                        readonly property real labelBlock: mcLabel.height + SettingsRows.DROP_GAP
-                        width: parent.width; height: stacked ? 68.7 + labelBlock : twoLine ? 80.3 : 68.7
-                        Text { id: mcLabel; y: mcRow.stacked ? 0 : 5; width: mcRow.stacked ? mcRow.stackedWidth : parent.width - 249.3 - 40; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: mcRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                        OutlineDropdown {
-                            x: mcRow.stacked ? 0 : parent.width - 28 - width; y: mcRow.stacked ? mcRow.labelBlock : 0
-                            width: mcRow.stacked ? mcRow.stackedWidth : 249.3; height: mcRow.twoLine ? 50 : 30
-                            options: [{ label: qsTr("Mute") }, { label: qsTr("Unmute") }, { label: qsTr("Mute until I join or send a message") }]
-                            current: Math.max(0, mcRow.values.indexOf(root.prop("userPersonalSettings", ["chatSettings", mcRow.modelData.key], mcRow.modelData.dflt)))
-                            accessibleName: mcRow.modelData.label
-                            onPicked: i => {
-                                const cs = {}
-                                cs[mcRow.modelData.key] = mcRow.values[i]
-                                if (mcRow.modelData.also) cs[mcRow.modelData.also] = mcRow.values[i]
-                                root.setProp("userPersonalSettings", "", { chatSettings: cs })
-                            }
-                        }
-                    }
+                // Teams' meeting chat notifications, as Teams 26334's Settings
+                // shows them for your RSVP flags (TASK-0931).
+                MeetingChatCard {
+                    id: mcCardItem
+                    width: parent.width
+                    th: root.th
+                    settings: Backends.settings
+                    stacked: root.notifStacked
+                    pageShown: root.page === "notifications" && !root.subPage
+                    onSave: cs => root.setProp("userPersonalSettings", "", { chatSettings: cs })
                 }
                 SettingsParts.SwitchRow { label: qsTr("Meet now start notifications"); on: notif.ts("HuddleStartedNotification", false) === true; onToggled: v => notif.setTs("HuddleStartedNotification", v) }
             }
@@ -2138,8 +2157,8 @@ Rectangle {
                 visible: root.page === "notifications" && root.subPage === "channelNotifs"
                 width: parent.width; height: visible ? chanCol.height + 24 + 20.7 : 0
                 radius: 8; color: "transparent"
-                border.color: theme.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
-                readonly property var teams: visible && chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+                border.color: root.th.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
+                readonly property var teams: visible && Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
                 property var collapsed: ({})
                 readonly property var modes: [
                     { mode: "all", label: qsTr("All new messages"), hint: qsTr("New messages, all @mentions, and replies to followed threads") },
@@ -2149,7 +2168,7 @@ Rectangle {
                 Column {
                     id: chanCol
                     x: 16.7; y: 24; width: parent.width - 16.7 - 20.7
-                    Text { width: parent.width; height: 28; verticalAlignment: Text.AlignVCenter; text: qsTr("Team"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textStrong; Accessible.role: Accessible.Heading; Accessible.name: text }
+                    Text { width: parent.width; height: 28; verticalAlignment: Text.AlignVCenter; text: qsTr("Team"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.textStrong; Accessible.role: Accessible.Heading; Accessible.name: text }
                     Repeater {
                         model: chanNotifs.teams
                         Column {
@@ -2161,9 +2180,9 @@ Rectangle {
                             topPadding: index > 0 ? 12 : 0
                             Item {
                                 width: parent.width; height: 44
-                                FluentIcon { y: 12; size: 20; name: tnTeam.open ? "chevron-down-20" : "chevron-right-20"; color: theme.text }
+                                FluentIcon { y: 12; size: 20; name: tnTeam.open ? "chevron-down-20" : "chevron-right-20"; color: root.th.text }
                                 Avatar { x: 28; y: 12; size: 20; square: true; name: tnTeam.modelData.name; initialsText: tnTeam.modelData.name.split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase(); photoId: "team:" + tnTeam.modelData.id }
-                                Text { x: 52; y: 12; width: parent.width - 52; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tnTeam.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                                Text { x: 52; y: 12; width: parent.width - 52; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tnTeam.modelData.name; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { const c = Object.assign({}, chanNotifs.collapsed); c[tnTeam.modelData.id] = tnTeam.open; chanNotifs.collapsed = c } }
                                 Accessible.role: Accessible.Button
@@ -2181,13 +2200,13 @@ Rectangle {
                                     // the channel's name up to 24 before the dropdown.
                                     readonly property real dropWidth: Math.max(120, Math.min(294, width - 268))
                                     readonly property real dropX: width - 108 - dropWidth
-                                    Text { y: 13.7; width: Math.max(0, Math.min(326.7, tnRow.dropX - 24)); height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tnRow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                    Text { y: 13.7; width: Math.max(0, Math.min(326.7, tnRow.dropX - 24)); height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tnRow.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                                     OutlineDropdown {
                                         x: tnRow.dropX; y: 8; width: tnRow.dropWidth; height: 31.3
                                         options: chanNotifs.modes.map(m => ({ label: m.label, sublabel: m.hint }))
                                         current: Math.max(0, chanNotifs.modes.findIndex(m => m.mode === tnRow.mode))
                                         accessibleName: tnRow.modelData.name
-                                        onPicked: i => { const m = chanNotifs.modes[i].mode; if (m !== tnRow.mode) { tnRow.mode = m; chatBackend.channelAction("notify", tnTeam.modelData.id, tnRow.modelData.id, m) } }
+                                        onPicked: i => { const m = chanNotifs.modes[i].mode; if (m !== tnRow.mode) { tnRow.mode = m; Backends.chat.channelAction("notify", tnTeam.modelData.id, tnRow.modelData.id, m) } }
                                     }
                                     SettingsParts.Button {
                                         x: tnRow.width - 96; y: 8; label: qsTr("Customize")
@@ -2205,43 +2224,43 @@ Rectangle {
                 icon: "contact-card-20"; title: qsTr("Manage status notifications")
                 subtitle: qsTr("Keep track of someone's status and get notified when they appear available or offline.")
                 property var tagged: []
-                readonly property var names: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
-                onVisibleChanged: if (visible) chatBackend.channelAction("notify-tagged", "", "", "")
+                readonly property var names: Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({})
+                onVisibleChanged: if (visible) Backends.chat.channelAction("notify-tagged", "", "", "")
                 // Teams' Add people box beside the title (371 x 41, filled, brand
                 // underline while typing, measured), its matches under it.
                 trailingY: 21; trailingRight: 12
                 trailing: Component {
                     Rectangle {
                         width: 371; height: 41
-                        color: theme.inputFilled; border.color: theme.transparentStroke; radius: 4
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: addPeople.activeFocus ? 2 : 0.67; color: addPeople.activeFocus ? theme.brand : theme.textSecondary }
+                        color: root.th.inputFilled; border.color: root.th.transparentStroke; radius: 4
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: addPeople.activeFocus ? 2 : root.th.tableBorder; color: addPeople.activeFocus ? root.th.brand : root.th.textSecondary }
                         TextInput {
                             id: addPeople
                             x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
-                            font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
+                            font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
                             onTextEdited: { peopleDelay.restart(); if (text.trim().length >= 2) matches.open(); else matches.close() }
-                            Text { visible: !addPeople.text; text: qsTr("Add people"); font: addPeople.font; color: theme.textSecondary }
+                            Text { visible: !addPeople.text; text: qsTr("Add people"); font: addPeople.font; color: root.th.textSecondary }
                             Keys.onEscapePressed: { text = ""; matches.close() }
                             Accessible.name: qsTr("Add people")
                         }
-                        Timer { id: peopleDelay; interval: 300; onTriggered: if (addPeople.text.trim().length >= 2) chatBackend.searchPeople(addPeople.text.trim()) }
+                        Timer { id: peopleDelay; interval: 300; onTriggered: if (addPeople.text.trim().length >= 2) Backends.chat.searchPeople(addPeople.text.trim()) }
                         Popup {
                             id: matches
                             y: parent.height + 2; width: parent.width; padding: 4
                             closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
-                            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                            background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
                             contentItem: Column {
                                 Repeater {
-                                    model: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson).slice(0, 6) : []
+                                    model: Backends.chat.peopleJson ? JSON.parse(Backends.chat.peopleJson).slice(0, 6) : []
                                     Rectangle {
                                         id: hcFill2
                                         required property var modelData
                                         width: matches.width - 8; height: 44; radius: 4
-                                        color: pHover.hovered ? theme.menuHover : "transparent"
+                                        color: pHover.hovered ? root.th.menuHover : "transparent"
                                         Avatar { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 28; name: parent.modelData.name || ""; photoId: parent.modelData.id || "" }
-                                        Text { x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.text) }
+                                        Text { x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.name || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill2, root.th.text) }
                                         HoverHandler { id: pHover; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: { chatBackend.channelAction("notify-on", "", "", JSON.stringify({ mri: Mri.work(parent.modelData.id) })); addPeople.text = ""; matches.close() } }
+                                        TapHandler { onTapped: { Backends.chat.channelAction("notify-on", "", "", JSON.stringify({ mri: Mri.work(parent.modelData.id) })); addPeople.text = ""; matches.close() } }
                                         Accessible.role: Accessible.Button
                                         Accessible.name: modelData.name || ""
                                     }
@@ -2251,14 +2270,14 @@ Rectangle {
                     }
                 }
                 Connections {
-                    target: chatBackend
+                    target: Backends.chat
                     function onChannelActionResultChanged() {
-                        const r = JSON.parse(chatBackend.channelActionResult || "{}")
+                        const r = JSON.parse(Backends.chat.channelActionResult || "{}")
                         if (r.op === "notify-tagged" && r.ok) {
                             statusNotif.tagged = r.data || []
                             const want = statusNotif.tagged.map(t => t.mri).filter(m => !statusNotif.names[m])
-                            if (want.length) backend.resolveNames(JSON.stringify(want))
-                        } else if ((r.op === "notify-on" || r.op === "notify-off") && r.ok) chatBackend.channelAction("notify-tagged", "", "", "")
+                            if (want.length) Backends.core.resolveNames(JSON.stringify(want))
+                        } else if ((r.op === "notify-on" || r.op === "notify-off") && r.ok) Backends.chat.channelAction("notify-tagged", "", "", "")
                     }
                 }
                 SettingsParts.Gap { size: statusNotif.tagged.length ? 12 : 0 }
@@ -2270,15 +2289,15 @@ Rectangle {
                         width: Math.min(parent.width, 372); height: 48
                         readonly property string name: statusNotif.names[modelData.mri] || modelData.email || modelData.mri
                         Avatar { anchors.verticalCenter: parent.verticalCenter; size: 32; name: tagRow.name; photoId: tagRow.modelData.mri.replace(/^8:orgid:/, "") }
-                        Text { x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 88; elide: Text.ElideRight; textFormat: Text.PlainText; text: tagRow.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 88; elide: Text.ElideRight; textFormat: Text.PlainText; text: tagRow.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                         Rectangle {
                             id: hcFill3
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                             width: 32; height: 32; radius: 4
-                            color: rmHover.hovered ? theme.menuHover : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill3, theme.text) }
+                            color: rmHover.hovered ? root.th.menuHover : "transparent"
+                            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill3, root.th.text) }
                             HoverHandler { id: rmHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: chatBackend.channelAction("notify-off", "", "", JSON.stringify({ id: tagRow.modelData.id, mri: tagRow.modelData.mri, email: tagRow.modelData.email })) }
+                            TapHandler { onTapped: Backends.chat.channelAction("notify-off", "", "", JSON.stringify({ id: tagRow.modelData.id, mri: tagRow.modelData.mri, email: tagRow.modelData.email })) }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Remove %1").arg(tagRow.name)
                         }
@@ -2317,7 +2336,7 @@ Rectangle {
                     if (wasOff && i !== 2)
                         for (const other of Object.keys(groups)) if (other !== key) for (const k of groups[other]) { act[k] = false; toast[k] = false }
                     const on = !wasOff || i !== 2
-                    root.sb.changeSetting("prop", "userGraphSettings", JSON.stringify({ [app]: { activityGenerationSettings: act, toastSettings: toast, appNotificationEnabled: on } }))
+                    Backends.settings.changeSetting("prop", "userGraphSettings", JSON.stringify({ [app]: { activityGenerationSettings: act, toastSettings: toast, appNotificationEnabled: on } }))
                 }
                 Repeater {
                     model: [{ key: "privateMeetingCreated", label: qsTr("New invites, updates and cancellations sent to me") }, { key: "privateMeetingForwardedNotification", label: qsTr("When people forward meetings I’ve organized") }]
@@ -2331,7 +2350,7 @@ Rectangle {
                         readonly property real stackedWidth: SettingsRows.bodyRowDropWidth(parent.width + 86, 57, 0)
                         readonly property real labelBlock: calLabel.height + SettingsRows.DROP_GAP
                         width: parent.width; height: 68.7 + (stacked ? labelBlock : 0)
-                        Text { id: calLabel; y: calRow.stacked ? 0 : 5; width: calRow.stacked ? calRow.stackedWidth : parent.width - 249.3 - 40; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: calRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        Text { id: calLabel; y: calRow.stacked ? 0 : 5; width: calRow.stacked ? calRow.stackedWidth : parent.width - 249.3 - 40; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: calRow.modelData.label; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                         OutlineDropdown {
                             x: calRow.stacked ? 0 : parent.width - 28 - width; y: calRow.stacked ? calRow.labelBlock : 0
                             width: calRow.stacked ? calRow.stackedWidth : 249.3; height: 30
@@ -2358,7 +2377,7 @@ Rectangle {
                 visible: root.page === "notifications" && !root.subPage && apps.length > 0 && !root.personal
                 width: parent.width; height: appCol.height + 1.4
                 radius: 8; color: "transparent"
-                border.color: theme.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
+                border.color: root.th.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
                 Column {
                     id: appCol
                     x: 0.7; y: 0.7; width: parent.width - 1.4
@@ -2374,20 +2393,20 @@ Rectangle {
                             width: parent.width
                             Item {
                                 width: parent.width; height: 65.3
-                                Image { x: 18.6; anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; source: { backend.emoticonsVersion; return backend.appPicture(appItem.modelData.icon || "") }
+                                Image { x: 18.6; anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(appItem.modelData.icon || "") }
                                     asynchronous: true; sourceSize: Qt.size(36, 36) }
-                                Text { x: 54.6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: appItem.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                Text { x: 54.6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: appItem.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                                 SettingsParts.Toggle {
                                     anchors.right: parent.right; anchors.rightMargin: 48.6; anchors.verticalCenter: parent.verticalCenter
                                     on: appItem.on
                                     accessibleName: appItem.modelData.name
-                                    onToggled: v => settingsBackend.changeSetting("prop", "userGraphSettings", JSON.stringify(appItem.switchPatch(v)))
+                                    onToggled: v => Backends.settings.changeSetting("prop", "userGraphSettings", JSON.stringify(appItem.switchPatch(v)))
                                 }
                                 Rectangle {
                                     anchors.right: parent.right; anchors.rightMargin: 12.6; anchors.verticalCenter: parent.verticalCenter
                                     width: 24; height: 24; radius: 4
-                                    color: chevH.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
-                                    FluentIcon { anchors.centerIn: parent; name: appItem.expanded ? "chevron-up-20" : "chevron-down-20"; size: 20; color: theme.text }
+                                    color: chevH.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
+                                    FluentIcon { anchors.centerIn: parent; name: appItem.expanded ? "chevron-up-20" : "chevron-down-20"; size: 20; color: root.th.text }
                                     HoverHandler { id: chevH; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: { const o = Object.assign({}, appNotif.open); o[appItem.modelData.id] = !appItem.expanded; appNotif.open = o } }
                                     Accessible.role: Accessible.Button
@@ -2400,7 +2419,7 @@ Rectangle {
                                     id: appRow
                                     required property var modelData
                                     width: appItem.width; height: 68.7
-                                    Text { x: 56.3; y: 24.3; width: parent.width - 56.3 - 249 - 70; elide: Text.ElideRight; textFormat: Text.PlainText; text: appRow.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: appItem.on ? theme.text : theme.disabled }
+                                    Text { x: 56.3; y: 24.3; width: parent.width - 56.3 - 249 - 70; elide: Text.ElideRight; textFormat: Text.PlainText; text: appRow.modelData.label; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: appItem.on ? root.th.text : root.th.disabled }
                                     OutlineDropdown {
                                         anchors.right: parent.right; anchors.rightMargin: 57.9; y: 19.3
                                         width: 248.7; height: 30
@@ -2408,7 +2427,7 @@ Rectangle {
                                         options: notif.levels
                                         current: appItem.level(appRow.modelData.subTypes)
                                         accessibleName: appRow.modelData.label
-                                        onPicked: i => settingsBackend.changeSetting("prop", "userGraphSettings", JSON.stringify(appItem.levelPatch(appRow.modelData.subTypes, i)))
+                                        onPicked: i => Backends.settings.changeSetting("prop", "userGraphSettings", JSON.stringify(appItem.levelPatch(appRow.modelData.subTypes, i)))
                                     }
                                 }
                             }
@@ -2416,7 +2435,7 @@ Rectangle {
                             Item {
                                 visible: appItem.index < appNotif.apps.length - 1
                                 width: parent.width; height: 9.7
-                                Rectangle { x: 16; width: parent.width - 32; height: 0.67; anchors.verticalCenter: parent.verticalCenter; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+                                Rectangle { x: 16; width: parent.width - 32; height: root.th.tableBorder; anchors.verticalCenter: parent.verticalCenter; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
                             }
                             // api::app_notifications' level / level_patch /
                             // switch_patch, as Teams' worker does them.
@@ -2449,23 +2468,23 @@ Rectangle {
                 width: parent.width; height: listCol.height
                 readonly property string list: root.subPage === "blocked" ? "blocked" : "priority"
                 property var mris: []
-                readonly property var names: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
-                function load() { mris = []; chatBackend.channelAction("people-list", "", "", JSON.stringify({ list: list })) }
+                readonly property var names: Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({})
+                function load() { mris = []; Backends.chat.channelAction("people-list", "", "", JSON.stringify({ list: list })) }
                 onVisibleChanged: if (visible) load()
                 onListChanged: if (visible) load()
                 Connections {
-                    target: chatBackend
+                    target: Backends.chat
                     function onChannelActionResultChanged() {
-                        const r = JSON.parse(chatBackend.channelActionResult || "{}")
+                        const r = JSON.parse(Backends.chat.channelActionResult || "{}")
                         if (r.op === "people-list" && r.ok && r.data && r.data.list === peopleLists.list) {
                             peopleLists.mris = r.data.mris || []
                             const want = peopleLists.mris.filter(m => !peopleLists.names[m])
-                            if (want.length) backend.resolveNames(JSON.stringify(want))
+                            if (want.length) Backends.core.resolveNames(JSON.stringify(want))
                         // (only its own page reloads: a change made from the Calls
                         // history would be read back before the service has it)
                         } else if ((r.op === "people-list-add" || r.op === "people-list-remove") && r.ok && peopleLists.visible) peopleLists.load()
                         // (the Calls history's Block fails silently, as Teams')
-                        else if ((r.op === "people-list-add" || r.op === "people-list-remove") && !r.ok && peopleLists.visible) backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
+                        else if ((r.op === "people-list-add" || r.op === "people-list-remove") && !r.ok && peopleLists.visible) Backends.core.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
                     }
                 }
                 Column {
@@ -2478,8 +2497,8 @@ Rectangle {
                         width: parent.width
                         topPadding: 20
                         spacing: 30
-                        Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("When you block someone, they can't call you, message you, or see your presence."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                        Text { visible: peopleLists.mris.length === 0; width: parent.width; wrapMode: Text.Wrap; text: qsTr("When you block people, you'll see them listed below."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("When you block someone, they can't call you, message you, or see your presence."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                        Text { visible: peopleLists.mris.length === 0; width: parent.width; wrapMode: Text.Wrap; text: qsTr("When you block people, you'll see them listed below."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     }
                     SettingsParts.Card {
                         id: priorityCard
@@ -2490,36 +2509,36 @@ Rectangle {
                         trailing: Component {
                             Rectangle {
                                 width: 347; height: 32; radius: 4
-                                color: theme.surface
-                                border.color: prioField.activeFocus ? theme.brand : theme.stroke; border.width: 0.67
-                                FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: "search-16"; size: 16; color: theme.textSecondary }
+                                color: root.th.surface
+                                border.color: prioField.activeFocus ? root.th.brand : root.th.stroke; border.width: 0.67
+                                FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: "search-16"; size: 16; color: root.th.textSecondary }
                                 TextInput {
                                     id: prioField
                                     x: 30; width: parent.width - 40; anchors.verticalCenter: parent.verticalCenter
-                                    font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
+                                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
                                     onTextEdited: { prioDelay.restart(); if (text.trim().length >= 2) prioMatches.open(); else prioMatches.close() }
-                                    Text { visible: !prioField.text; text: qsTr("Search for a name or number"); font: prioField.font; color: theme.textSecondary }
+                                    Text { visible: !prioField.text; text: qsTr("Search for a name or number"); font: prioField.font; color: root.th.textSecondary }
                                     Keys.onEscapePressed: { text = ""; prioMatches.close() }
                                     Accessible.name: qsTr("Search for a name or number")
                                 }
-                                Timer { id: prioDelay; interval: 300; onTriggered: if (prioField.text.trim().length >= 2) chatBackend.searchPeople(prioField.text.trim()) }
+                                Timer { id: prioDelay; interval: 300; onTriggered: if (prioField.text.trim().length >= 2) Backends.chat.searchPeople(prioField.text.trim()) }
                                 Popup {
                                     id: prioMatches
                                     y: parent.height + 2; width: parent.width; padding: 4
                                     closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
-                                    background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                                    background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
                                     contentItem: Column {
                                         Repeater {
-                                            model: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson).slice(0, 6) : []
+                                            model: Backends.chat.peopleJson ? JSON.parse(Backends.chat.peopleJson).slice(0, 6) : []
                                             Rectangle {
                                                 id: hcFill4
                                                 required property var modelData
                                                 width: prioMatches.width - 8; height: 44; radius: 4
-                                                color: ppHover.hovered ? theme.menuHover : "transparent"
+                                                color: ppHover.hovered ? root.th.menuHover : "transparent"
                                                 Avatar { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 28; name: parent.modelData.name || ""; photoId: parent.modelData.id || "" }
-                                                Text { x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill4, theme.text) }
+                                                Text { x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.name || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill4, root.th.text) }
                                                 HoverHandler { id: ppHover; cursorShape: Qt.PointingHandCursor }
-                                                TapHandler { onTapped: { chatBackend.channelAction("people-list-add", "", "", JSON.stringify({ list: "priority", mri: Mri.work(parent.modelData.id) })); prioField.text = ""; prioMatches.close() } }
+                                                TapHandler { onTapped: { Backends.chat.channelAction("people-list-add", "", "", JSON.stringify({ list: "priority", mri: Mri.work(parent.modelData.id) })); prioField.text = ""; prioMatches.close() } }
                                                 Accessible.role: Accessible.Button
                                                 Accessible.name: modelData.name || ""
                                             }
@@ -2538,11 +2557,11 @@ Rectangle {
                             width: Math.min(listCol.width, 560); height: 48
                             readonly property string name: peopleLists.names[modelData] || ""
                             Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: plRow.name || "?"; photoId: plRow.modelData.replace(/^8:orgid:/, "") }
-                            Text { x: 56; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 170; elide: Text.ElideRight; textFormat: Text.PlainText; text: plRow.name || plRow.modelData; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                            Text { x: 56; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 170; elide: Text.ElideRight; textFormat: Text.PlainText; text: plRow.name || plRow.modelData; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                             SettingsParts.Button {
                                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                 label: peopleLists.list === "blocked" ? qsTr("Unblock") : qsTr("Remove")
-                                onClicked: chatBackend.channelAction("people-list-remove", "", "", JSON.stringify({ list: peopleLists.list, mri: plRow.modelData }))
+                                onClicked: Backends.chat.channelAction("people-list-remove", "", "", JSON.stringify({ list: peopleLists.list, mri: plRow.modelData }))
                             }
                         }
                     }
@@ -2565,31 +2584,31 @@ Rectangle {
                 id: accountCard
                 visible: root.page === "accounts"
                 width: parent.width; height: 120.7
-                radius: 8; color: theme.surface
-                border.color: theme.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
+                radius: 8; color: root.th.surface
+                border.color: root.th.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
                 clip: true
-                Avatar { x: 10.7; y: 10.7; size: 56; name: backend.userName || "?"; photoId: "me"; presence: titleBar.presence }
+                Avatar { x: 10.7; y: 10.7; size: 56; name: Backends.core.userName || "?"; photoId: "me"; presence: titleBar.presence }
                 Column {
                     x: 76.7; y: 20.7
-                    Text { textFormat: Text.PlainText; text: backend.userName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                    Text { textFormat: Text.PlainText; text: backend.userMail; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                    Text { textFormat: Text.PlainText; text: Backends.core.userName; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
+                    Text { textFormat: Text.PlainText; text: Backends.core.userMail; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textSecondary }
                 }
                 Rectangle {
                     id: refreshBtn
                     // A personal account's card has Manage only (testpc2).
-                    visible: !backend.personalAccount
+                    visible: !Backends.core.personalAccount
                     x: parent.width - 158.7; y: 21.2
                     width: 32; height: 32; radius: 4
-                    color: refreshHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
-                    border.color: theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 0.67
-                    FluentIcon { anchors.centerIn: parent; name: "arrow-clockwise-20"; size: 20; color: theme.onFill(refreshBtn, theme.text) }
+                    color: refreshHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : root.th.surface
+                    border.color: root.th.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 0.67
+                    FluentIcon { anchors.centerIn: parent; name: "arrow-clockwise-20"; size: 20; color: root.th.onFill(refreshBtn, root.th.text) }
                     HoverHandler { id: refreshHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.restartApp() }
+                    TapHandler { onTapped: Backends.core.restartApp() }
                     ToolTip {
                         visible: refreshHover.hovered; delay: 500
                         y: -height - 4; padding: 8
                         background: FluentSurface { depth: 16; radius: 4 }
-                        contentItem: Text { text: qsTr("Refresh license and restart"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                        contentItem: Text { text: qsTr("Refresh license and restart"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
                     }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Refresh license and restart")
@@ -2598,27 +2617,27 @@ Rectangle {
                     id: hcFill5
                     x: parent.width - 118.7; y: 21.2
                     width: 96; height: 32; radius: 4
-                    color: manageHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
-                    border.color: theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 0.67
+                    color: manageHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : root.th.surface
+                    border.color: root.th.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 0.67
                     Row {
                         anchors.centerIn: parent; spacing: 6
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Manage"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill5, theme.text) }
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "open-16"; size: 14; color: theme.onFill(hcFill5, theme.text) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Manage"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill5, root.th.text) }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "open-16"; size: 14; color: root.th.onFill(hcFill5, root.th.text) }
                     }
                     HoverHandler { id: manageHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.openExternal(backend.personalAccount ? "https://account.microsoft.com/" : "https://myaccount.microsoft.com/?login_hint=" + encodeURIComponent(backend.userMail)) }
+                    TapHandler { onTapped: Backends.core.openExternal(Backends.core.personalAccount ? "https://account.microsoft.com/" : "https://myaccount.microsoft.com/?login_hint=" + encodeURIComponent(Backends.core.userMail)) }
                     Accessible.role: Accessible.Link
-                    Accessible.name: qsTr("Manage Account for %1 (opens in new tab)").arg(backend.userName)
+                    Accessible.name: qsTr("Manage Account for %1 (opens in new tab)").arg(Backends.core.userName)
                 }
-                Rectangle { y: 72; width: parent.width; height: 0.67; color: theme.pick("#D1D1D1", "#3D3D3D", "#000000") }
+                Rectangle { y: 72; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#D1D1D1", "#3D3D3D", "#000000") }
                 Rectangle {
                     x: 0.67; y: 72.67; width: parent.width - 1.33; height: 47.3
-                    color: theme.pick("#FAFAFA", "#242424", "#000000")
-                    Rectangle { x: 2; y: 4; width: 3; height: parent.height - 8; radius: 1.5; color: theme.brand }
+                    color: root.th.pick("#FAFAFA", "#242424", "#000000")
+                    Rectangle { x: 2; y: 4; width: 3; height: parent.height - 8; radius: 1.5; color: root.th.brand }
                     // A personal account is listed under "Personal" (Teams).
-                    Text { x: 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: backend.personalAccount ? qsTr("Personal") : backend.orgName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
+                    Text { x: 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: Backends.core.personalAccount ? qsTr("Personal") : Backends.core.orgName; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text }
                     Accessible.role: Accessible.ListItem
-                    Accessible.name: backend.personalAccount ? qsTr("Personal") : backend.orgName
+                    Accessible.name: Backends.core.personalAccount ? qsTr("Personal") : Backends.core.orgName
                 }
             }
 
@@ -2635,7 +2654,7 @@ Rectangle {
                 visible: root.page === "accounts" && st.storage !== undefined && st.storage !== "keyring"
                 width: pageCol.width; height: visible ? tokenCard.height + 16 : 0
                 property var st: ({})
-                function refresh() { try { st = JSON.parse(backend.tokenStorageJson()) } catch (e) { st = ({}) } }
+                function refresh() { try { st = JSON.parse(Backends.core.tokenStorageJson()) } catch (e) { st = ({}) } }
                 Connections { target: root; function onPageChanged() { if (root.page === "accounts") tokenStore.refresh() } }
                 Component.onCompleted: refresh()
                 Component {
@@ -2643,7 +2662,7 @@ Rectangle {
                     SettingsParts.Toggle {
                         on: tokenStore.st.optIn === true
                         accessibleName: qsTr("Stay signed in without a keyring")
-                        onToggled: v => { backend.setAllowTokenFile(v); on = v; tokenStore.refresh() }
+                        onToggled: v => { Backends.core.setAllowTokenFile(v); on = v; tokenStore.refresh() }
                     }
                 }
                 SettingsParts.Card {
@@ -2679,13 +2698,13 @@ Rectangle {
                 id: workLocationCard
                 // (ECS answers aren't notified: read again each time Privacy opens.)
                 readonly property bool shown: root.page === "privacy" && !root.subPage
-                readonly property var policy: backend.workLocationPolicyJson ? JSON.parse(backend.workLocationPolicyJson) : ({})
-                function flag(ns, key, dflt) { const v = backend.ecsSetting(ns, key); return v === "" ? dflt : v === "true" }
+                readonly property var policy: Backends.core.workLocationPolicyJson ? JSON.parse(Backends.core.workLocationPolicyJson) : ({})
+                function flag(ns, key, dflt) { const v = Backends.core.ecsSetting(ns, key); return v === "" ? dflt : v === "true" }
                 readonly property bool detection: shown && policy.detection === true && flag("places", "enableAutoDetectPlaceWifi", false) && flag("places", "enableAutoDetectLocationToggle", false)
                 readonly property bool stationary: detection && flag("places", "adlWiredCheckout", true)
-                readonly property string outlookUrl: { if (!shown) return ""; const v = backend.ecsSetting("presence", "outlookLocationSettingUrl"); return v ? JSON.parse(v) : "" }
-                readonly property bool outlookLink: shown && backend.ecsSetting("presence", "enableWorkLocationSettingsLink") === "true" && outlookUrl.length > 0
-                function link(href, label) { return "<a href=\"" + theme.esc(href) + "\" style=\"color:" + theme.brandLink + ";text-decoration:none\">" + label + "</a>" }
+                readonly property string outlookUrl: { if (!shown) return ""; const v = Backends.core.ecsSetting("presence", "outlookLocationSettingUrl"); return v ? JSON.parse(v) : "" }
+                readonly property bool outlookLink: shown && Backends.core.ecsSetting("presence", "enableWorkLocationSettingsLink") === "true" && outlookUrl.length > 0
+                function link(href, label) { return "<a href=\"" + root.th.esc(href) + "\" style=\"color:" + root.th.brandLink + ";text-decoration:none\">" + label + "</a>" }
                 readonly property string outlookNote: qsTr("Your work location will be shared with Places and Outlook. Manage more preferences in Outlook.") + " " + link(outlookUrl, qsTr("Open Outlook work hours and location settings"))
                 // Teams' convertAutoUpdateLocationPreferenceToBool: set, or
                 // for an unset preference the policy's default (with the
@@ -2707,7 +2726,7 @@ Rectangle {
                     ? qsTr("Automatically set my location across all devices when connecting to my organization's networks and devices.") + " " + link("learn", qsTr("Learn about automatically setting a work location"))
                     : qsTr("Automatically setting your work location has been turned off by your IT department.") + " " + link("https://support.microsoft.com/en-us/office/first-things-to-know-about-bookable-desks-in-microsoft-teams-5d10c217-1205-48a1-a883-ff4533f4ae71?preview=true", qsTr("Learn more"))
                         + (outlookLink ? "<br>" + outlookNote : "")
-                onLinkActivated: l => { if (l === "learn") autoLocationDialog.open(); else backend.openExternal(l) }
+                onLinkActivated: l => { if (l === "learn") autoLocationDialog.open(); else Backends.core.openExternal(l) }
                 trailingGapX: 0
                 bodyGap: 11.9
                 trailingY: detection ? (pad + headerHeight + bodyGap + bodyHeight + bottomPad - 36) / 2 : NaN
@@ -2729,10 +2748,10 @@ Rectangle {
                     text: workLocationCard.outlookNote
                     wrapMode: Text.Wrap
                     textFormat: Text.RichText
-                    linkColor: theme.brandForeground1
-                    font.family: theme.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight
-                    color: theme.textSecondary
-                    onLinkActivated: l => backend.openExternal(l)
+                    linkColor: root.th.brandForeground1
+                    font.family: root.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight
+                    color: root.th.textSecondary
+                    onLinkActivated: l => Backends.core.openExternal(l)
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
             }
@@ -2777,7 +2796,7 @@ Rectangle {
                 topPadding: 8
                 spacing: 0
                 readonly property real pageWidth: Math.min(width, 790)
-                readonly property var data_: backend.buildingsJson ? JSON.parse(backend.buildingsJson) : ({ buildings: [] })
+                readonly property var data_: Backends.core.buildingsJson ? JSON.parse(Backends.core.buildingsJson) : ({ buildings: [] })
                 readonly property var buildings: data_.buildings || []
                 readonly property bool loading: data_.loading === true
                 property string chosen: ""
@@ -2789,17 +2808,17 @@ Rectangle {
                 property string query: ""
                 readonly property var office: {
                     let d = {}
-                    try { d = JSON.parse(backend.myWorkLocationDetail || "{}") } catch (e) {}
-                    return backend.myWorkLocation === "Office" ? { id: d.buildingId || "", name: d.building || "" } : { id: "", name: "" }
+                    try { d = JSON.parse(Backends.core.myWorkLocationDetail || "{}") } catch (e) {}
+                    return Backends.core.myWorkLocation === "Office" ? { id: d.buildingId || "", name: d.building || "" } : { id: "", name: "" }
                 }
                 readonly property var options: {
                     data_ // (again when the list loads)
-                    return JSON.parse(backend.buildingOptions(query, office.id, office.name))
+                    return JSON.parse(Backends.core.buildingOptions(query, office.id, office.name))
                 }
                 function reload() {
-                    chosen = settingsBackend.setting("deviceHomeBuildingId")
+                    chosen = Backends.settings.setting("deviceHomeBuildingId")
                     query = ""
-                    backend.loadBuildings(root.stationarySuggestedId)
+                    Backends.core.loadBuildings(root.stationarySuggestedId)
                 }
                 function showText() {
                     buildingField.text = query || (buildingList.opened ? "" : chosenBuilding ? chosenBuilding.name : "")
@@ -2808,13 +2827,13 @@ Rectangle {
                     buildingList.close()
                     if (b.id === chosen) return
                     query = b.name
-                    settingsBackend.setSetting("deviceHomeBuildingId", b.id)
+                    Backends.settings.setSetting("deviceHomeBuildingId", b.id)
                     chosen = b.id
                     showText()
                 }
                 function remove() {
                     query = ""
-                    settingsBackend.setSetting("deviceHomeBuildingId", "")
+                    Backends.settings.setSetting("deviceHomeBuildingId", "")
                     chosen = ""
                     showText()
                 }
@@ -2831,18 +2850,18 @@ Rectangle {
                             Shape {
                                 anchors.fill: parent
                                 preferredRendererType: Shape.CurveRenderer
-                                ShapePath { strokeWidth: 3; strokeColor: theme.pick("#E0E0E0", "#525252", "#FFFFFF"); fillColor: "transparent"
+                                ShapePath { strokeWidth: 3; strokeColor: root.th.pick("#E0E0E0", "#525252", "#FFFFFF"); fillColor: "transparent"
                                     PathAngleArc { centerX: 16; centerY: 16; radiusX: 14.5; radiusY: 14.5; startAngle: 0; sweepAngle: 360 } }
                             }
                             Shape {
                                 anchors.fill: parent
                                 preferredRendererType: Shape.CurveRenderer
-                                ShapePath { strokeWidth: 3; strokeColor: theme.brand; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                                ShapePath { strokeWidth: 3; strokeColor: root.th.brand; fillColor: "transparent"; capStyle: ShapePath.RoundCap
                                     PathAngleArc { centerX: 16; centerY: 16; radiusX: 14.5; radiusY: 14.5; startAngle: -90; sweepAngle: 100 } }
                                 RotationAnimator on rotation { from: 0; to: 360; duration: 1500; loops: Animation.Infinite; running: stationaryPage.loading && stationaryPage.visible }
                             }
                         }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Loading...", "settings:k9v27ofdv"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Loading...", "settings:k9v27ofdv"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: root.th.text }
                     }
                     Accessible.role: Accessible.ProgressBar
                     Accessible.name: qsTr("Loading...", "settings:k9v27ofdv")
@@ -2852,8 +2871,8 @@ Rectangle {
                     width: stationaryPage.pageWidth
                     text: qsTr("Set a permanent location for stationary devices that stay in one building. When Wi-Fi isn't detected, this device will remain checked in at the selected building instead of being automatically checked out.")
                     wrapMode: Text.Wrap
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.textStrong
+                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    color: root.th.textStrong
                 }
                 SettingsParts.Gap { visible: stationaryPage.notFound; size: 12 }
                 Rectangle {
@@ -2861,15 +2880,15 @@ Rectangle {
                     visible: stationaryPage.notFound
                     width: stationaryPage.pageWidth; height: notFoundText.height + 12
                     radius: 4
-                    color: theme.pick("#FFFEF5", "#4C4400", "#000000")
-                    FluentIcon { x: 12; y: 8; name: "warning-20"; size: 12; color: theme.pick("#817400", "#FEF7B2", "#FFFFFF") }
+                    color: root.th.pick("#FFFEF5", "#4C4400", "#000000")
+                    FluentIcon { x: 12; y: 8; name: "warning-20"; size: 12; color: root.th.pick("#817400", "#FEF7B2", "#FFFFFF") }
                     Text {
                         id: notFoundText
                         x: 32; y: 6; width: parent.width - 44
                         text: qsTr("The previously saved building could not be found. It may have been removed or is no longer accessible. Please select a new building.")
                         wrapMode: Text.Wrap
-                        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                        color: root.th.text
                     }
                     Accessible.role: Accessible.StaticText
                     Accessible.name: notFoundText.text
@@ -2878,8 +2897,8 @@ Rectangle {
                 Text {
                     visible: !stationaryPage.loading
                     text: qsTr("Permanent device building")
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    color: root.th.text
                 }
                 SettingsParts.Gap { visible: !stationaryPage.loading; size: 15 }
                 Row {
@@ -2888,28 +2907,28 @@ Rectangle {
                     Rectangle {
                         id: buildingBox
                         width: 300; height: 32; radius: 4
-                        color: theme.surface
-                        border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                        Rectangle { anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33; height: buildingField.activeFocus ? 2 : 0.67; radius: 1; color: buildingField.activeFocus ? theme.brand : theme.pick("#575757", "#ADADAD", "#000000") }
+                        color: root.th.surface
+                        border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+                        Rectangle { anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33; height: buildingField.activeFocus ? 2 : root.th.tableBorder; radius: 1; color: buildingField.activeFocus ? root.th.brand : root.th.pick("#575757", "#ADADAD", "#000000") }
                         TextInput {
                             id: buildingField
                             x: 8.67; width: 264.7 - 8; anchors.verticalCenter: parent.verticalCenter
-                            font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
+                            font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
                             onTextEdited: { stationaryPage.query = text; if (!buildingList.opened) buildingList.open() }
-                            Text { visible: !buildingField.text; text: qsTr("Find a building"); font: buildingField.font; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
+                            Text { visible: !buildingField.text; text: qsTr("Find a building"); font: buildingField.font; color: root.th.pick("#707070", "#ADADAD", "#FFFFFF") }
                             Keys.onEscapePressed: buildingList.close()
                             Keys.onDownPressed: if (!buildingList.opened) buildingList.open()
                             Accessible.role: Accessible.ComboBox
                             Accessible.name: qsTr("Permanent device building")
                         }
-                        FluentIcon { x: 269.3; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textSecondary }
+                        FluentIcon { x: 269.3; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: root.th.textSecondary }
                         TapHandler { onTapped: { buildingField.forceActiveFocus(); if (buildingList.opened) buildingList.close(); else buildingList.open() } }
                         Popup {
                             id: buildingList
                             x: buildingBox.width + 2; y: -4; width: 300; padding: 4
                             height: Math.min(implicitHeight, root.height * 0.8)
                             closePolicy: Popup.CloseOnPressOutsideParent | Popup.CloseOnEscape
-                            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                            background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
                             // Opening clears the search (Teams' onOpenChange).
                             onAboutToShow: { stationaryPage.query = ""; stationaryPage.showText() }
                             onClosed: stationaryPage.showText()
@@ -2927,7 +2946,7 @@ Rectangle {
                                     Item {
                                         visible: buildingList.suggested.length === 0 && buildingList.all.length === 0
                                         width: 292; height: 32
-                                        Text { x: 28; anchors.verticalCenter: parent.verticalCenter; text: qsTr("No buildings found"); font.family: theme.font; font.pixelSize: 14; color: theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
+                                        Text { x: 28; anchors.verticalCenter: parent.verticalCenter; text: qsTr("No buildings found"); font.family: root.th.font; font.pixelSize: 14; color: root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
                                         Accessible.role: Accessible.ListItem
                                         Accessible.name: qsTr("No buildings found")
                                     }
@@ -2957,9 +2976,9 @@ Rectangle {
                         id: deleteButton
                         visible: !!stationaryPage.chosen
                         width: deleteText.implicitWidth + 26; height: 32; radius: 4
-                        color: dTap.pressed ? theme.pick("#E0E0E0", "#2E2E2E", "#1AEBFF") : dHover.hovered ? theme.pick("#F5F5F5", "#383838", "#1AEBFF") : theme.pick("#FFFFFF", "#292929", "#000000")
-                        border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
-                        Text { id: deleteText; anchors.centerIn: parent; text: qsTr("Delete", "settings:k77lelyx4"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(deleteButton, dHover.hovered ? theme.pick("#242424", "#FFFFFF", "#000000") : theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+                        color: dTap.pressed ? root.th.pick("#E0E0E0", "#2E2E2E", "#1AEBFF") : dHover.hovered ? root.th.pick("#F5F5F5", "#383838", "#1AEBFF") : root.th.pick("#FFFFFF", "#292929", "#000000")
+                        border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
+                        Text { id: deleteText; anchors.centerIn: parent; text: qsTr("Delete", "settings:k77lelyx4"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(deleteButton, dHover.hovered ? root.th.pick("#242424", "#FFFFFF", "#000000") : root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                         HoverHandler { id: dHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { id: dTap; onTapped: stationaryPage.remove() }
                         activeFocusOnTab: visible
@@ -2994,7 +3013,7 @@ Rectangle {
                     visible: root.page === "privacy" && !root.subPage && root.personal
                     icon: modelData.icon; title: modelData.title
                     subtitle: modelData.subtitle + " <a href=\"https://aka.ms/AAw0cm7\">" + qsTr("Learn more") + "</a>"
-                    onLinkActivated: l => backend.openExternal(l)
+                    onLinkActivated: l => Backends.core.openExternal(l)
                     bodyGap: 10.6
                     OutlineDropdown {
                         readonly property real trailingGap: 0
@@ -3043,13 +3062,13 @@ Rectangle {
                 icon: "mo-copilot"; title: qsTr("Delete Copilot activity history")
                 textWidth: 433.4
                 subtitleFormat: Text.RichText
-                subtitle: qsTr("You can delete your history in your Microsoft account.") + " <a href=\"learn\" style=\"color:" + theme.brandForeground1 + ";text-decoration:none\">" + qsTr("Learn how to delete Copilot activity history") + "</a>"
-                onLinkActivated: backend.openExternal(window.copilotState.deleteHistoryLearnUrl)
+                subtitle: qsTr("You can delete your history in your Microsoft account.") + " <a href=\"learn\" style=\"color:" + root.th.brandForeground1 + ";text-decoration:none\">" + qsTr("Learn how to delete Copilot activity history") + "</a>"
+                onLinkActivated: Backends.core.openExternal(window.copilotState.deleteHistoryLearnUrl)
                 trailing: Component {
                     SettingsParts.Button {
                         icon: "open-20"
                         label: qsTr("Open Copilot activity history")
-                        onClicked: backend.openExternal(window.copilotState.deleteHistoryUrl)
+                        onClicked: Backends.core.openExternal(window.copilotState.deleteHistoryUrl)
                     }
                 }
             }
@@ -3064,12 +3083,12 @@ Rectangle {
                 SettingsParts.CheckRow {
                     id: cqfRow
                     readonly property bool surveysOn: root.prop("userEnableSurveysNotification", [], "true") !== "false"
-                    property bool optedIn: settingsBackend.setting("callQualitySurvey") === "true"
+                    property bool optedIn: Backends.settings.setting("callQualitySurvey") === "true"
                     label: qsTr("Ask me about call quality after calls")
                     sublabel: qsTr("OST asks after some calls, and the network indicator asks whether it was accurate. If a call had issues, or the indicator was wrong, Report a problem opens with the technical details (no one's name) for you to post as a public issue on GitHub.")
                     usable: surveysOn && !root.locked("callQualitySurvey")
                     checked: optedIn && surveysOn
-                    onToggled: on => { settingsBackend.setSetting("callQualitySurvey", on ? "true" : "false"); optedIn = on }
+                    onToggled: on => { Backends.settings.setSetting("callQualitySurvey", on ? "true" : "false"); optedIn = on }
                 }
                 SettingsParts.Managed { indent: 28; visible: root.locked("callQualitySurvey") }
             }
@@ -3077,7 +3096,7 @@ Rectangle {
                 visible: root.page === "privacy" && !root.subPage
                 icon: "video-person-off-20"; title: qsTr("Turn off my camera and mic when my screen locks")
                 subtitle: qsTr("If your screen locks due to inactivity while you're in a meeting, your camera, mic, and screensharing will automatically turn off. Restart OST to apply this setting.")
-                trailing: Component { SettingsParts.Toggle { on: settingsBackend.setting("turnOffMediaOnDeviceLock") === "true"; accessibleName: qsTr("Turn off my camera and mic when my screen locks"); onToggled: v => { settingsBackend.setSetting("turnOffMediaOnDeviceLock", v ? "true" : "false"); on = v } } }
+                trailing: Component { SettingsParts.Toggle { on: Backends.settings.setting("turnOffMediaOnDeviceLock") === "true"; accessibleName: qsTr("Turn off my camera and mic when my screen locks"); onToggled: v => { Backends.settings.setSetting("turnOffMediaOnDeviceLock", v ? "true" : "false"); on = v } } }
             }
             // Teams' "View Diagnostic Data" (settings-app FF/RF, measured on
             // winpc 2026-11-19): Manage opens Privacy › Diagnostic data
@@ -3098,21 +3117,21 @@ Rectangle {
                 x: 0; topPadding: 0
                 width: 790
                 spacing: 0
-                readonly property var st: callBackend.ddvJson ? JSON.parse(callBackend.ddvJson) : ({})
-                onVisibleChanged: if (visible) backend.loadDdv()
-                Text { width: parent.width; text: qsTr("View Diagnostic Data"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                readonly property var st: Backends.call.ddvJson ? JSON.parse(Backends.call.ddvJson) : ({})
+                onVisibleChanged: if (visible) Backends.core.loadDdv()
+                Text { width: parent.width; text: qsTr("View Diagnostic Data"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                 Item { width: 1; height: 15 }
-                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("To view diagnostic data associated with this app, connect to a Windows device running Diagnostic Data Viewer and enter the connection string below. The app will disconnect after 24 hours."); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("To view diagnostic data associated with this app, connect to a Windows device running Diagnostic Data Viewer and enter the connection string below. The app will disconnect after 24 hours."); font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                 Item { width: 1; height: 8 }
-                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Note: OST sends data to Diagnostic Data Viewer over HTTP only on this device (a connection string such as 127.0.0.1:7070). For a viewer on another device, enter an https:// address, or forward a port to it over SSH and connect to that port on 127.0.0.1."); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Note: OST sends data to Diagnostic Data Viewer over HTTP only on this device (a connection string such as 127.0.0.1:7070). For a viewer on another device, enter an https:// address, or forward a port to it over SSH and connect to that port on 127.0.0.1."); font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                 Item { width: 1; height: 8 }
                 Text {
                     text: qsTr("Learn More")
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                     font.underline: ddvLink.hovered
-                    color: theme.brandForeground1
+                    color: root.th.brandForeground1
                     HoverHandler { id: ddvLink; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.openExternal("https://support.microsoft.com/office/using-the-diagnostic-data-viewer-with-office-cf761ce9-d805-4c60-a339-4e07f3182855") }
+                    TapHandler { onTapped: Backends.core.openExternal("https://support.microsoft.com/office/using-the-diagnostic-data-viewer-with-office-cf761ce9-d805-4c60-a339-4e07f3182855") }
                     Accessible.role: Accessible.Link
                     Accessible.name: text
                 }
@@ -3125,16 +3144,16 @@ Rectangle {
                             on: ddvPage.st.enabled === true
                         usable: root.orgPolicy.feedback !== false
                         accessibleName: qsTr("Enable data viewing")
-                        onToggled: v => backend.setDdvEnabled(v)
+                        onToggled: v => Backends.core.setDdvEnabled(v)
                     }
-                    Text { x: 56; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Enable data viewing"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { x: 56; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Enable data viewing"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: root.th.text }
                 }
                 SettingsParts.Managed { visible: root.orgPolicy.feedback === false }
                 Item { visible: ddvPage.st.enabled === true; width: 1; height: 15 }
                 Text {
                     visible: ddvPage.st.enabled === true
                     text: qsTr("Diagnostic data viewer connection string")
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                 }
                 Item { visible: ddvPage.st.enabled === true; width: 1; height: 8 }
                 Row {
@@ -3142,16 +3161,16 @@ Rectangle {
                     spacing: 10
                     Rectangle {
                         width: 325; height: 31.33; radius: 4
-                        color: theme.pick("#F0F0F0", "#0A0A0A", "#000000")
-                        border.color: theme.highContrast ? "#FFFFFF" : "transparent"; border.width: 0.67
-                        Rectangle { visible: ddvField.activeFocus; anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 2; color: theme.brand }
+                        color: root.th.pick("#F0F0F0", "#0A0A0A", "#000000")
+                        border.color: root.th.highContrast ? "#FFFFFF" : "transparent"; border.width: 0.67
+                        Rectangle { visible: ddvField.activeFocus; anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 2; color: root.th.brand }
                         TextInput {
                             id: ddvField
                             x: 12; width: parent.width - 44; anchors.verticalCenter: parent.verticalCenter
                             text: ddvPage.st.connectionString || ""
-                            font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
+                            font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
                             selectByMouse: true
-                            onAccepted: backend.connectDdv(text.trim())
+                            onAccepted: Backends.core.connectDdv(text.trim())
                             Accessible.role: Accessible.EditableText
                             Accessible.name: qsTr("Diagnostic data viewer connection string")
                         }
@@ -3161,10 +3180,10 @@ Rectangle {
                             visible: ddvPage.st.state === "connected" || ddvPage.st.state === "failed"
                             anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
                             name: ddvPage.st.state === "connected" ? "checkmark-circle-20" : "error-circle-20"; size: 20
-                            color: ddvPage.st.state === "connected" ? theme.pick("#107C10", "#54B054", "#3FF23F") : theme.pick("#BC2F32", "#E37D80", "#FFFF00")
+                            color: ddvPage.st.state === "connected" ? root.th.pick("#107C10", "#54B054", "#3FF23F") : root.th.pick("#BC2F32", "#E37D80", "#FFFF00")
                         }
                     }
-                    SettingsParts.Button { primary: true; label: qsTr("Connect"); height: 32; onClicked: backend.connectDdv(ddvField.text.trim()) }
+                    SettingsParts.Button { primary: true; label: qsTr("Connect"); height: 32; onClicked: Backends.core.connectDdv(ddvField.text.trim()) }
                 }
                 Item { visible: ddvPage.st.enabled === true && !!ddvPage.st.state && ddvPage.st.state !== "idle"; width: 1; height: 8 }
                 Text {
@@ -3173,8 +3192,8 @@ Rectangle {
                     text: ddvPage.st.state === "connecting" ? qsTr("Attempting to establish connection...")
                         : ddvPage.st.state === "connected" ? qsTr("Connection established")
                         : qsTr("Couldn't connect. Double check the connection string is correct (this device's address, or an https:// address) and that Diagnostic Data Viewer is running on the device you're connecting to, then try again.")
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: ddvPage.st.state === "failed" ? theme.pick("#BC2F32", "#E37D80", "#FFFF00") : theme.text
+                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    color: ddvPage.st.state === "failed" ? root.th.pick("#BC2F32", "#E37D80", "#FFFF00") : root.th.text
                     Accessible.role: ddvPage.st.state === "failed" ? Accessible.AlertMessage : Accessible.StaticText
                     Accessible.name: text
                 }
@@ -3183,7 +3202,7 @@ Rectangle {
                 visible: root.page === "privacy" && !root.subPage
                 icon: "data-area-20"; title: qsTr("Extended diagnostics data")
                 subtitle: qsTr("Enable the application to store a larger duration of diagnostics data for debugging purposes.")
-                trailing: Component { SettingsParts.Toggle { on: settingsBackend.setting("shouldPersistLogsIntoIDB") === "true"; usable: !root.locked("shouldPersistLogsIntoIDB"); accessibleName: qsTr("Extended diagnostics data"); onToggled: v => { settingsBackend.setSetting("shouldPersistLogsIntoIDB", v ? "true" : "false"); on = v } } }
+                trailing: Component { SettingsParts.Toggle { on: Backends.settings.setting("shouldPersistLogsIntoIDB") === "true"; usable: !root.locked("shouldPersistLogsIntoIDB"); accessibleName: qsTr("Extended diagnostics data"); onToggled: v => { Backends.settings.setSetting("shouldPersistLogsIntoIDB", v ? "true" : "false"); on = v } } }
                 SettingsParts.Managed { visible: root.locked("shouldPersistLogsIntoIDB") }
             }
             SettingsParts.Card {
@@ -3199,7 +3218,7 @@ Rectangle {
                 visible: root.page === "privacy" && !root.subPage && !root.personal
                 icon: "call-20"; title: qsTr("End-to-end encrypted calls")
                 subtitle: qsTr("One-on-one OST calls are end-to-end encrypted if both participants turn on this setting. Some features won't be available, including recording and transcription. %1").arg("<a href=\"https://go.microsoft.com/fwlink/?linkid=2174740\">" + qsTr("Learn more") + "</a>")
-                onLinkActivated: l => backend.openExternal(l)
+                onLinkActivated: l => Backends.core.openExternal(l)
                 trailing: Component { SettingsParts.Toggle { on: root.mt.useEndToEndEncryption === true; usable: root.mt.e2eeAllowedByAdmin === true; accessibleName: qsTr("End-to-end encrypted calls"); onToggled: v => root.setMt("useEndToEndEncryption", v) } }
             }
             // Teams free's "Your profile": which of your addresses your
@@ -3214,7 +3233,7 @@ Rectangle {
                 visible: root.page === "privacy" && !root.subPage
                 icon: "image-sparkle-20"; title: qsTr("Optional connected experiences")
                 subtitle: qsTr("Enhance your OST experience with cloud-backed services, including Giphy, URL Preview, and more.") + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2295907\">" + qsTr("Learn More") + "</a><br><a href=\"https://privacy.microsoft.com/privacystatement\">" + qsTr("Microsoft Privacy Statement") + "</a>"
-                onLinkActivated: l => backend.openExternal(l)
+                onLinkActivated: l => Backends.core.openExternal(l)
                 trailing: Component { SettingsParts.Toggle { on: root.prop("controllerConnectedServicesEnabled", [], "true") !== "false"; usable: !root.accountLocked("controllerConnectedServicesEnabled"); accessibleName: qsTr("Optional connected experiences"); onToggled: v => root.setProp("controllerConnectedServicesEnabled", "", v ? "true" : "false") } }
                 SettingsParts.Managed { visible: root.accountLocked("controllerConnectedServicesEnabled") }
             }
@@ -3229,8 +3248,8 @@ Rectangle {
                 visible: root.page === "privacy" && !root.subPage && root.personal
                 icon: "document-search-20"; title: qsTr("Experiences that analyze your content")
                 subtitle: qsTr("Allow Teams to analyze your content to help you create, communicate, and collaborate more effectively.") + " <a href=\"https://go.microsoft.com/fwlink/?LinkId=2379710\">" + qsTr("Learn More") + "</a>"
-                onLinkActivated: l => backend.openExternal(l)
-                trailing: Component { SettingsParts.Toggle { on: root.pers.analyzeContent !== false; accessibleName: qsTr("Experiences that analyze your content"); onToggled: v => settingsBackend.changeSetting("personal", "analyzeContent", JSON.stringify({ on: v })) } }
+                onLinkActivated: l => Backends.core.openExternal(l)
+                trailing: Component { SettingsParts.Toggle { on: root.pers.analyzeContent !== false; accessibleName: qsTr("Experiences that analyze your content"); onToggled: v => Backends.settings.changeSetting("personal", "analyzeContent", JSON.stringify({ on: v })) } }
             }
             // Privacy › Manage how people can find you: your name and each
             // address, searchable or not (turning one off asks first, as
@@ -3239,7 +3258,7 @@ Rectangle {
                 visible: root.page === "privacy" && root.subPage === "findMe"
                 width: parent.width; wrapMode: Text.Wrap
                 text: qsTr("Adjust your discoverability settings to control who can find you in Teams, and which contact details can be used.")
-                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
             }
             SettingsParts.Card {
                 id: findMeCard
@@ -3247,9 +3266,9 @@ Rectangle {
                 readonly property var me: root.pers.me || ({})
                 icon: "person-search-20"; title: qsTr("Your contact details")
                 SettingsParts.SwitchRow {
-                    label: findMeCard.me.displayName || backend.userName
+                    label: findMeCard.me.displayName || Backends.core.userName
                     on: findMeCard.me.searchableByProfile !== false
-                    onToggled: v => { if (v) settingsBackend.changeSetting("personal", "nameSearchable", JSON.stringify({ on: true })); else hideAsk.ask(qsTr("Are you sure you want to hide your name and contact details from search? This means people you haven't chatted with won't be able to find or message you in Teams."), "nameSearchable", {}) }
+                    onToggled: v => { if (v) Backends.settings.changeSetting("personal", "nameSearchable", JSON.stringify({ on: true })); else hideAsk.ask(qsTr("Are you sure you want to hide your name and contact details from search? This means people you haven't chatted with won't be able to find or message you in Teams."), "nameSearchable", {}) }
                 }
                 Repeater {
                     model: findMeCard.me.emails || []
@@ -3257,16 +3276,16 @@ Rectangle {
                         required property var modelData
                         label: modelData.address
                             on: !!modelData.searchable
-                        onToggled: v => { if (v) settingsBackend.changeSetting("personal", "emailSearchable", JSON.stringify({ address: modelData.address, on: true })); else hideAsk.ask(qsTr("People will not be able to find you on Teams using %1").arg(modelData.address), "emailSearchable", { address: modelData.address }) }
+                        onToggled: v => { if (v) Backends.settings.changeSetting("personal", "emailSearchable", JSON.stringify({ address: modelData.address, on: true })); else hideAsk.ask(qsTr("People will not be able to find you on Teams using %1").arg(modelData.address), "emailSearchable", { address: modelData.address }) }
                     }
                 }
             }
             Text {
                 visible: root.page === "privacy" && root.subPage === "findMe"
                 text: qsTr("Discover more ways for people to find you and get in touch.") + " <a href=\"https://aka.ms/AAw0cm7\">" + qsTr("Learn more") + "</a>"
-                textFormat: Text.StyledText; linkColor: theme.brandForeground1
-                onLinkActivated: l => backend.openExternal(l)
-                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                textFormat: Text.StyledText; linkColor: root.th.brandForeground1
+                onLinkActivated: l => Backends.core.openExternal(l)
+                font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             }
             ConfirmDialog {
@@ -3275,7 +3294,7 @@ Rectangle {
                 property var extra: ({})
                 function ask(text, kind, more) { body = text; what = kind; extra = more; open() }
                 title: qsTr("Hide from search"); confirmText: qsTr("Confirm")
-                onConfirmed: settingsBackend.changeSetting("personal", what, JSON.stringify(Object.assign({ on: false }, extra)))
+                onConfirmed: Backends.settings.changeSetting("personal", what, JSON.stringify(Object.assign({ on: false }, extra)))
                 // (the switch shows the saved state again on Cancel)
                 onCancelled: root.settingsChanged()
             }
@@ -3285,24 +3304,25 @@ Rectangle {
                 visible: root.page === "privacy" && root.subPage === "profile"
                 width: parent.width; wrapMode: Text.Wrap
                 text: qsTr("Your profile card shows other ways people can get in contact with you. To receive calendar invites, your email must be shown on your profile card.")
-                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
             }
             Repeater {
                 model: root.page === "privacy" && root.subPage === "profile" ? ((root.pers.me || {}).emails || []) : []
                 Item {
+                    id: emailRow
                     required property var modelData
                     width: parent.width; height: 40
-                    FluentIcon { x: 20; anchors.verticalCenter: parent.verticalCenter; name: "mail-20"; size: 20; color: theme.text }
-                    Text { x: 54; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.address; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    FluentIcon { x: 20; anchors.verticalCenter: parent.verticalCenter; name: "mail-20"; size: 20; color: root.th.text }
+                    Text { x: 54; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: emailRow.modelData.address; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     OutlineDropdown {
                         x: Math.max(300, Math.min(502, parent.width - width - 8)); anchors.verticalCenter: parent.verticalCenter
                         width: 172; height: 32; filled: true
                         options: [{ label: qsTr("Show") }, { label: qsTr("Hide") }]
-                        current: modelData.visible ? 0 : 1
-                        accessibleName: modelData.address
+                        current: emailRow.modelData.visible ? 0 : 1
+                        accessibleName: emailRow.modelData.address
                         onPicked: i => {
-                            if (i === 0) settingsBackend.changeSetting("personal", "emailVisible", JSON.stringify({ address: modelData.address, on: true }))
-                            else if (modelData.visible) hideEmailAsk.ask(modelData.address)
+                            if (i === 0) Backends.settings.changeSetting("personal", "emailVisible", JSON.stringify({ address: emailRow.modelData.address, on: true }))
+                            else if (emailRow.modelData.visible) hideEmailAsk.ask(emailRow.modelData.address)
                         }
                     }
                 }
@@ -3312,9 +3332,9 @@ Rectangle {
                 width: parent.width; wrapMode: Text.Wrap
                 text: qsTr("You may receive emails from Teams regardless of visibility settings.") + " <a href=\"https://aka.ms/AAw0cm7\">" + qsTr("Learn more") + "</a>"
                     + "<br><br>" + qsTr("Need to add, edit, or delete your contact details?") + " <a href=\"https://account.microsoft.com/profile\">" + qsTr("Visit your Microsoft account") + "</a>"
-                textFormat: Text.StyledText; linkColor: theme.brandForeground1
-                onLinkActivated: l => backend.openExternal(l)
-                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                textFormat: Text.StyledText; linkColor: root.th.brandForeground1
+                onLinkActivated: l => Backends.core.openExternal(l)
+                font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             }
             ConfirmDialog {
@@ -3323,7 +3343,7 @@ Rectangle {
                 function ask(a) { address = a; open() }
                 title: qsTr("Hiding your email"); confirmText: qsTr("Hide my email")
                 body: qsTr("Are you sure you want to hide your email? You won't be able to receive calendar invites without an email address on your profile card.")
-                onConfirmed: settingsBackend.changeSetting("personal", "emailVisible", JSON.stringify({ address: address, on: false }))
+                onConfirmed: Backends.settings.changeSetting("personal", "emailVisible", JSON.stringify({ address: address, on: false }))
                 onCancelled: root.settingsChanged()
             }
 
@@ -3347,19 +3367,20 @@ Rectangle {
                 text: qsTr("Blocking a user prevents you from seeing their messages. They will still be able to see any content you send in a group with them, including messages, files.")
                     + "<br><br>" + ((root.pers.blocked || []).length ? "" : qsTr("When you block people, you'll see them listed below."))
                 textFormat: Text.StyledText
-                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
             }
             Repeater {
                 model: root.page === "people" && root.subPage === "tflBlocked" ? (root.pers.blocked || []) : []
                 Item {
+                    id: blockedRow
                     required property var modelData
                     width: parent.width; height: 48
-                    Avatar { x: 0; anchors.verticalCenter: parent.verticalCenter; size: 32; name: modelData.name || modelData.mri }
-                    Text { x: 44; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.name || modelData.mri; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Avatar { x: 0; anchors.verticalCenter: parent.verticalCenter; size: 32; name: blockedRow.modelData.name || blockedRow.modelData.mri }
+                    Text { x: 44; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: blockedRow.modelData.name || blockedRow.modelData.mri; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     SettingsParts.Button {
                         x: Math.min(parent.width, 700) - width; anchors.verticalCenter: parent.verticalCenter
                         label: qsTr("Unblock")
-                        onClicked: settingsBackend.changeSetting("personal", "unblock", JSON.stringify({ mri: modelData.mri }))
+                        onClicked: Backends.settings.changeSetting("personal", "unblock", JSON.stringify({ mri: blockedRow.modelData.mri }))
                     }
                 }
             }
@@ -3384,9 +3405,9 @@ Rectangle {
                     spacing: 0
                     Text {
                         text: "<b>" + qsTr("Choose where you'd like to sync your contacts from.") + "</b> <a href=\"https://go.microsoft.com/fwlink/?linkid=2171816\"><b>" + qsTr("Learn more") + "</b></a>"
-                        textFormat: Text.StyledText; linkColor: theme.brandForeground1
-                        onLinkActivated: l => backend.openExternal(l)
-                        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                        textFormat: Text.StyledText; linkColor: root.th.brandForeground1
+                        onLinkActivated: l => Backends.core.openExternal(l)
+                        font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                         HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     }
                     Item { width: 1; height: 16 }
@@ -3407,7 +3428,7 @@ Rectangle {
                     Item { width: 1; height: 16; visible: syncPage.syncedList.length > 0 }
                     Text {
                         visible: syncPage.syncedList.length > 0
-                        text: qsTr("Already synced"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                        text: qsTr("Already synced"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                     }
                     Repeater {
                         model: syncPage.syncedList
@@ -3422,18 +3443,18 @@ Rectangle {
                     Text {
                         width: parent.width; wrapMode: Text.Wrap
                         text: qsTr("If you change your mind at any time, you can turn off contact syncing. All synced contacts will be removed except some synced phone contacts that are present on Teams.") + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2115456\">" + qsTr("How can I export contacts?") + "</a>"
-                        textFormat: Text.StyledText; linkColor: theme.brandForeground1
-                        onLinkActivated: l => backend.openExternal(l)
-                        font.family: theme.font; font.pixelSize: 12; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                        textFormat: Text.StyledText; linkColor: root.th.brandForeground1
+                        onLinkActivated: l => Backends.core.openExternal(l)
+                        font.family: root.th.font; font.pixelSize: 12; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                         HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     }
                     Item { width: 1; height: 15 }
                     Text {
                         width: parent.width; wrapMode: Text.Wrap
                         text: qsTr("Contact sync from Google Contacts and Skype is no longer supported.") + " <a href=\"https://aka.ms/ContactSyncTeamsForLife\">" + qsTr("Learn more.") + "</a>"
-                        textFormat: Text.StyledText; linkColor: theme.brandForeground1
-                        onLinkActivated: l => backend.openExternal(l)
-                        font.family: theme.font; font.pixelSize: 12; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                        textFormat: Text.StyledText; linkColor: root.th.brandForeground1
+                        onLinkActivated: l => Backends.core.openExternal(l)
+                        font.family: root.th.font; font.pixelSize: 12; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                         HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     }
                 }
@@ -3446,8 +3467,8 @@ Rectangle {
                 visible: root.page === "plans"
                 width: parent.width
                 license: root.pers.license || ({})
-                onUpgrade: backend.openExternal(window.plansUrl)
-                onVerify: settingsBackend.changeSetting("personal", "verify", "{}")
+                onUpgrade: Backends.core.openExternal(window.plansUrl)
+                onVerify: Backends.settings.changeSetting("personal", "verify", "{}")
             }
 
             // ---- Teams Insider (a personal account): Join or Leave ----
@@ -3461,31 +3482,31 @@ Rectangle {
                     width: parent.width; y: 20
                     spacing: 0
                     Image { anchors.horizontalCenter: parent.horizontalCenter; width: 256; height: 256; sourceSize: Qt.size(256, 256); asynchronous: true
-                        source: { backend.emoticonsVersion; return backend.picture("https://tflteams.public.onecdn.static.microsoft/evergreen-assets/illustrations/webp/256/eye-dev-l-standard-256x256.webp") } }
+                        source: { Backends.core.emoticonsVersion; return Backends.core.picture("https://tflteams.public.onecdn.static.microsoft/evergreen-assets/illustrations/webp/256/eye-dev-l-standard-256x256.webp") } }
                     Item { width: 1; height: 14 }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: insiderPage.joined ? qsTr("You're a Teams Insider") : qsTr("Get access to updates before everyone else"); font.family: theme.font; font.pixelSize: 18; font.bold: true; lineHeight: 24; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: insiderPage.joined ? qsTr("You're a Teams Insider") : qsTr("Get access to updates before everyone else"); font.family: root.th.font; font.pixelSize: 18; font.bold: true; lineHeight: 24; lineHeightMode: Text.FixedHeight; color: root.th.text }
                     Item { width: 1; height: 13 }
                     Text {
                         width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                         text: qsTr("Join the Teams Insider program to get exclusive access to new features and updates before they reach the general public. You'll have the opportunity to give feedback and help shape the future of Teams.") + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2249448\">" + qsTr("Learn more about Teams Insider") + "</a>"
-                        textFormat: Text.StyledText; linkColor: theme.brandForeground1
-                        onLinkActivated: l => backend.openExternal(l)
-                        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                        textFormat: Text.StyledText; linkColor: root.th.brandForeground1
+                        onLinkActivated: l => Backends.core.openExternal(l)
+                        font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                     }
                     Item { width: 1; height: 13 }
                     SettingsParts.Button {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: 136; primary: !insiderPage.joined
                         label: insiderPage.joined ? qsTr("Leave") : qsTr("Join")
-                        onClicked: settingsBackend.changeSetting("personal", "insider", JSON.stringify({ on: !insiderPage.joined }))
+                        onClicked: Backends.settings.changeSetting("personal", "insider", JSON.stringify({ on: !insiderPage.joined }))
                     }
                     Item { width: 1; height: 54 }
                     Text {
                         width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                         text: qsTr("You can leave the Insider program at any time. Previews are provided \"as is\" , \"with all faults\" and \"as available\". Your use of this preview version is subject to the Microsoft Teams Insider Program") + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2187514\">" + qsTr("Terms and Conditions.") + "</a>"
-                        textFormat: Text.StyledText; linkColor: theme.brandForeground1
-                        onLinkActivated: l => backend.openExternal(l)
-                        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text
+                        textFormat: Text.StyledText; linkColor: root.th.brandForeground1
+                        onLinkActivated: l => Backends.core.openExternal(l)
+                        font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.text
                     }
                 }
             }
@@ -3544,12 +3565,12 @@ Rectangle {
                 visible: root.page === "accessibility" && root.subPage === "interpreters"
                 width: 600
                 readonly property var mris: { const v = root.prop("callAccessibilitySettings", ["selectedDHHInterpreters"], []); return Array.isArray(v) ? v : [] }
-                readonly property var names: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
-                onVisibleChanged: if (visible && mris.length) backend.resolveNames(JSON.stringify(mris))
+                readonly property var names: Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({})
+                onVisibleChanged: if (visible && mris.length) Backends.core.resolveNames(JSON.stringify(mris))
                 function save(list) { root.setProp("callAccessibilitySettings", "selectedDHHInterpreters", list) }
-                Text { height: 26; text: qsTr("Add someone as an interpreter"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 26; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                Text { height: 26; text: qsTr("Add someone as an interpreter"); font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 26; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                 Item { width: 1; height: 10 }
-                Text { height: 17; text: qsTr("Please choose the interpreters for your meetings."); font.family: theme.font; font.pointSize: 8.75 /* Teams: 11.67 px */; color: theme.text }
+                Text { height: 17; text: qsTr("Please choose the interpreters for your meetings."); font.family: root.th.font; font.pointSize: 8.75 /* Teams: 11.67 px */; color: root.th.text }
                 Item { width: 1; height: 9.3 }
                 VoicemailTransferPicker {
                     width: 600
@@ -3557,9 +3578,9 @@ Rectangle {
                     accessibleName: qsTr("Type a name or email address to add someone as an interpreter")
                     phoneSuggestions: false
                     exclude: interpretersPage.mris
-                    people: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.items || [] }
-                    peopleQuery: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.query || "" }
-                    onSearch: q => chatBackend.newChatPeople(q)
+                    people: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.items || [] }
+                    peopleQuery: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.query || "" }
+                    onSearch: q => Backends.chat.newChatPeople(q)
                     onPicked: (mri, oid, name) => { if (interpretersPage.mris.indexOf(mri) < 0) interpretersPage.save(interpretersPage.mris.concat([mri])) }
                 }
                 Repeater {
@@ -3570,20 +3591,20 @@ Rectangle {
                         width: 600; height: 48
                         readonly property string name: interpretersPage.names[modelData] || ""
                         Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: irow.name || "?"; photoId: irow.modelData.replace(/^8:orgid:/, "") }
-                        Text { x: 52; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 100; elide: Text.ElideRight; textFormat: Text.PlainText; text: irow.name || irow.modelData; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { x: 52; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 100; elide: Text.ElideRight; textFormat: Text.PlainText; text: irow.name || irow.modelData; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                         Rectangle {
                             id: irm
                             anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter
                             width: 32; height: 32; radius: 4
-                            color: irmHover.hovered ? theme.menuHover : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(irm, theme.textStrong) }
+                            color: irmHover.hovered ? root.th.menuHover : "transparent"
+                            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(irm, root.th.textStrong) }
                             HoverHandler { id: irmHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: interpretersPage.save(interpretersPage.mris.filter(m => m !== irow.modelData)) }
                             ToolTip {
                                 visible: irmHover.hovered; delay: 500
                                 y: -height - 4; padding: 8
                                 background: FluentSurface { depth: 16; radius: 4 }
-                                contentItem: Text { text: qsTr("Remove as signer"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                                contentItem: Text { text: qsTr("Remove as signer"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
                             }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Remove %1 from signers list").arg(irow.name || irow.modelData)
@@ -3617,7 +3638,7 @@ Rectangle {
                 visible: root.page === "accessibility" && !root.subPage
                 icon: "mic-off-20"; title: qsTr("Muted notification")
                 subtitle: qsTr("Show the 'You're muted' notification when audio is detected while your microphone is off.")
-                trailing: Component { SettingsParts.Toggle { on: settingsBackend.setting("showMutedNotice") !== "false"; accessibleName: qsTr("Muted notification"); onToggled: v => { settingsBackend.setSetting("showMutedNotice", v ? "true" : "false"); on = v; if (callWindow) callWindow.showMutedNotice = v } } }
+                trailing: Component { SettingsParts.Toggle { on: Backends.settings.setting("showMutedNotice") !== "false"; accessibleName: qsTr("Muted notification"); onToggled: v => { Backends.settings.setSetting("showMutedNotice", v ? "true" : "false"); on = v; if (callWindow) callWindow.showMutedNotice = v } } }
             }
             // Teams' "Turn on single pointer controls" (measured on winpc
             // 2026-11-16, after Muted notification; clientPreferences
@@ -3628,7 +3649,7 @@ Rectangle {
                 visible: root.page === "accessibility" && !root.subPage
                 icon: "hand-point-20"; title: qsTr("Turn on single pointer controls")
                 subtitle: qsTr("Available: Start reordering, an alternate to drag and drop in the chats and channels list.")
-                trailing: Component { SettingsParts.Toggle { on: settingsBackend.setting("singlePointReordering") === "true"; accessibleName: qsTr("Turn on single pointer controls"); onToggled: v => { settingsBackend.setSetting("singlePointReordering", v ? "true" : "false"); on = v; window.singlePointReordering = v } } }
+                trailing: Component { SettingsParts.Toggle { on: Backends.settings.setting("singlePointReordering") === "true"; accessibleName: qsTr("Turn on single pointer controls"); onToggled: v => { Backends.settings.setSetting("singlePointReordering", v ? "true" : "false"); on = v; window.singlePointReordering = v } } }
             }
             // Teams' Teletypewriter (TTY) mode (measured on winpc 2026-11-16:
             // the last card, 93.3 tall, Teams' accessibility glyph, the
@@ -3643,7 +3664,7 @@ Rectangle {
                 property bool changed: false
                 icon: "accessibility-20"; title: qsTr("Teletypewriter (TTY) mode")
                 subtitle: qsTr("Use the TTY mode to communicate using text over the phone. For this to work, you’ll need to connect a TTY device.")
-                trailing: Component { SettingsParts.Toggle { on: settingsBackend.setting("ttyMode") === "true"; accessibleName: qsTr("Teletypewriter (TTY) mode"); onToggled: v => { settingsBackend.setSetting("ttyMode", v ? "true" : "false"); on = v; ttyCard.changed = true } } }
+                trailing: Component { SettingsParts.Toggle { on: Backends.settings.setting("ttyMode") === "true"; accessibleName: qsTr("Teletypewriter (TTY) mode"); onToggled: v => { Backends.settings.setSetting("ttyMode", v ? "true" : "false"); on = v; ttyCard.changed = true } } }
                 // Measured on winpc 2026-11-17: the glyph 8 left of the
                 // text column, 16 under the subtitle; the text 10 after it;
                 // the card 129.3 tall then.
@@ -3651,12 +3672,12 @@ Rectangle {
                     visible: ttyCard.changed
                     x: -8
                     spacing: 10
-                    FluentIcon { name: "info-20"; size: 20; color: theme.text }
+                    FluentIcon { name: "info-20"; size: 20; color: root.th.text }
                     Text {
                         height: 20; verticalAlignment: Text.AlignVCenter
                         text: qsTr("Changes will be applied for your next call")
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.text
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.th.text
                         Accessible.role: Accessible.AlertMessage
                         Accessible.name: text
                     }
@@ -3679,8 +3700,8 @@ Rectangle {
                 width: parent.width; height: 44
                 verticalAlignment: Text.AlignVCenter
                 text: qsTr("Audio")
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold
+                color: root.th.text
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -3688,7 +3709,7 @@ Rectangle {
                 id: devices
                 visible: root.page === "devices" && !root.subPage
                 icon: "speaker-settings-20"; title: qsTr("Audio settings")
-                readonly property var list: root.page === "devices" ? JSON.parse(callBackend.audioDevices()) : { inputs: [], outputs: [] }
+                readonly property var list: root.page === "devices" ? JSON.parse(Backends.call.audioDevices()) : { inputs: [], outputs: [] }
                 property bool noise: root.local("noiseSuppression", "on") !== "off"
                 SettingsParts.SubHeading { text: qsTr("Speaker", "calling:kp3u3qpn") }
                 SettingsParts.Gap { size: 10.7 }
@@ -3698,7 +3719,7 @@ Rectangle {
                     options: values.map(v => ({ label: v === "default" ? qsTr("Default") : v }))
                     current: Math.max(0, values.indexOf(root.local("speakerDevice", "default")))
                     accessibleName: qsTr("Speaker", "calling:kp3u3qpn")
-                    onPicked: i => settingsBackend.setSetting("speakerDevice", values[i])
+                    onPicked: i => Backends.settings.setSetting("speakerDevice", values[i])
                 }
                 SettingsParts.Gap { size: 30.7 }
                 SettingsParts.SubHeading { text: qsTr("Microphone") }
@@ -3709,14 +3730,14 @@ Rectangle {
                     options: values.map(v => ({ label: v === "default" ? qsTr("Default") : v }))
                     current: Math.max(0, values.indexOf(root.local("micDevice", "default")))
                     accessibleName: qsTr("Microphone")
-                    onPicked: i => settingsBackend.setSetting("micDevice", values[i])
+                    onPicked: i => Backends.settings.setSetting("micDevice", values[i])
                 }
                 SettingsParts.Gap { size: 22 }
                 SettingsParts.SwitchRow {
                     id: agcRow
                     label: qsTr("Automatically adjust mic sensitivity")
                     on: root.local("autoGainControl", "on") !== "off"
-                    onToggled: v => { settingsBackend.setSetting("autoGainControl", v ? "on" : "off"); agcRow.on = v }
+                    onToggled: v => { Backends.settings.setSetting("autoGainControl", v ? "on" : "off"); agcRow.on = v }
                 }
                 // Teams' "Make a test call" (start-echo-bot-call, measured
                 // on winpc 2026-11-16): an outlined button with its glyph,
@@ -3727,11 +3748,11 @@ Rectangle {
                     x: -12
                     icon: "test-call-20"
                     label: qsTr("Make a test call")
-                    enabled: callBackend.callState === "" || callBackend.callState === "ended"
-                    onClicked: callBackend.makeTestCall()
+                    enabled: Backends.call.callState === "" || Backends.call.callState === "ended"
+                    onClicked: Backends.call.makeTestCall()
                 }
                 SettingsParts.Gap { size: 30 }
-                Rectangle { x: -44.3; width: devices.width - 25.4; height: 0.67; color: theme.pick("#F0F0F0", "#3D3D3D", "#000000") }
+                Rectangle { x: -44.3; width: devices.width - 25.4; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000") }
                 // Teams' headset call controls (HID telephony; measured on
                 // winpc 2026-11-17): "Audio device button controls" with
                 // its headset glyph, 30.6 under the divider, and "Transfer
@@ -3748,7 +3769,7 @@ Rectangle {
                 Item {
                     id: hidRow
                     property var status: ({})
-                    function refresh() { try { status = JSON.parse(callBackend.headsetStatus()) } catch (e) { status = {} } }
+                    function refresh() { try { status = JSON.parse(Backends.call.headsetStatus()) } catch (e) { status = {} } }
                     Component.onCompleted: refresh()
                     Timer { running: devices.visible; interval: 1000; repeat: true; onTriggered: hidRow.refresh() }
                     readonly property bool hasControl: !!status.has_control
@@ -3782,11 +3803,11 @@ Rectangle {
                         readonly property bool usable: !hidRow.hasControl
                         anchors.right: parent.right; anchors.rightMargin: 28
                         y: 2.4; width: transferText.implicitWidth + 25.4; height: 31.3; radius: 4
-                        color: !usable ? theme.bgDisabled : tbh.pressed ? theme.menuHover : tbHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
-                        border.color: !usable ? theme.pick("#E0E0E0", "#424242", "#3FF23F") : theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 0.67
-                        Text { id: transferText; anchors.centerIn: parent; text: qsTr("Transfer controls to this app"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: transferBtn.usable ? theme.onFill(transferBtn, theme.text) : theme.disabled }
+                        color: !usable ? root.th.bgDisabled : tbh.pressed ? root.th.menuHover : tbHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : root.th.surface
+                        border.color: !usable ? root.th.pick("#E0E0E0", "#424242", "#3FF23F") : root.th.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 0.67
+                        Text { id: transferText; anchors.centerIn: parent; text: qsTr("Transfer controls to this app"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: transferBtn.usable ? root.th.onFill(transferBtn, root.th.text) : root.th.disabled }
                         HoverHandler { id: tbHover; cursorShape: transferBtn.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                        TapHandler { id: tbh; enabled: transferBtn.usable; onTapped: { callBackend.headsetTakeControl(); hidRow.refresh() } }
+                        TapHandler { id: tbh; enabled: transferBtn.usable; onTapped: { Backends.call.headsetTakeControl(); hidRow.refresh() } }
                         ArrowTip { visible: tbHover.hovered && !transferBtn.usable; tipText: qsTr("This app already responds to buttons on your audio device.") }
                         Accessible.role: Accessible.Button
                         Accessible.name: transferBtn.usable ? qsTr("Transfer controls to this app") : qsTr("This app already responds to buttons on your audio device.")
@@ -3799,29 +3820,29 @@ Rectangle {
                     sublabel: qsTr("The Teams buttons will always work when this app is in use. (Recommended)")
                     centred: true
                     on: root.local("audioDeviceSyncEnabled", "true") !== "false"
-                    onToggled: v => { settingsBackend.setSetting("audioDeviceSyncEnabled", v ? "true" : "false"); syncRow.on = v }
+                    onToggled: v => { Backends.settings.setSetting("audioDeviceSyncEnabled", v ? "true" : "false"); syncRow.on = v }
                 }
                 SettingsParts.Gap { size: 23 }
-                Rectangle { x: -44.3; width: devices.width - 25.4; height: 0.67; color: theme.pick("#F0F0F0", "#3D3D3D", "#000000") }
+                Rectangle { x: -44.3; width: devices.width - 25.4; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000") }
                 // Noise suppression: its title 38.7 under the divider (winpc 2026-11-17).
                 SettingsParts.Gap { size: 30 }
                 SettingsParts.SwitchRow {
                     label: qsTr("Noise suppression")
                     on: devices.noise
-                    onToggled: v => { devices.noise = v; callBackend.setNoiseSuppression(v) }
+                    onToggled: v => { devices.noise = v; Backends.call.setNoiseSuppression(v) }
                 }
                 // Teams' choice (358966 re): Voice isolation needs a voice
                 // profile (Recognition); the choice is kept on the device
                 // (noiseSuppressionMode Pns / Auto) and acted on by OST's
                 // own isolator (calling::voice_isolation, TASK-0181).
-                readonly property var vi: callBackend.voiceIsolationJson ? JSON.parse(callBackend.voiceIsolationJson) : ({})
+                readonly property var vi: Backends.call.voiceIsolationJson ? JSON.parse(Backends.call.voiceIsolationJson) : ({})
                 readonly property bool isolation: vi.profile === true && vi.mode === "Pns"
                 SettingsParts.RadioRow {
                     label: qsTr("Background noise only")
                     sublabel: "Enable this to enhance your microphone audio quality by removing background noise."
                     checked: !devices.isolation
                     usable: devices.noise
-                    onPicked: { settingsBackend.setSetting("noiseSuppressionMode", "Auto"); backend.applyVoiceIsolation() }
+                    onPicked: { Backends.settings.setSetting("noiseSuppressionMode", "Auto"); Backends.core.applyVoiceIsolation() }
                 }
                 SettingsParts.Gap { size: 4 }
                 SettingsParts.RadioRow {
@@ -3829,10 +3850,10 @@ Rectangle {
                     sublabel: qsTr("Isolate your voice from background noise and other voices while speaking. Only your voice will be audible.")
                     checked: devices.isolation
                     usable: devices.noise && devices.vi.profile === true
-                    onPicked: { settingsBackend.setSetting("noiseSuppressionMode", "Pns"); backend.applyVoiceIsolation() }
+                    onPicked: { Backends.settings.setSetting("noiseSuppressionMode", "Pns"); Backends.core.applyVoiceIsolation() }
                 }
                 SettingsParts.Gap { size: 24 }
-                Rectangle { x: -44.3; width: devices.width - 25.4; height: 0.67; color: theme.pick("#F0F0F0", "#3D3D3D", "#000000") }
+                Rectangle { x: -44.3; width: devices.width - 25.4; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000") }
                 // Teams' Spatial audio (measured on winpc 2026-11-14: 30.7
                 // under the divider, the switch centred on the title and its
                 // two lines, 30 over the next divider). Off unless turned on
@@ -3849,12 +3870,12 @@ Rectangle {
                     FluentIcon {
                         x: -38; y: 8 + (spatialRow.height - 15 - 20) / 2
                         name: "person-sound-spatial-20"; size: 20
-                        color: theme.text
+                        color: root.th.text
                     }
                     SettingsParts.SwitchRow {
                         id: spatialRow
-                        readonly property bool capable: root.page === "devices" && callBackend.spatialAudioCapable()
-                        readonly property bool inOneToOne: callBackend.callState === "connected" && !(callWindow && callWindow.meeting)
+                        readonly property bool capable: root.page === "devices" && Backends.call.spatialAudioCapable()
+                        readonly property bool inOneToOne: Backends.call.callState === "connected" && !(callWindow && callWindow.meeting)
                         label: qsTr("Spatial audio")
                         sublabel: qsTr("Voices will sound like they're coming from where each person is positioned on your screen. Not yet available with wireless headphones. ") + qsTr("Available with Together mode, Gallery and Speaker view.")
                         link: qsTr("Learn more")
@@ -3862,12 +3883,12 @@ Rectangle {
                         rowHeight: 36
                         usable: capable && !inOneToOne
                         on: usable && root.local("spatialAudio", "false") === "true"
-                        onToggled: v => { settingsBackend.setSetting("spatialAudio", v ? "true" : "false"); on = v }
-                        onLinkActivated: backend.openExternal("https://support.microsoft.com/en-us/office/spatial-audio-in-teams-meetings-547b5f81-1825-4ee1-a1cf-f02e12db4fdb")
+                        onToggled: v => { Backends.settings.setSetting("spatialAudio", v ? "true" : "false"); on = v }
+                        onLinkActivated: Backends.core.openExternal("https://support.microsoft.com/en-us/office/spatial-audio-in-teams-meetings-547b5f81-1825-4ee1-a1cf-f02e12db4fdb")
                     }
                 }
                 SettingsParts.Gap { size: 22.6 }
-                Rectangle { x: -44.3; width: devices.width - 25.4; height: 0.67; color: theme.pick("#F0F0F0", "#3D3D3D", "#000000") }
+                Rectangle { x: -44.3; width: devices.width - 25.4; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000") }
                 SettingsParts.Gap { size: 30 }
                 SettingsParts.SubHeading { text: qsTr("Secondary Ringer") }
                 SettingsParts.Gap { size: 16.7 }
@@ -3877,7 +3898,7 @@ Rectangle {
                     options: values.map(v => ({ label: v === "none" ? qsTr("None") : v }))
                     current: Math.max(0, values.indexOf(root.local("secondaryRinger", "none")))
                     accessibleName: qsTr("Secondary Ringer")
-                    onPicked: i => settingsBackend.setSetting("secondaryRinger", values[i])
+                    onPicked: i => Backends.settings.setSetting("secondaryRinger", values[i])
                 }
                 SettingsParts.Gap { size: 8 }
             }
@@ -3901,8 +3922,8 @@ Rectangle {
                 width: parent.width; height: 44
                 verticalAlignment: Text.AlignVCenter
                 text: qsTr("Video")
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold
+                color: root.th.text
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -3911,6 +3932,8 @@ Rectangle {
                 visible: root.page === "devices" && !root.subPage
                 icon: "video-20"; title: qsTr("Video settings")
                 readonly property bool showing: visible && root.visible
+                /// Green Screen is on and the policy offers it (TASK-0721).
+                readonly property bool greenScreen: videoEffects.greenScreen && videoEffects.greenScreenShown
                 property bool previewing: false
                 property bool picking: false
                 property var cameras: []
@@ -3924,30 +3947,30 @@ Rectangle {
                 function autoCamera() {
                     const chosen = root.local("autoCameraControls", "")
                     if (chosen !== "") return chosen === "true"
-                    return currentCamera !== "" && callBackend.cameraAutoControls(currentCamera) === "true"
+                    return currentCamera !== "" && Backends.call.cameraAutoControls(currentCamera) === "true"
                 }
                 onShowingChanged: {
                     if (showing) {
-                        const d = JSON.parse(callBackend.videoDevices())
+                        const d = JSON.parse(Backends.call.videoDevices())
                         cameras = d.devices || []
                         currentCamera = d.opens || ""
                         videoCard.blocked = videoCard.cameras.length ? "" : d.blocked || ""
-                        previewing = callBackend.callState !== "connected" && cameras.length > 0 && callBackend.setCameraPreview(true)
+                        previewing = Backends.call.callState !== "connected" && cameras.length > 0 && Backends.call.setCameraPreview(true)
                     } else {
-                        if (picking) { picking = false; backend.setGreenScreenPicking(false) }
-                        if (previewing) { previewing = false; callBackend.setCameraPreview(false) }
+                        if (picking) { picking = false; Backends.core.setGreenScreenPicking(false) }
+                        if (previewing) { previewing = false; Backends.call.setCameraPreview(false) }
                     }
                 }
                 // A call takes the camera (Make a test call starts one from
                 // this page, camera on): the preview lets go of it, and
                 // comes back once the call is over.
                 Connections {
-                    target: callBackend
+                    target: Backends.call
                     function onCallStateChanged() {
-                        const inCall = callBackend.callState !== "" && callBackend.callState !== "ended"
-                        if (inCall && videoCard.previewing) { videoCard.previewing = false; callBackend.setCameraPreview(false) }
-                        else if (callBackend.callState === "" && videoCard.showing && !videoCard.previewing && videoCard.cameras.length > 0)
-                            videoCard.previewing = callBackend.setCameraPreview(true)
+                        const inCall = Backends.call.callState !== "" && Backends.call.callState !== "ended"
+                        if (inCall && videoCard.previewing) { videoCard.previewing = false; Backends.call.setCameraPreview(false) }
+                        else if (Backends.call.callState === "" && videoCard.showing && !videoCard.previewing && videoCard.cameras.length > 0)
+                            videoCard.previewing = Backends.call.setCameraPreview(true)
                     }
                 }
                 // No camera yet (the camera portal still asking, or none
@@ -3958,12 +3981,12 @@ Rectangle {
                     interval: 1000; repeat: true
                     running: videoCard.showing && videoCard.cameras.length === 0
                     onTriggered: {
-                        const d = JSON.parse(callBackend.videoDevices())
+                        const d = JSON.parse(Backends.call.videoDevices())
                         videoCard.blocked = (d.devices || []).length ? "" : d.blocked || ""
                         if (!(d.devices || []).length) return
                         videoCard.cameras = d.devices
                         videoCard.currentCamera = d.opens || ""
-                        videoCard.previewing = callBackend.callState !== "connected" && callBackend.setCameraPreview(true)
+                        videoCard.previewing = Backends.call.callState !== "connected" && Backends.call.setCameraPreview(true)
                     }
                 }
                 // A camera plugged in or removed while the page shows: the
@@ -3975,40 +3998,40 @@ Rectangle {
                     interval: 2000; repeat: true
                     running: videoCard.showing && videoCard.cameras.length > 0
                     onTriggered: {
-                        const d = JSON.parse(callBackend.videoDevices())
+                        const d = JSON.parse(Backends.call.videoDevices())
                         const list = d.devices || []
                         if (JSON.stringify(list) !== JSON.stringify(videoCard.cameras) || (d.opens || "") !== videoCard.currentCamera) {
                             videoCard.cameras = list
                             videoCard.currentCamera = d.opens || ""
                         }
                         // (A call being set up or under way has the camera.)
-                        if ((callBackend.callState !== "" && callBackend.callState !== "ended") || !list.length) return
-                        if (videoCard.previewing && !callBackend.cameraPreviewRunning()) {
+                        if ((Backends.call.callState !== "" && Backends.call.callState !== "ended") || !list.length) return
+                        if (videoCard.previewing && !Backends.call.cameraPreviewRunning()) {
                             videoCard.previewing = false
-                            callBackend.setCameraPreview(false)
+                            Backends.call.setCameraPreview(false)
                         }
-                        if (!videoCard.previewing && (d.opens || "") !== "" && !callBackend.cameraPreviewRunning())
-                            videoCard.previewing = callBackend.setCameraPreview(true)
+                        if (!videoCard.previewing && (d.opens || "") !== "" && !Backends.call.cameraPreviewRunning())
+                            videoCard.previewing = Backends.call.setCameraPreview(true)
                     }
                 }
                 // Green Screen's detected backdrop until you pick one.
                 Timer {
                     interval: 500; repeat: true
-                    running: videoCard.showing && videoEffects.greenScreen && videoEffects.greenScreenColor === ""
-                    onTriggered: { const c = backend.greenScreenDetected(); if (c) videoEffects.detectedColor = c }
+                    running: videoCard.showing && videoCard.greenScreen && videoEffects.greenScreenColor === ""
+                    onTriggered: { const c = Backends.core.greenScreenDetected(); if (c) videoEffects.detectedColor = c }
                 }
                 Item {
                     x: -12.3; width: 640; height: 360 + 30
                     Rectangle {
                         id: devicePreview
                         width: 640; height: 360
-                        color: theme.stage
+                        color: root.th.stage
                         clip: true
                         VideoFrame {
                             id: deviceFrame
                             anchors.fill: parent
                             visible: hasFrame
-                            source: videoCard.showing && (videoCard.previewing || callBackend.callState === "connected") ? "self" : ""
+                            source: videoCard.showing && (videoCard.previewing || Backends.call.callState === "connected") ? "self" : ""
                             transform: Scale { origin.x: deviceFrame.width / 2; xScale: videoEffects.mirror ? -1 : 1 }
                         }
                         // The eyedropper (Teams' picker cursor, hotspot 2,19)
@@ -4028,10 +4051,10 @@ Rectangle {
                                 // frame's transforms (Mirror my video, and the
                                 // right-to-left layout's counter-mirror) included; the frame fills the preview.
                                 const p = devicePreview.mapToItem(deviceFrame, ev.position.x, ev.position.y)
-                                const c = backend.previewColorAt(p.x / devicePreview.width, p.y / devicePreview.height)
+                                const c = Backends.core.previewColorAt(p.x / devicePreview.width, p.y / devicePreview.height)
                                 if (c) videoEffects.setGreenScreenColor(c)
                                 videoCard.picking = false
-                                backend.setGreenScreenPicking(false)
+                                Backends.core.setGreenScreenPicking(false)
                             }
                         }
                         Rectangle {
@@ -4041,25 +4064,25 @@ Rectangle {
                             color: Qt.rgba(0, 0, 0, 0.5)
                             Text {
                                 anchors.centerIn: parent
-                                text: videoEffects.greenScreen ? qsTr("What is your background color?") : qsTr("Preview")
-                                font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                                color: theme.onFill(hcFill7, "white")
+                                text: videoCard.greenScreen ? qsTr("What is your background color?") : qsTr("Preview")
+                                font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                                color: root.th.onFill(hcFill7, "white")
                             }
                             Rectangle {
-                                visible: videoEffects.greenScreen
+                                visible: videoCard.greenScreen
                                 x: parent.width - 23; y: 1; width: 22; height: 22; radius: 5
                                 color: "transparent"; border.color: "white"; border.width: 2
                                 Rectangle {
                                     anchors.centerIn: parent
                                     width: 14; height: 14; radius: 3
-                                    color: videoCard.picking ? theme.pick("#F5F5F5", "#3D3D3D", "#000000") : (videoEffects.greenScreenColor || videoEffects.detectedColor || theme.hc("#FFFFFF", "#000000"))
-                                    border.color: theme.stroke; border.width: 0.67
+                                    color: videoCard.picking ? root.th.pick("#F5F5F5", "#3D3D3D", "#000000") : (videoEffects.greenScreenColor || videoEffects.detectedColor || root.th.hc("#FFFFFF", "#000000"))
+                                    border.color: root.th.stroke; border.width: 0.67
                                 }
                                 HoverHandler { id: swatchHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler {
                                     onTapped: {
                                         videoCard.picking = !videoCard.picking
-                                        backend.setGreenScreenPicking(videoCard.picking)
+                                        Backends.core.setGreenScreenPicking(videoCard.picking)
                                     }
                                 }
                                 ToolTip.visible: swatchHover.hovered
@@ -4085,12 +4108,12 @@ Rectangle {
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
                 }
-                SettingsParts.Gap { visible: videoCard.blocked !== "" && root.sb.hasOsSettings("camera"); size: 8 }
+                SettingsParts.Gap { visible: videoCard.blocked !== "" && Backends.settings.hasOsSettings("camera"); size: 8 }
                 SettingsParts.Link {
-                    visible: videoCard.blocked !== "" && root.sb.hasOsSettings("camera")
+                    visible: videoCard.blocked !== "" && Backends.settings.hasOsSettings("camera")
                     text: qsTr("Open privacy settings"); font.pixelSize: 14
                     height: 16.1; verticalAlignment: Text.AlignVCenter
-                    onClicked: root.sb.openOsSettings("camera")
+                    onClicked: Backends.settings.openOsSettings("camera")
                     Accessible.role: Accessible.Link
                     Accessible.name: text
                 }
@@ -4105,8 +4128,8 @@ Rectangle {
                         const c = videoCard.cameras[i]
                         if (!c || c.path === videoCard.currentCamera) return
                         videoCard.currentCamera = c.path
-                        callBackend.setCameraDevice(c.path)
-                        if (videoCard.previewing) { callBackend.setCameraPreview(false); callBackend.setCameraPreview(true) }
+                        Backends.call.setCameraDevice(c.path)
+                        if (videoCard.previewing) { Backends.call.setCameraPreview(false); Backends.call.setCameraPreview(true) }
                         autoCamRow.on = videoCard.autoCamera()
                     }
                 }
@@ -4124,7 +4147,7 @@ Rectangle {
                     label: qsTr("Automatically adjust camera controls")
                     rowHeight: on ? 66 : 36
                     on: videoCard.showing && videoCard.autoCamera()
-                    onToggled: v => { callBackend.setCameraAutoControls(videoCard.currentCamera, v); on = v }
+                    onToggled: v => { Backends.call.setCameraAutoControls(videoCard.currentCamera, v); on = v }
                 }
                 SettingsParts.Link {
                     visible: !autoCamRow.on
@@ -4136,17 +4159,21 @@ Rectangle {
                 Text {
                     visible: !autoCamRow.on
                     text: qsTr("Some settings might not be available for all camera types.")
-                    font.family: theme.font; font.pixelSize: 12; lineHeight: 17.1; lineHeightMode: Text.FixedHeight
-                    color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: 12; lineHeight: 17.1; lineHeightMode: Text.FixedHeight
+                    color: root.th.textSecondary
                 }
                 SettingsParts.Gap { visible: !autoCamRow.on; size: 30.1 }
+                // Only where the policy allows virtual backgrounds (neither
+                // No filters nor Blur only, Teams' useShouldShowGreenScreen-
+                // Setting; TASK-0721).
                 SettingsParts.SwitchRow {
                     id: greenScreenRow
+                    visible: videoEffects.greenScreenShown
                     label: qsTr("Green Screen")
                     sublabel: qsTr("Turn on Green screen for a better look when you're using a virtual background.")
                     on: videoEffects.greenScreen
                     onToggled: v => {
-                        if (!v && videoCard.picking) { videoCard.picking = false; backend.setGreenScreenPicking(false) }
+                        if (!v && videoCard.picking) { videoCard.picking = false; Backends.core.setGreenScreenPicking(false) }
                         videoEffects.setGreenScreen(v)
                     }
                 }
@@ -4207,9 +4234,9 @@ Rectangle {
                     sublabel: msg.replace(/\s*<0>[\s\S]*<\/0>\s*/, " ").trim()
                     on: root.local("pushToRoomAudio", "true") !== "false"
                     usable: !root.locked("pushToRoomAudio")
-                    onToggled: v => settingsBackend.setSetting("pushToRoomAudio", v ? "true" : "false")
+                    onToggled: v => Backends.settings.setSetting("pushToRoomAudio", v ? "true" : "false")
                     link: (msg.match(/<0>([\s\S]*)<\/0>/) || ["", qsTr("Learn More")])[1]; centred: true
-                    onLinkActivated: backend.openExternal("https://aka.ms/meetingroommode")
+                    onLinkActivated: Backends.core.openExternal("https://aka.ms/meetingroommode")
                 }
                 SettingsParts.Managed { visible: root.locked("pushToRoomAudio") }
             }
@@ -4224,14 +4251,14 @@ Rectangle {
                 width: parent.width
                 spacing: 15
                 property var devices: []
-                function reload() { try { btDevices.devices = JSON.parse(callBackend.betterTogetherDevices()) } catch (e) { btDevices.devices = [] } }
+                function reload() { try { btDevices.devices = JSON.parse(Backends.call.betterTogetherDevices()) } catch (e) { btDevices.devices = [] } }
                 onVisibleChanged: if (visible) reload()
-                Connections { target: callBackend; function onBetterTogetherChanged() { btDevices.reload() } }
+                Connections { target: Backends.call; function onBetterTogetherChanged() { btDevices.reload() } }
                 Text {
                     width: parent.width; height: 20
                     text: qsTr("Select a device to connect")
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    color: root.th.text
                     Accessible.role: Accessible.Heading
                     Accessible.name: text
                 }
@@ -4248,31 +4275,31 @@ Rectangle {
                         width: btDevices.width
                         height: btCol.height + 20
                         radius: 4
-                        color: btHover.hovered ? theme.pick("#F0F0F0", "#343434", "transparent") : "transparent"
+                        color: btHover.hovered ? root.th.pick("#F0F0F0", "#343434", "transparent") : "transparent"
                         HoverHandler { id: btHover; cursorShape: Qt.PointingHandCursor }
                         Column {
                             id: btCol
                             x: 10; y: 10
                             width: parent.width - 20
                             spacing: 10
-                            FluentIcon { name: "video-person-call-20"; size: 20; color: theme.onFill(btRow, theme.text) }
+                            FluentIcon { name: "video-person-call-20"; size: 20; color: root.th.onFill(btRow, root.th.text) }
                             Column {
                                 width: parent.width
                                 Text {
                                     width: Math.min(parent.width, 550); textFormat: Text.PlainText; text: btRow.modelData.deviceName; elide: Text.ElideRight
-                                    font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
-                                    color: theme.onFill(btRow, theme.text)
+                                    font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
+                                    color: root.th.onFill(btRow, root.th.text)
                                 }
                                 Text {
                                     visible: btRow.modelData.connectionStatus === 0
                                     width: parent.width; text: qsTr("Connected")
-                                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                    color: theme.onFill(btRow, theme.text)
+                                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                    color: root.th.onFill(btRow, root.th.text)
                                 }
                             }
                             SettingsParts.Button {
                                 label: qsTr("Disconnect")
-                                onClicked: callBackend.betterTogetherUnpair(btRow.modelData.endPointId)
+                                onClicked: Backends.call.betterTogetherUnpair(btRow.modelData.endPointId)
                             }
                         }
                         Accessible.role: Accessible.Grouping
@@ -4315,7 +4342,7 @@ Rectangle {
                     if (t.type === "User") return Mri.work(t.objectId || "")
                     return t.objectId || ""
                 }
-                onTargetMriChanged: if (targetMri && !targetMri.startsWith("4:")) { backend.resolveNames(JSON.stringify([targetMri])); chatBackend.loadPresences(JSON.stringify([targetMri])) }
+                onTargetMriChanged: if (targetMri && !targetMri.startsWith("4:")) { Backends.core.resolveNames(JSON.stringify([targetMri])); Backends.chat.loadPresences(JSON.stringify([targetMri])) }
                 function pickRule(r) {
                     if ((r === "VoicemailWithTransferOption" || r === "PromptOnlyWithTransfer") && !vm.vmTransferTarget) { pendingRule = r; return }
                     pendingRule = ""
@@ -4325,7 +4352,7 @@ Rectangle {
                 // saved with the transfer rule.
                 function pickTarget(mri, oid) {
                     root.setMt("voicemail", { vmTransferTarget: {
-                        objectId: oid || null, tenantId: oid ? backend.tenantId() : null,
+                        objectId: oid || null, tenantId: oid ? Backends.core.tenantId() : null,
                         type: oid ? (mri.startsWith("8:") ? "User" : "ApplicationEndpoint") : "Pstn",
                         sipUri: null, telUri: mri.replace("4:", "") }, vmCallAnswerRule: rule })
                     pendingRule = ""
@@ -4376,9 +4403,9 @@ Rectangle {
                 readonly property bool bookings: pol.calendarBookings === "EnabledUserOverride"
                 readonly property bool spam: pol.callScreening === "EnabledUserOverride"
                 readonly property bool recording: pol.automaticTranscription === "EnabledUserOverride" && pol.automaticRecording === "EnabledUserOverride"
-                function set(patch) { settingsBackend.changeSetting("mt", "attendant", JSON.stringify(patch)) }
+                function set(patch) { Backends.settings.changeSetting("mt", "attendant", JSON.stringify(patch)) }
                 // Teams' enableTestCallToPA (on unless ECS turns it off).
-                readonly property bool testCall: backend.ecsSetting("calling", "enableTestCallToPA") !== "false"
+                readonly property bool testCall: Backends.core.ecsSetting("calling", "enableTestCallToPA") !== "false"
                 // Teams keeps the greeting and the custom instructions in
                 // calleeName: Base64 of the UTF-8 JSON {customGreeting,
                 // customInstructions, useCustomInstructions, …}, empty
@@ -4408,14 +4435,14 @@ Rectangle {
                 })
                 readonly property var languages: {
                     let codes = []
-                    try { codes = JSON.parse(backend.ecsSetting("calling", "personalAttendantSupportedLanguages") || "[]") } catch (e) {}
+                    try { codes = JSON.parse(Backends.core.ecsSetting("calling", "personalAttendantSupportedLanguages") || "[]") } catch (e) {}
                     if (!Array.isArray(codes) || !codes.length) codes = ["ar-SA", "zh-CN", "zh-TW", "cs-CZ", "da-DK", "nl-NL", "en-AU", "en-GB", "en-US", "fi-FI", "fr-CA", "fr-FR", "de-DE", "el-GR", "hi-IN", "id-ID", "it-IT", "ja-JP", "ko-KR", "nb-NO", "pl-PL", "pt-BR", "ru-RU", "es-ES", "es-US", "sv-SE", "th-TH", "tr-TR"]
                     return codes.filter(c => !!languageNames[c]).map(c => ({ code: c, name: languageNames[c] }))
                 }
                 readonly property string languageCode: s.defaultLanguage === "en" ? "en-US" : s.defaultLanguage === "fr" ? "fr-FR" : (s.defaultLanguage || "en-US")
                 // Custom instructions' categories (Call handling with ECS
                 // enablePACallRoutingInstructions) and Teams' suggestions.
-                readonly property var instructionTabs: (backend.ecsSetting("calling", "enablePACallRoutingInstructions") === "true" ? [{ key: "routing", label: qsTr("Call handling") }] : [])
+                readonly property var instructionTabs: (Backends.core.ecsSetting("calling", "enablePACallRoutingInstructions") === "true" ? [{ key: "routing", label: qsTr("Call handling") }] : [])
                     .concat([{ key: "conversation", label: qsTr("Conversation") }, { key: "scheduling", label: qsTr("Scheduling") }, { key: "protection", label: qsTr("Protection") }])
                 readonly property var suggestions: [
                     { category: "routing", text: qsTr("If a caller mentions [topic], immediately connect them to me.") },
@@ -4433,8 +4460,8 @@ Rectangle {
             Text {
                 visible: root.page === "calls" && !root.subPage && pa.offered
                 text: qsTr("Intelligent call delegation")
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
+                color: root.th.text
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -4447,8 +4474,8 @@ Rectangle {
             Text {
                 visible: root.page === "calls" && !root.subPage
                 text: qsTr("Call handling and forwarding")
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
+                color: root.th.text
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -4472,7 +4499,7 @@ Rectangle {
                         width: parent.width - 40.8 - 28
                         text: pa.s.enableInboundInternalCalls === true ? qsTr("Intelligent call delegation answers incoming calls on your behalf. Settings below apply only when calls are routed to you.") : qsTr("Intelligent call delegation answers incoming external calls on your behalf. Settings below apply only when calls are routed to you.")
                         wrapMode: Text.Wrap
-                        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                        font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                     }
                 }
                 SettingsParts.SwitchRow {
@@ -4551,13 +4578,13 @@ Rectangle {
                         anchors.right: parent.right
                         phoneSuggestions: fwd.toPhone
                         targetMri: fwd.cf.targetType === "SingleTarget" ? (fwd.cf.target || "") : ""
-                        targetName: { const n = backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({}); return n[targetMri] || "" }
-                        people: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.items || [] }
-                        peopleQuery: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.query || "" }
-                        onSearch: q => chatBackend.newChatPeople(q)
+                        targetName: { const n = Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({}); return n[targetMri] || "" }
+                        people: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.items || [] }
+                        peopleQuery: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.query || "" }
+                        onSearch: q => Backends.chat.newChatPeople(q)
                         onPicked: (mri, oid, name) => { open = false; fwd.change(fwd.immediate ? { op: "forwardAll", targetType: "SingleTarget", target: mri } : { op: "alsoRing", targetType: "SingleTarget", target: mri }) }
                         onRemoved: open = true
-                        onTargetMriChanged: if (targetMri && !targetMri.startsWith("4:")) backend.resolveNames(JSON.stringify([targetMri]))
+                        onTargetMriChanged: if (targetMri && !targetMri.startsWith("4:")) Backends.core.resolveNames(JSON.stringify([targetMri]))
                     }
                 }
                 // Teams' "Delay for this many seconds before ringing" while
@@ -4600,13 +4627,13 @@ Rectangle {
                         anchors.right: parent.right
                         phoneSuggestions: fwd.toPhone
                         targetMri: fwd.unType === "SingleTarget" ? (fwd.un.target || "") : ""
-                        targetName: { const n = backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({}); return n[targetMri] || "" }
-                        people: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.items || [] }
-                        peopleQuery: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.query || "" }
-                        onSearch: q => chatBackend.newChatPeople(q)
+                        targetName: { const n = Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({}); return n[targetMri] || "" }
+                        people: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.items || [] }
+                        peopleQuery: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.query || "" }
+                        onSearch: q => Backends.chat.newChatPeople(q)
                         onPicked: (mri, oid, name) => { open = false; fwd.change({ op: "unanswered", targetType: "SingleTarget", target: mri }) }
                         onRemoved: open = true
-                        onTargetMriChanged: if (targetMri && !targetMri.startsWith("4:")) backend.resolveNames(JSON.stringify([targetMri]))
+                        onTargetMriChanged: if (targetMri && !targetMri.startsWith("4:")) Backends.core.resolveNames(JSON.stringify([targetMri]))
                     }
                 }
                 SettingsParts.SubHeading { visible: fwd.controls && fwd.unType !== "DoNothing" && (!fwd.immediate || fwd.cf.targetType === "MyDelegates"); text: qsTr("Ring for this many seconds before redirecting"); gapAbove: 15.7 }
@@ -4681,7 +4708,7 @@ Rectangle {
                                 options: parent.labels.map(l => ({ label: l }))
                                 current: Math.max(0, parent.names.indexOf(parent.chosen))
                                 accessibleName: toneRow.modelData.label
-                                onPicked: i => settingsBackend.changeSetting("mt", "ringtone", JSON.stringify(toneRow.modelData.kind === "Regular" ? parent.names[i] : { type: toneRow.modelData.kind, name: parent.names[i] }))
+                                onPicked: i => Backends.settings.changeSetting("mt", "ringtone", JSON.stringify(toneRow.modelData.kind === "Regular" ? parent.names[i] : { type: toneRow.modelData.kind, name: parent.names[i] }))
                             }
                             PreviewButton { height: 30; label: qsTr("Preview ringtone"); file: parent.chosen.toLowerCase() }
                         }
@@ -4698,22 +4725,22 @@ Rectangle {
                     width: parent.width - 27.3
                     text: qsTr("See calls in a large window or a small one. Both are resizable during the call. Keep in mind that only the large window will show when you or someone else enables RTT or captions.")
                     wrapMode: Text.Wrap
-                    font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textSecondary
                 }
                 SettingsParts.Gap { visible: fwd.ev; size: 12 }
                 Row {
                     visible: fwd.ev
                     spacing: 12.1
                     readonly property bool small: root.prop("callViewMode", [], "immersive") === "minimized"
-                    SettingsParts.ImageRadio { imageHeight: 80; label: qsTr("Large window"); image: "../assets/settings/immersive-view-" + theme.pick("default", "dark", "contrast") + ".svg"; checked: !parent.small; onPicked: root.setProp("callViewMode", "", "immersive") }
-                    SettingsParts.ImageRadio { imageHeight: 80; label: qsTr("Small window"); image: "../assets/settings/minimized-view-" + theme.pick("default", "dark", "contrast") + ".svg"; checked: parent.small; onPicked: root.setProp("callViewMode", "", "minimized") }
+                    SettingsParts.ImageRadio { imageHeight: 80; label: qsTr("Large window"); image: "../assets/settings/immersive-view-" + root.th.pick("default", "dark", "contrast") + ".svg"; checked: !parent.small; onPicked: root.setProp("callViewMode", "", "immersive") }
+                    SettingsParts.ImageRadio { imageHeight: 80; label: qsTr("Small window"); image: "../assets/settings/minimized-view-" + root.th.pick("default", "dark", "contrast") + ".svg"; checked: parent.small; onPicked: root.setProp("callViewMode", "", "minimized") }
                 }
             }
             Text {
                 visible: root.page === "calls" && !root.subPage
                 text: qsTr("Voicemail")
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
+                color: root.th.text
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -4729,7 +4756,7 @@ Rectangle {
                 SettingsParts.ButtonRow {
                     label: qsTr("Record a custom greeting")
                     buttonText: qsTr("Record a greeting")
-                    onClicked: callBackend.recordVoicemailGreeting()
+                    onClicked: Backends.call.recordVoicemailGreeting()
                 }
                 SettingsParts.Gap { size: 15.1 }
                 SettingsParts.Divider {}
@@ -4764,11 +4791,11 @@ Rectangle {
                         id: transferPicker
                         anchors.right: parent.right
                         targetMri: calls.targetCleared ? "" : calls.targetMri
-                        targetName: { const n = backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({}); return n[calls.targetMri] || "" }
-                        targetPresence: { const n = chatBackend.peoplePresenceJson ? JSON.parse(chatBackend.peoplePresenceJson) : ({}); return n[calls.targetMri] || "" }
-                        people: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.items || [] }
-                        peopleQuery: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.query || "" }
-                        onSearch: q => chatBackend.newChatPeople(q)
+                        targetName: { const n = Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({}); return n[calls.targetMri] || "" }
+                        targetPresence: { const n = Backends.chat.peoplePresenceJson ? JSON.parse(Backends.chat.peoplePresenceJson) : ({}); return n[calls.targetMri] || "" }
+                        people: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.items || [] }
+                        peopleQuery: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.query || "" }
+                        onSearch: q => Backends.chat.newChatPeople(q)
                         onPicked: (mri, oid, name) => calls.pickTarget(mri, oid)
                         // Teams' Delete only clears the box (nothing is saved
                         // until someone else is picked).
@@ -4789,8 +4816,8 @@ Rectangle {
             Text {
                 visible: root.page === "calls" && !root.subPage
                 text: qsTr("Out-of-office voicemail")
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
+                color: root.th.text
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -4816,8 +4843,8 @@ Rectangle {
             Text {
                 visible: root.page === "calls" && !root.subPage && fwd.ev && fwd.pol.allowCallGroups === true
                 text: qsTr("Call group")
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
+                color: root.th.text
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -4834,7 +4861,7 @@ Rectangle {
                     Text {
                         width: parent.width; height: 26
                         text: ((fwd.r.callGroupDetails || {}).callOrder || "").toLowerCase() === "inorder" ? qsTr("Ring in the order below:") : qsTr("Ring everyone at once:")
-                        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                        font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                     }
                     MemberPictures { mris: cgCard.members }
                 }
@@ -4842,8 +4869,8 @@ Rectangle {
             Text {
                 visible: root.page === "calls" && !root.subPage && fwd.ev && fwd.pol.allowDelegation === true
                 text: qsTr("Delegates")
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
+                color: root.th.text
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -4874,21 +4901,21 @@ Rectangle {
                 property bool full: false
                 icon: "people-team-20"; title: qsTr("Call group")
                 subtitle: qsTr("Call group members can receive calls on your behalf. Select members to be in your call group and then forward to them whenever you need to.")
-                onMembersChanged: backend.resolveNames(JSON.stringify(members.filter(m => !m.startsWith("4:"))))
+                onMembersChanged: Backends.core.resolveNames(JSON.stringify(members.filter(m => !m.startsWith("4:"))))
                 Item {
                     width: parent.width; height: cgPicker.height
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add a call group member"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add a call group member"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     VoicemailTransferPicker {
                         id: cgPicker
                         anchors.right: parent.right; anchors.rightMargin: 27.3
                         phoneSuggestions: fwd.toPhone
                         exclude: cgPage.members
-                        people: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.items || [] }
-                        peopleQuery: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.query || "" }
-                        onSearch: q => chatBackend.newChatPeople(q)
+                        people: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.items || [] }
+                        peopleQuery: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.query || "" }
+                        onSearch: q => Backends.chat.newChatPeople(q)
                         onPicked: (mri, oid, name) => {
                             cgPage.full = cgPage.members.length >= 25
-                            if (!cgPage.full) settingsBackend.changeSetting("mt", "callGroup", JSON.stringify({ op: "add", member: mri }))
+                            if (!cgPage.full) Backends.settings.changeSetting("mt", "callGroup", JSON.stringify({ op: "add", member: mri }))
                             targetMri = ""
                         }
                     }
@@ -4896,24 +4923,24 @@ Rectangle {
                 Text {
                     visible: cgPage.full
                     text: qsTr("Maximum number of call group members reached")
-                    font.family: theme.font; font.pixelSize: 12; color: theme.danger
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.danger
                 }
                 SettingsParts.Gap { visible: cgPage.members.length > 0; size: 24 }
                 Item {
                     visible: cgPage.members.length > 0
                     width: parent.width - 27.3; height: 30
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Group members"); font.family: theme.font; font.pixelSize: 14; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Group members"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                     Row {
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                         spacing: 8
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Ring:"); font.family: theme.font; font.pixelSize: 12; color: cgPage.orderLocked ? theme.disabled : theme.textSecondary }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Ring:"); font.family: root.th.font; font.pixelSize: 12; color: cgPage.orderLocked ? root.th.disabled : root.th.textSecondary }
                         // Teams' subtle dropdown (12/600) with its tooltip.
                         Item {
                             id: ringOrder
                             width: ringText.implicitWidth + 30; height: 30
                             enabled: !cgPage.orderLocked
-                            Text { id: ringText; anchors.verticalCenter: parent.verticalCenter; text: cgPage.inOrder ? qsTr("In the order below") : qsTr("Everyone at once"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: ringOrder.enabled ? theme.text : theme.disabled }
-                            FluentIcon { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: ringOrder.enabled ? theme.text : theme.disabled }
+                            Text { id: ringText; anchors.verticalCenter: parent.verticalCenter; text: cgPage.inOrder ? qsTr("In the order below") : qsTr("Everyone at once"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: ringOrder.enabled ? root.th.text : root.th.disabled }
+                            FluentIcon { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: ringOrder.enabled ? root.th.text : root.th.disabled }
                             HoverHandler { id: ringHover; cursorShape: ringOrder.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
                             TapHandler { onTapped: ringMenu.open() }
                             ToolTip.visible: ringHover.hovered
@@ -4921,8 +4948,8 @@ Rectangle {
                             Menu {
                                 id: ringMenu
                                 y: parent.height
-                                MenuItem { text: qsTr("Everyone at once"); onTriggered: settingsBackend.changeSetting("mt", "callGroup", JSON.stringify({ op: "order", order: "simultaneous" })) }
-                                MenuItem { text: qsTr("In the order below"); onTriggered: settingsBackend.changeSetting("mt", "callGroup", JSON.stringify({ op: "order", order: "inOrder" })) }
+                                MenuItem { text: qsTr("Everyone at once"); onTriggered: Backends.settings.changeSetting("mt", "callGroup", JSON.stringify({ op: "order", order: "simultaneous" })) }
+                                MenuItem { text: qsTr("In the order below"); onTriggered: Backends.settings.changeSetting("mt", "callGroup", JSON.stringify({ op: "order", order: "inOrder" })) }
                             }
                             Accessible.role: Accessible.ComboBox
                             Accessible.name: qsTr("Ring order")
@@ -4938,8 +4965,8 @@ Rectangle {
                         mri: modelData
                         draggable: cgPage.inOrder
                         bottomGap: index < cgPage.members.length - 1 ? 8 : 0
-                        onRemove: settingsBackend.changeSetting("mt", "callGroup", JSON.stringify({ op: "remove", member: modelData }))
-                        onMoveTo: to => settingsBackend.changeSetting("mt", "callGroup", JSON.stringify({ op: "move", member: modelData, to: Math.max(0, Math.min(cgPage.members.length - 1, index + to)) }))
+                        onRemove: Backends.settings.changeSetting("mt", "callGroup", JSON.stringify({ op: "remove", member: modelData }))
+                        onMoveTo: to => Backends.settings.changeSetting("mt", "callGroup", JSON.stringify({ op: "move", member: modelData, to: Math.max(0, Math.min(cgPage.members.length - 1, index + to)) }))
                     }
                 }
             }
@@ -4959,21 +4986,21 @@ Rectangle {
                 property string open: ""
                 icon: "people-team-20"; title: qsTr("Add a delegate")
                 subtitle: qsTr("Delegates can receive and make calls on your behalf. Once you add a delegate, select them to choose what they can do.")
-                onListChanged: backend.resolveNames(JSON.stringify(list.map(d => d.userMri)))
+                onListChanged: Backends.core.resolveNames(JSON.stringify(list.map(d => d.userMri)))
                 Item {
                     width: parent.width; height: dgPicker.height
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add a delegate"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add a delegate"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     VoicemailTransferPicker {
                         id: dgPicker
                         anchors.right: parent.right; anchors.rightMargin: 27.3
                         phoneSuggestions: false
                         exclude: dgPage.list.map(d => d.userMri)
-                        people: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.items || [] }
-                        peopleQuery: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.query || "" }
-                        onSearch: q => chatBackend.newChatPeople(q)
+                        people: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.items || [] }
+                        peopleQuery: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.query || "" }
+                        onSearch: q => Backends.chat.newChatPeople(q)
                         onPicked: (mri, oid, name) => {
                             dgPage.circular = dgPage.delegators.some(d => d.userMri === mri)
-                            if (!dgPage.circular) { settingsBackend.changeSetting("mt", "delegate", JSON.stringify({ op: "add", mri: mri })); dgPage.open = mri }
+                            if (!dgPage.circular) { Backends.settings.changeSetting("mt", "delegate", JSON.stringify({ op: "add", mri: mri })); dgPage.open = mri }
                             targetMri = ""
                         }
                     }
@@ -4982,10 +5009,10 @@ Rectangle {
                 Text {
                     visible: dgPage.circular
                     text: qsTr("You're a delegate for this person. They can't be your delegate.")
-                    font.family: theme.font; font.pixelSize: 12; color: theme.danger
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.danger
                 }
                 SettingsParts.Gap { visible: dgPage.list.length > 0; size: 24 }
-                Text { visible: dgPage.list.length > 0; height: 18.7; text: qsTr("Your delegates"); font.family: theme.font; font.pixelSize: 14; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                Text { visible: dgPage.list.length > 0; height: 18.7; text: qsTr("Your delegates"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                 SettingsParts.Gap { visible: dgPage.list.length > 0; size: 16.7 }
                 Repeater {
                     model: dgPage.list
@@ -5001,12 +5028,12 @@ Rectangle {
                             expander: true
                             expanded: dgRow.expanded
                             onToggle: dgPage.open = dgRow.expanded ? "" : dgRow.modelData.userMri
-                            onRemove: settingsBackend.changeSetting("mt", "delegate", JSON.stringify({ op: "remove", mri: dgRow.modelData.userMri }))
+                            onRemove: Backends.settings.changeSetting("mt", "delegate", JSON.stringify({ op: "remove", mri: dgRow.modelData.userMri }))
                         }
                         Rectangle {
                             visible: dgRow.expanded
                             width: parent.width; height: visible ? 190 : 0
-                            color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
+                            color: root.th.pick("#FAFAFA", "#1F1F1F", "#000000")
                             Column {
                                 x: 22; y: 8
                                 Repeater {
@@ -5016,7 +5043,7 @@ Rectangle {
                                         width: 500; rowHeight: 33
                                         label: modelData[1]
                                         checked: ((dgRow.modelData.allowedActions || {})[modelData[0]]) === true
-                                        onToggled: on => settingsBackend.changeSetting("mt", "delegate", JSON.stringify({ op: "action", mri: dgRow.modelData.userMri, action: modelData[0], on: on }))
+                                        onToggled: on => Backends.settings.changeSetting("mt", "delegate", JSON.stringify({ op: "action", mri: dgRow.modelData.userMri, action: modelData[0], on: on }))
                                     }
                                 }
                             }
@@ -5030,7 +5057,7 @@ Rectangle {
                     label: qsTr("Announce when delegates join the call")
                     sublabel: qsTr("You will only be notified when delegates join an active call.")
                     on: (root.mt.delegation || {}).playWarningTone === true
-                    onToggled: v => settingsBackend.changeSetting("mt", "delegate", JSON.stringify({ op: "tone", on: v }))
+                    onToggled: v => Backends.settings.changeSetting("mt", "delegate", JSON.stringify({ op: "tone", on: v }))
                 }
             }
 
@@ -5047,8 +5074,8 @@ Rectangle {
                 Item {
                     visible: pa.userChoice
                     width: parent.width - 27.3; height: 36
-                    Rectangle { x: 0; anchors.verticalCenter: parent.verticalCenter; width: 10; height: 10; radius: 5; color: pa.on ? "#0E700E" : "transparent"; border.width: pa.on ? 0 : 0.67; border.color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
-                    Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: pa.on ? qsTr("Active") : qsTr("Inactive"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Rectangle { x: 0; anchors.verticalCenter: parent.verticalCenter; width: 10; height: 10; radius: 5; color: pa.on ? "#0E700E" : "transparent"; border.width: pa.on ? 0 : 0.67; border.color: root.th.pick("#707070", "#ADADAD", "#FFFFFF") }
+                    Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: pa.on ? qsTr("Active") : qsTr("Inactive"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     SettingsParts.Toggle { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; on: pa.on; accessibleName: qsTr("Intelligent call delegation"); onToggled: v => pa.set({ isEnabled: v }) }
                 }
             }
@@ -5198,7 +5225,7 @@ Rectangle {
                 // Teams' placeholder names your first name, else its generic
                 // example.
                 placeholder: {
-                    const first = (backend.userName || "").trim().split(/\s+/)[0] || ""
+                    const first = (Backends.core.userName || "").trim().split(/\s+/)[0] || ""
                     return first ? qsTr("Type your greeting message here:\n• E.g.: \"Hi, you've reached %1. I'm not available right now — please leave your name and reason for calling and I'll get back to you as soon as I can.\"").arg(first)
                                  : qsTr("Hi you've reached [owner's name]'s line. I'm their AI delegate. Who am I speaking with?")
                 }
@@ -5226,7 +5253,7 @@ Rectangle {
                 subtitle: qsTr("Provide instructions for handling calls, conversations, follow-ups, and spam. Avoid confidential information. Not all instructions may be applied.")
                 bodyGap: 16
                 // Teams' personalAttendantConfiguration.customInstructions.maxLength, else 10000.
-                readonly property int maxLen: { let c = null; try { c = JSON.parse(backend.ecsSetting("calling", "personalAttendantConfiguration") || "null") } catch (e) {} return c && c.customInstructions && c.customInstructions.maxLength > 0 ? c.customInstructions.maxLength : 10000 }
+                readonly property int maxLen: { let c = null; try { c = JSON.parse(Backends.core.ecsSetting("calling", "personalAttendantConfiguration") || "null") } catch (e) {} return c && c.customInstructions && c.customInstructions.maxLength > 0 ? c.customInstructions.maxLength : 10000 }
                 readonly property string saved: pa.custom.customInstructions || ""
                 property string tab: ""
                 property bool saving: false
@@ -5263,17 +5290,17 @@ Rectangle {
                 readonly property int length: rawText.length
                 readonly property bool tooLong: rawText.trim().length > maxLen
                 readonly property bool unchanged: rawText.trim() === saved
-                TextMetrics { id: chipName; font.family: theme.font; font.pixelSize: 12 }
+                TextMetrics { id: chipName; font.family: root.th.font; font.pixelSize: 12 }
                 FontMetrics { id: ciFont; font: ciArea.font }
                 Column {
                     width: parent.width - 27.3
                     topPadding: 8; bottomPadding: 16
                     spacing: 12
-                    Text { width: parent.width; text: qsTr("Write your custom instructions or select a prompt"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { width: parent.width; text: qsTr("Write your custom instructions or select a prompt"); font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                     Rectangle {
                         width: parent.width; height: 220; radius: 4
-                        color: theme.surface
-                        border.color: ciArea.activeFocus ? theme.brand : theme.stroke; border.width: 0.67
+                        color: root.th.surface
+                        border.color: ciArea.activeFocus ? root.th.brand : root.th.stroke; border.width: 0.67
                         Flickable {
                             id: ciFlick
                             x: 12; y: 8; width: parent.width - 24; height: parent.height - 16
@@ -5284,7 +5311,7 @@ Rectangle {
                                 width: ciFlick.width
                                 wrapMode: TextEdit.Wrap
                                 textFormat: TextEdit.PlainText
-                                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                                 selectByMouse: true
                                 onCursorRectangleChanged: {
                                     if (cursorRectangle.y < ciFlick.contentY) ciFlick.contentY = cursorRectangle.y
@@ -5318,17 +5345,17 @@ Rectangle {
                                         y: modelData.base - ciFont.xHeight / 2 - height / 2
                                         width: modelData.w - 4; height: modelData.h
                                         radius: 4
-                                        color: theme.pick("#F5F5F5", "#141414", "#000000")
-                                        border.width: 0.67; border.color: theme.divider
+                                        color: root.th.pick("#F5F5F5", "#141414", "#000000")
+                                        border.width: 0.67; border.color: root.th.divider
                                         Row {
                                             x: 4.67; anchors.verticalCenter: parent.verticalCenter
                                             spacing: 2
                                             FluentIcon {
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 name: pill.route ? "call-20" : "contact-card-20"; size: 16
-                                                color: theme.onFill(pill, pill.route ? theme.brand : theme.pick("#341A51", "#C6B1DE", "#FFFFFF"))
+                                                color: root.th.onFill(pill, pill.route ? root.th.brand : root.th.pick("#341A51", "#C6B1DE", "#FFFFFF"))
                                             }
-                                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.modelData.name; font.family: theme.font; font.pixelSize: 12; lineHeight: 20; lineHeightMode: Text.FixedHeight; verticalAlignment: Text.AlignVCenter; color: theme.onFill(pill, theme.text) }
+                                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.modelData.name; font.family: root.th.font; font.pixelSize: 12; lineHeight: 20; lineHeightMode: Text.FixedHeight; verticalAlignment: Text.AlignVCenter; color: root.th.onFill(pill, root.th.text) }
                                         }
                                         // Selected with the text around it.
                                         Rectangle { anchors.fill: parent; radius: 4; visible: pill.picked; color: ciArea.selectionColor; opacity: 0.4 }
@@ -5353,20 +5380,20 @@ Rectangle {
                             property bool keepOnMasking: true
                             x: 12; y: ciMention.y
                             width: 320; padding: 8
-                            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                            background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
                             VoicemailTransferPicker {
                                 id: ciPeople
                                 width: 300
                                 placeholder: qsTr("Search for a person")
-                                people: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.items || [] }
-                                peopleQuery: { const v = chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({}); return v.query || "" }
-                                onSearch: q => chatBackend.newChatPeople(q)
+                                people: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.items || [] }
+                                peopleQuery: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.query || "" }
+                                onSearch: q => Backends.chat.newChatPeople(q)
                                 onPicked: (mri, oid, name) => {
                                     // The person's pill takes the "@"'s place,
                                     // a space after it (Teams' Z).
                                     const clean = (name || "").replace(/"/g, "")
                                     const atSign = ciArea.getText(ciMention.at, ciMention.at + 1) === "@"
-                                    const pos = ciRich.chipInsert(ciMention.at, ciMention.at + (atSign ? 1 : 0), JSON.stringify(ciCard.chip(ciMention.kind, clean, mri, backend.tenantId())))
+                                    const pos = ciRich.chipInsert(ciMention.at, ciMention.at + (atSign ? 1 : 0), JSON.stringify(ciCard.chip(ciMention.kind, clean, mri, Backends.core.tenantId())))
                                     ciPicker.close(); targetMri = ""
                                     ciArea.forceActiveFocus()
                                     if (pos >= 0) ciArea.cursorPosition = pos
@@ -5382,8 +5409,8 @@ Rectangle {
                     Rectangle {
                         id: promptBox
                         width: parent.width; height: promptCol.height + 16; radius: 4
-                        color: theme.surface
-                        border.color: ciCard.tab ? theme.stroke : "transparent"; border.width: 0.67
+                        color: root.th.surface
+                        border.color: ciCard.tab ? root.th.stroke : "transparent"; border.width: 0.67
                         Column {
                             id: promptCol
                             x: 12.67; y: 8.67; width: parent.width - 25.33
@@ -5397,9 +5424,9 @@ Rectangle {
                                         required property var modelData
                                         readonly property bool on: ciCard.tab === modelData.key
                                         width: Math.max(96, pillText.implicitWidth + 24); height: 31.33; radius: height / 2
-                                        color: on ? (pillHover.hovered ? theme.brandHover : theme.brandFill) : pillHover.hovered ? theme.menuHover : "transparent"
-                                        border.color: on ? "transparent" : theme.stroke; border.width: 0.67
-                                        Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: ciPill.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ciPill, ciPill.on ? "#FFFFFF" : theme.text) }
+                                        color: on ? (pillHover.hovered ? root.th.brandHover : root.th.brandFill) : pillHover.hovered ? root.th.menuHover : "transparent"
+                                        border.color: on ? "transparent" : root.th.stroke; border.width: 0.67
+                                        Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: ciPill.modelData.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(ciPill, ciPill.on ? "#FFFFFF" : root.th.text) }
                                         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: ciCard.tab = ciPill.modelData.key }
                                         Accessible.role: Accessible.Button
@@ -5414,7 +5441,7 @@ Rectangle {
                                     id: sug
                                     required property var modelData
                                     width: Math.min(promptCol.width, sugText.implicitWidth + 26); height: Math.max(46, sugText.height + 9.33); radius: 8
-                                    color: sugHover.hovered ? theme.rowHover : theme.surface
+                                    color: sugHover.hovered ? root.th.rowHover : root.th.surface
                                     Text {
                                         id: sugText
                                         x: 12.67; anchors.verticalCenter: parent.verticalCenter
@@ -5422,9 +5449,9 @@ Rectangle {
                                         wrapMode: Text.Wrap
                                         textFormat: Text.StyledText
                                         // Teams shows its [placeholders] bold in brand colour.
-                                        text: theme.esc(sug.modelData.text).replace(/\[([^\]]*)\]/g, "<b><font color=\"" + theme.brandForeground1 + "\">[$1]</font></b>")
-                                        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                        color: theme.text
+                                        text: root.th.esc(sug.modelData.text).replace(/\[([^\]]*)\]/g, "<b><font color=\"" + root.th.brandForeground1 + "\">[$1]</font></b>")
+                                        font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                        color: root.th.text
                                     }
                                     HoverHandler { id: sugHover; cursorShape: Qt.PointingHandCursor }
                                     TapHandler {
@@ -5447,13 +5474,13 @@ Rectangle {
                         Rectangle {
                             height: 20; width: aiRow.implicitWidth + 16; radius: 4
                             anchors.verticalCenter: parent.verticalCenter
-                            color: theme.pick("#E8EBFA", "#2F2F4A", "#000000")
+                            color: root.th.pick("#E8EBFA", "#2F2F4A", "#000000")
                             Row {
                                 id: aiRow
                                 x: 6; anchors.verticalCenter: parent.verticalCenter
                                 spacing: 4
-                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "sparkle-12"; size: 12; color: theme.brandForeground1 }
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Instructions are AI-generated and may not always behave exactly as described"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.brandForeground1 }
+                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "sparkle-12"; size: 12; color: root.th.brandForeground1 }
+                                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Instructions are AI-generated and may not always behave exactly as described"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.brandForeground1 }
                             }
                         }
                         Row {
@@ -5471,9 +5498,9 @@ Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 textFormat: Text.PlainText
                                 text: ciCard.tooLong ? qsTr("Length limit exceeded. %1/%2 characters.").arg(ciCard.length).arg(ciCard.maxLen) : qsTr("%1/%2 characters").arg(ciCard.length).arg(ciCard.maxLen)
-                                font.family: theme.font; font.pixelSize: 12; color: ciCard.tooLong ? theme.danger : theme.textSecondary
+                                font.family: root.th.font; font.pixelSize: 12; color: ciCard.tooLong ? root.th.danger : root.th.textSecondary
                             }
-                            SettingsParts.Button { visible: pa.testCall; icon: "video-person-call-20"; label: qsTr("Make a test call"); onClicked: callBackend.callPersonalAttendant() }
+                            SettingsParts.Button { visible: pa.testCall; icon: "video-person-call-20"; label: qsTr("Make a test call"); onClicked: Backends.call.callPersonalAttendant() }
                             SettingsParts.Button {
                                 primary: true
                                 enabled: !ciCard.unchanged && !ciCard.tooLong && !ciCard.saving
@@ -5486,7 +5513,7 @@ Rectangle {
                         visible: ciCard.failed
                         width: parent.width; wrapMode: Text.Wrap
                         text: qsTr("Failed to update custom instructions. Please try again.")
-                        font.family: theme.font; font.pixelSize: 12; color: theme.danger
+                        font.family: root.th.font; font.pixelSize: 12; color: root.th.danger
                     }
                 }
             }
@@ -5511,7 +5538,7 @@ Rectangle {
                 // ISO durations as Teams reads them (minutes / hours / days).
                 function minutes(iso) { const m = /P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?/.exec(iso || ""); return m ? (+(m[1] || 0)) * 1440 + (+(m[2] || 0)) * 60 + (+(m[3] || 0)) : 0 }
                 function pick(list, iso, dflt) { const v = minutes(iso); const i = list.findIndex(o => minutes(o[0]) === v); return i >= 0 ? i : dflt }
-                function save(patch) { settingsBackend.changeSetting("mt", "bookings", JSON.stringify(patch)) }
+                function save(patch) { Backends.settings.changeSetting("mt", "bookings", JSON.stringify(patch)) }
                 readonly property var days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
                 // Teams' Xe: the saved hours, else 9–5 on weekdays.
                 readonly property var hours: {
@@ -5535,18 +5562,19 @@ Rectangle {
                         { label: qsTr("How far in advance can follow-ups be scheduled"), list: fuCard.advances, cur: fuCard.pick(fuCard.advances, fuCard.b.maximumAdvanceTime, 3), key: "maximumAdvanceTime" }
                     ] : []
                     Column {
+                        id: fuRow
                         required property var modelData
                         width: parent.width
                         SettingsParts.Divider {}
                         SettingsParts.Gap { size: 25.3 }
-                        SettingsParts.SubHeading { textFormat: Text.PlainText; text: modelData.label }
+                        SettingsParts.SubHeading { textFormat: Text.PlainText; text: fuRow.modelData.label }
                         SettingsParts.Gap { size: 10.7 }
                         OutlineDropdown {
                             width: 293.3; height: 30
-                            options: modelData.list.map(o => ({ label: o[1] }))
-                            current: modelData.cur
-                            accessibleName: modelData.label
-                            onPicked: i => { const p = {}; p[modelData.key] = modelData.list[i][0]; fuCard.save(p) }
+                            options: fuRow.modelData.list.map(o => ({ label: o[1] }))
+                            current: fuRow.modelData.cur
+                            accessibleName: fuRow.modelData.label
+                            onPicked: i => { const p = {}; p[fuRow.modelData.key] = fuRow.modelData.list[i][0]; fuCard.save(p) }
                         }
                         SettingsParts.Gap { size: 23.3 }
                     }
@@ -5584,11 +5612,11 @@ Rectangle {
                             spacing: 8
                             Item {
                                 width: parent.width; height: 36
-                                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: dayCol.modelData.day; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: dayCol.modelData.day; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                                 Row {
                                     anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                                     spacing: 16
-                                    Text { anchors.verticalCenter: parent.verticalCenter; text: dayCol.modelData.enabled ? qsTr("Available") : qsTr("Unavailable"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                    Text { anchors.verticalCenter: parent.verticalCenter; text: dayCol.modelData.enabled ? qsTr("Available") : qsTr("Unavailable"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                                     SettingsParts.Toggle {
                                         anchors.verticalCenter: parent.verticalCenter
                                                             on: dayCol.modelData.enabled
@@ -5618,7 +5646,7 @@ Rectangle {
                                         accessibleName: qsTr("%1 start time %2").arg(dayCol.modelData.day).arg(slotRow.index + 1)
                                         onPicked: i => slotRow.change(slotRow.starts[i], slotRow.modelData.end)
                                     }
-                                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("to"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("to"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                                     OutlineDropdown {
                                         readonly property var ends: slotRow.starts.filter(m => m > slotRow.modelData.start).concat([1440])
                                         width: 120; height: 32; filled: true
@@ -5634,8 +5662,8 @@ Rectangle {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: 24; height: 23.33; radius: 4
                                         color: "transparent"
-                                        border.width: activeFocus ? 2 : 0; border.color: theme.text
-                                        FluentIcon { anchors.centerIn: parent; name: slotBtn.adds ? "add-20" : "delete-20"; size: 20; color: slotHover.hovered ? theme.brand : theme.textStrong }
+                                        border.width: activeFocus ? 2 : 0; border.color: root.th.text
+                                        FluentIcon { anchors.centerIn: parent; name: slotBtn.adds ? "add-20" : "delete-20"; size: 20; color: slotHover.hovered ? root.th.brand : root.th.textStrong }
                                         HoverHandler { id: slotHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: slotBtn.clicked() }
                                         activeFocusOnTab: true
@@ -5677,17 +5705,17 @@ Rectangle {
                 width: parent ? parent.width : 790
                 topPadding: 8
                 spacing: 35
-                readonly property var st: callBackend.recognitionJson ? JSON.parse(callBackend.recognitionJson) : ({})
-                readonly property bool inCall: callBackend.callState !== "" && callBackend.callState !== "ended"
-                onVisibleChanged: if (visible) callBackend.loadRecognition()
+                readonly property var st: Backends.call.recognitionJson ? JSON.parse(Backends.call.recognitionJson) : ({})
+                readonly property bool inCall: Backends.call.callState !== "" && Backends.call.callState !== "ended"
+                onVisibleChanged: if (visible) Backends.call.loadRecognition()
                 // Teams: "You are currently in a meeting…" and no changes.
                 Rectangle {
                     visible: recognition.inCall
                     width: parent.width; height: 36; radius: 4
-                    color: theme.pick("#FDF3F4", "#3F1011", "#000000")
-                    border.color: theme.pick("#EEACB2", "#6E0811", "#FFFFFF"); border.width: 0.67
-                    FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "error-circle-20-filled"; size: 16; color: theme.pick("#BC2F32", "#DC626D", "#FFFFFF") }
-                    Text { x: 36; anchors.verticalCenter: parent.verticalCenter; text: qsTr("You are currently in a meeting. To modify your profile, please return after your meeting."); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                    color: root.th.pick("#FDF3F4", "#3F1011", "#000000")
+                    border.color: root.th.pick("#EEACB2", "#6E0811", "#FFFFFF"); border.width: 0.67
+                    FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "error-circle-20-filled"; size: 16; color: root.th.pick("#BC2F32", "#DC626D", "#FFFFFF") }
+                    Text { x: 36; anchors.verticalCenter: parent.verticalCenter; text: qsTr("You are currently in a meeting. To modify your profile, please return after your meeting."); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
                 }
                     // Teams' voice card, by whether you have a profile and whether
                 // you opted in to keeping it up to date from your calls
@@ -5724,9 +5752,9 @@ Rectangle {
                     rowButtons: enrolled ? [{ label: qsTr("Export"), x: 533.3, act: "export" }, { label: qsTr("Update"), x: 639.3, act: "capture" }]
                                          : [{ label: qsTr("Create"), x: 639.3, act: "capture" }]
                     onAct: what => {
-                        if (what === "optin") callBackend.recognitionPassiveVoice(true)
-                        else if (what === "optout") { if (joined) callBackend.recognitionPassiveVoice(false); else callBackend.recognitionRemoveVoice() }
-                        else if (what === "export") callBackend.recognitionExport("voice")
+                        if (what === "optin") Backends.call.recognitionPassiveVoice(true)
+                        else if (what === "optout") { if (joined) Backends.call.recognitionPassiveVoice(false); else Backends.call.recognitionRemoveVoice() }
+                        else if (what === "export") Backends.call.recognitionExport("voice")
                         else root.startRecognition("voice")
                     }
                 }
@@ -5746,8 +5774,8 @@ Rectangle {
                     rowButtons: enrolled ? [{ label: qsTr("Export"), x: 528.3, act: "export" }, { label: qsTr("Update"), x: 639.3, act: "capture" }]
                                          : [{ label: qsTr("Start face capture"), x: 597.9, act: "capture" }]
                     onAct: what => {
-                        if (what === "optout") callBackend.recognitionRemoveFace()
-                        else if (what === "export") callBackend.recognitionExport("face")
+                        if (what === "optout") Backends.call.recognitionRemoveFace()
+                        else if (what === "export") Backends.call.recognitionExport("face")
                         else root.startRecognition("face")
                     }
                 }
@@ -5770,23 +5798,23 @@ Rectangle {
             Rectangle {
                 id: appPerms
                 visible: root.page === "apppermissions"
-                readonly property var data_: appHostBackend.permissionAppsJson ? JSON.parse(appHostBackend.permissionAppsJson) : ({ apps: [] })
+                readonly property var data_: Backends.appHost.permissionAppsJson ? JSON.parse(Backends.appHost.permissionAppsJson) : ({ apps: [] })
                 property string open: ""
                 property int rev: 0
                 width: parent ? parent.width : 790
                 height: 64.7 + permList.height + 10
                 radius: 8; color: "transparent"
-                border.width: 0.67; border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
-                FluentIcon { x: 18.7; y: 22.7; size: 20; name: "shield-20"; color: theme.text }
-                Text { x: 68.5; y: 5.5; text: qsTr("App permissions"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                border.width: 0.67; border.color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
+                FluentIcon { x: 18.7; y: 22.7; size: 20; name: "shield-20"; color: root.th.text }
+                Text { x: 68.5; y: 5.5; text: qsTr("App permissions"); font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                 Text {
                     x: 68.5; y: 25.5; width: parent.width - 68.5 - 1
                     wrapMode: Text.Wrap
                     textFormat: Text.RichText
-                    text: qsTr("Control what your apps can access when using Teams. Some apps have permissions enabled by default for your convenience.") + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2166702&clcid=0x409\" style=\"color:" + theme.brandLink + ";text-decoration:none\">" + qsTr("Learn more") + "</a>"
-                    font.family: theme.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight
-                    color: theme.text
-                    onLinkActivated: l => backend.openExternal(l)
+                    text: qsTr("Control what your apps can access when using Teams. Some apps have permissions enabled by default for your convenience.") + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2166702&clcid=0x409\" style=\"color:" + root.th.brandLink + ";text-decoration:none\">" + qsTr("Learn more") + "</a>"
+                    font.family: root.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight
+                    color: root.th.text
+                    onLinkActivated: l => Backends.core.openExternal(l)
                 }
                 Column {
                     id: permList
@@ -5803,19 +5831,19 @@ Rectangle {
                             height: expanded ? 94.6 + permCol.height + 2.5 + 13 : 65.33
                             Rectangle {
                                 visible: permAppRow.index > 0
-                                x: 18.6; y: -5.3; width: parent.width - 37.2; height: 0.67
-                                color: theme.pick("#EBEBEB", "#3D3D3D", "#000000")
+                                x: 18.6; y: -5.3; width: parent.width - 37.2; height: root.th.tableBorder
+                                color: root.th.pick("#EBEBEB", "#3D3D3D", "#000000")
                             }
                             Item {
                                 width: parent.width; height: 65.33
                                 Image {
                                     x: 18.6; y: 16.6; width: 32; height: 32
-                                    source: { backend.emoticonsVersion; return backend.appPicture(permAppRow.modelData.icon || "") }
+                                    source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(permAppRow.modelData.icon || "") }
                                     sourceSize: Qt.size(64, 64); fillMode: Image.PreserveAspectFit; asynchronous: true
-                                    Rectangle { anchors.fill: parent; radius: 6; color: "transparent"; border.width: 0.67; border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
+                                    Rectangle { anchors.fill: parent; radius: 6; color: "transparent"; border.width: 0.67; border.color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
                                 }
-                                Text { x: 68.6; y: 22.6; width: parent.width - 68.6 - 60; elide: Text.ElideRight; textFormat: Text.PlainText; text: permAppRow.modelData.name; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-                                FluentIcon { x: parent.width - 34.6; y: 22.6; size: 20; name: permAppRow.expanded ? "chevron-up-20" : "chevron-down-20"; color: theme.textStrong }
+                                Text { x: 68.6; y: 22.6; width: parent.width - 68.6 - 60; elide: Text.ElideRight; textFormat: Text.PlainText; text: permAppRow.modelData.name; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                                FluentIcon { x: parent.width - 34.6; y: 22.6; size: 20; name: permAppRow.expanded ? "chevron-up-20" : "chevron-down-20"; color: root.th.textStrong }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: appPerms.open = permAppRow.expanded ? "" : permAppRow.modelData.id }
                                 Accessible.role: Accessible.Button
@@ -5835,15 +5863,15 @@ Rectangle {
                                         // toggle and the row grows, rather than run under it.)
                                         readonly property real textWidth: width - 70.7 - 49.9 - 12
                                         width: parent.width; height: Math.max(48, (permSub.visible ? permSub.y + permSub.height : permTitle.height) + 9.5)
-                                        FluentIcon { x: 0; y: 7.3; size: 20; name: permRow.glyph + "-20-filled"; color: theme.text }
-                                        FluentIcon { x: 35; y: 7.3; size: 20; name: permRow.glyph + "-20"; color: theme.text }
-                                        Text { id: permTitle; x: 70.7; y: 0; width: permRow.textWidth; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: permRow.modelData.title; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                                        Text { id: permSub; visible: !!permRow.modelData.subtitle; x: 70.7; y: permTitle.height + 2.5; width: permRow.textWidth; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: permRow.modelData.subtitle; font.family: theme.font; font.pixelSize: 12; font.weight: Font.ExtraLight; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+                                        FluentIcon { x: 0; y: 7.3; size: 20; name: permRow.glyph + "-20-filled"; color: root.th.text }
+                                        FluentIcon { x: 35; y: 7.3; size: 20; name: permRow.glyph + "-20"; color: root.th.text }
+                                        Text { id: permTitle; x: 70.7; y: 0; width: permRow.textWidth; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: permRow.modelData.title; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
+                                        Text { id: permSub; visible: !!permRow.modelData.subtitle; x: 70.7; y: permTitle.height + 2.5; width: permRow.textWidth; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: permRow.modelData.subtitle; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.ExtraLight; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.text }
                                         SettingsParts.Toggle {
                                             x: parent.width - 49.9; y: 9.3
-                                                                    on: { appPerms.rev; return appHostBackend.appPermission(permAppRow.modelData.id, permRow.modelData.kind) }
+                                                                    on: { appPerms.rev; return Backends.appHost.appPermission(permAppRow.modelData.id, permRow.modelData.kind) }
                                             accessibleName: qsTr("%1 for %2").arg(permRow.modelData.title).arg(permAppRow.modelData.name)
-                                            onToggled: v => { appHostBackend.setAppPermission(permAppRow.modelData.id, permRow.modelData.kind, v); appPerms.rev++ }
+                                            onToggled: v => { Backends.appHost.setAppPermission(permAppRow.modelData.id, permRow.modelData.kind, v); appPerms.rev++ }
                                         }
                                     }
                                 }
@@ -5852,8 +5880,8 @@ Rectangle {
                                     width: parent.width; wrapMode: Text.Wrap
                                     textFormat: Text.StyledText
                                     text: qsTr("<strong>Note:</strong> Permission updates will be applied the next time you open or refresh this app.")
-                                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                    color: theme.text
+                                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                    color: root.th.text
                                 }
                             }
                         }
@@ -5861,7 +5889,7 @@ Rectangle {
                 }
                 Text {
                     visible: !!appPerms.data_.loading
-                    x: 68.5; y: 72; text: qsTr("Loading…"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                    x: 68.5; y: 72; text: qsTr("Loading…"); font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
                 }
             }
 
@@ -5870,18 +5898,18 @@ Rectangle {
                 id: downloads
                 visible: root.page === "files"
                 icon: "arrow-download-20"; title: qsTr("Downloads"); subtitle: qsTr("Location")
-                property string where: root.page === "files" ? filesBackend.downloadLocation() : ""
+                property string where: root.page === "files" ? Backends.files.downloadLocation() : ""
                 Item {
                     width: parent.width; height: 47
-                    Text { y: 4; width: parent.width - 140; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: downloads.where; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { y: 4; width: parent.width - 140; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: downloads.where; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     Rectangle {
                         id: hcFill8
                         anchors.right: parent.right; anchors.rightMargin: 28; y: -2
                         width: changeRow.implicitWidth + 16; height: 31.3; radius: 4
-                        color: changeHover.hovered ? theme.menuHover : "transparent"
+                        color: changeHover.hovered ? root.th.menuHover : "transparent"
                         Row { id: changeRow; anchors.centerIn: parent; spacing: 4
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "folder-20"; size: 20; color: theme.onFill(hcFill8, theme.textStrong) }
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Change"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill8, theme.text) } }
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "folder-20"; size: 20; color: root.th.onFill(hcFill8, root.th.textStrong) }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Change"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill8, root.th.text) } }
                         HoverHandler { id: changeHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: folderPick.open() }
                         enabled: !root.locked("downloadDir")
@@ -5897,14 +5925,14 @@ Rectangle {
                     label: qsTr("Always ask where to save downloaded file")
                     on: root.local("askDownloadLocation", "false") === "true"
                     usable: !root.locked("askDownloadLocation")
-                    onToggled: v => settingsBackend.setSetting("askDownloadLocation", v ? "true" : "false")
+                    onToggled: v => Backends.settings.setSetting("askDownloadLocation", v ? "true" : "false")
                 }
                 SettingsParts.Managed { visible: root.locked("askDownloadLocation") }
                 FolderDialog {
                     id: folderPick
                     title: qsTr("Choose a download location")
                     currentFolder: "file://" + downloads.where
-                    onAccepted: { const p = decodeURIComponent(String(selectedFolder).replace(/^file:\/\//, "")); settingsBackend.setSetting("downloadDir", p); downloads.where = filesBackend.downloadLocation() }
+                    onAccepted: { const p = decodeURIComponent(String(selectedFolder).replace(/^file:\/\//, "")); Backends.settings.setSetting("downloadDir", p); downloads.where = Backends.files.downloadLocation() }
                 }
             }
             SettingsParts.Card {
@@ -5919,11 +5947,11 @@ Rectangle {
                 // (synced "web"). OST opens Teams' choice in its app host
                 // (api::office_open) and keeps the device's choice in
                 // "fileOpenIn"; without one, the synced value decides.
-                readonly property string app: root.page === "files" ? backend.officeAppName() : ""
+                readonly property string app: root.page === "files" ? Backends.core.officeAppName() : ""
                 readonly property string synced: root.prop("userPersonalSettings", ["filesSettings", "fileOpenPreference"], "teamsV2")
-                property string choice: root.page === "files" ? (settingsBackend.setting("fileOpenIn") || (synced === "web" ? "web" : "teams")) : ""
+                property string choice: root.page === "files" ? (Backends.settings.setting("fileOpenIn") || (synced === "web" ? "web" : "teams")) : ""
                 function pick(v) {
-                    settingsBackend.setSetting("fileOpenIn", v); choice = v
+                    Backends.settings.setSetting("fileOpenIn", v); choice = v
                     if (v === "web" || v === "teams") root.setProp("userPersonalSettings", "filesSettings.fileOpenPreference", v === "web" ? "web" : "teamsV2")
                 }
                 // Teams free offers no Teams choice (Teams desktop 26304 with
@@ -5939,7 +5967,7 @@ Rectangle {
                 id: linksPref
                 visible: root.page === "files"
                 icon: "link-20"; title: qsTr("Links open preference")
-                readonly property var browsers: root.page === "files" ? JSON.parse(backend.webBrowsers()) : []
+                readonly property var browsers: root.page === "files" ? JSON.parse(Backends.core.webBrowsers()) : []
                 readonly property string choice: root.local("linkBrowser", browsers.some(b => b.key === "edge") ? "edge" : "default")
                 SettingsParts.SubHeading { text: qsTr("Always open web links in:") }
                 SettingsParts.Gap { size: 10.6 }
@@ -5950,7 +5978,7 @@ Rectangle {
                     accessibleName: qsTr("Always open web links in:")
                     enabled: !root.locked("linkBrowser")
                     opacity: enabled ? 1 : 0.5
-                    onPicked: i => settingsBackend.setSetting("linkBrowser", linksPref.browsers[i].key)
+                    onPicked: i => Backends.settings.setSetting("linkBrowser", linksPref.browsers[i].key)
                 }
                 SettingsParts.Managed { visible: root.locked("linkBrowser") }
                 
@@ -5974,19 +6002,19 @@ Rectangle {
                     width: parent.width; height: 20.7; verticalAlignment: Text.AlignVCenter
                     textFormat: Text.StyledText
                     text: qsTr("You have OST version <0>%1</0>.").arg(Qt.application.version).replace("<0>", "<b>").replace("</0>", "</b>")
-                    font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
                 }
                 // Teams' update line (settings-app `vd`), from OST's release
                 // channel (api::updates): checking, up to date with the day
                 // of the last check, an update, or the check's error.
                 Item {
                     width: parent.width; height: 18.7
-                    readonly property var u: settingsBackend.updateJson ? JSON.parse(settingsBackend.updateJson) : ({ state: "checking" })
+                    readonly property var u: Backends.settings.updateJson ? JSON.parse(Backends.settings.updateJson) : ({ state: "checking" })
                     Row {
                         visible: parent.u.state === "checking"
                         spacing: 8; anchors.verticalCenter: parent.verticalCenter
                         BusyIndicator { width: 16; height: 16; running: parent.visible }
-                        Text { text: qsTr("Checking for updates"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                        Text { text: qsTr("Checking for updates"); font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
                     }
                     Text {
                         visible: parent.u.state !== "checking"
@@ -5996,8 +6024,8 @@ Rectangle {
                         text: parent.u.state === "managed" ? qsTr("Updates are managed by your organization.")
                             : parent.u.state === "error" ? qsTr("Issue occurred while checking for updates.")
                             : parent.u.state === "available" ? qsTr("An update is available.")
-                            : qsTr("You've got the latest version. %1").arg(parent.u.checkedAt ? qsTr("It was last checked on %1.").arg(backend.numericDate(new Date(parent.u.checkedAt).getTime())) : "").trim()
-                        font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                            : qsTr("You've got the latest version. %1").arg(parent.u.checkedAt ? qsTr("It was last checked on %1.").arg(Backends.core.numericDate(new Date(parent.u.checkedAt).getTime())) : "").trim()
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
                     }
                 }
                 // Teams' ring line (settings-app `wy`, Teams 26304) for
@@ -6005,14 +6033,15 @@ Rectangle {
                 // "<b>Early Access</b> through" and the ring's link with
                 // the open glyph after it.
                 Row {
-                    readonly property var ring: (settingsBackend.updateJson ? JSON.parse(settingsBackend.updateJson) : ({})).ring
+                    id: ringRow
+                    readonly property var ring: (Backends.settings.updateJson ? JSON.parse(Backends.settings.updateJson) : ({})).ring
                     visible: !!ring
                     height: 20; spacing: 4
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.StyledText
                         text: qsTr("<0>Early Access</0> through").replace("<0>", "<b>").replace("</0>", "</b>")
-                        font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
                     }
                     Row {
                         anchors.verticalCenter: parent.verticalCenter
@@ -6020,13 +6049,13 @@ Rectangle {
                             id: ringLink
                             anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText
-                            text: parent.parent.ring ? parent.parent.ring.text : ""
-                            font.family: theme.font; font.pixelSize: 14; font.underline: aboutRingHover.hovered
-                            color: aboutRingHover.hovered ? theme.brandHover : theme.brandForeground1
+                            text: ringRow.ring ? ringRow.ring.text : ""
+                            font.family: root.th.font; font.pixelSize: 14; font.underline: aboutRingHover.hovered
+                            color: aboutRingHover.hovered ? root.th.brandHover : root.th.brandForeground1
                         }
                         FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "open-20"; size: 20; color: ringLink.color }
                         HoverHandler { id: aboutRingHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: if (parent.parent.ring && parent.parent.ring.url) backend.openExternal(parent.parent.ring.url) }
+                        TapHandler { onTapped: if (ringRow.ring && ringRow.ring.url) Backends.core.openExternal(ringRow.ring.url) }
                         Accessible.role: Accessible.Link
                         Accessible.name: ringLink.text
                     }
@@ -6039,7 +6068,7 @@ Rectangle {
                 Text {
                     width: parent.width; wrapMode: Text.WordWrap
                     text: qsTr("OST is an independent project, not affiliated with or endorsed by Microsoft. Microsoft and Microsoft Teams are trademarks of the Microsoft group of companies.")
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.textSecondary
                 }
                 Item { width: 1; height: 8 }
                 AboutLink { label: qsTr("OST Legal Information"); url: "https://github.com/RandyNorthrup/ost/blob/main/LICENSE" }
@@ -6050,7 +6079,7 @@ Rectangle {
             }
             AboutCard {
                 icon: "document-text-20"; title: qsTr("Third party notice")
-                AboutLink { label: qsTr("Desktop"); external: false; onActivated: { const u = backend.thirdPartyNoticesUrl(); if (u) backend.openLocalPath(u) } }
+                AboutLink { label: qsTr("Desktop"); external: false; onActivated: { const u = Backends.core.thirdPartyNoticesUrl(); if (u) Backends.core.openLocalPath(u) } }
             }
             // Teams' Early access card, after Third party notice (Teams 26304, measured on winpc
             // 2026-11-20, 121.3 tall: the title row, then "Public preview",
@@ -6059,14 +6088,14 @@ Rectangle {
             // Teams' host starts its preview build on the next launch; OST
             // follows its pre-releases (the update check above).
             SettingsParts.Card {
-                readonly property var u: settingsBackend.updateJson ? JSON.parse(settingsBackend.updateJson) : ({})
+                readonly property var u: Backends.settings.updateJson ? JSON.parse(Backends.settings.updateJson) : ({})
                 visible: root.page === "about" && !root.subPage && !!u.previewAllowed && !root.personal
                 icon: "rocket-20"; title: qsTr("Early access")
                 SettingsParts.CheckRow {
                     rowHeight: 32
                     label: qsTr("Public preview")
                     checked: root.local("publicPreview", "false") === "true"
-                    onToggled: on => { settingsBackend.setSetting("publicPreview", on ? "true" : "false"); checked = on; settingsBackend.checkForUpdates() }
+                    onToggled: on => { Backends.settings.setSetting("publicPreview", on ? "true" : "false"); checked = on; Backends.settings.checkForUpdates() }
                 }
             }
 
@@ -6103,7 +6132,7 @@ Rectangle {
         spacing: 2
         Item {
             width: 292; height: 32
-            Text { x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: group.label; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.pick("#616161", "#ADADAD", "#FFFFFF") }
+            Text { x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: group.label; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.pick("#616161", "#ADADAD", "#FFFFFF") }
             Accessible.role: Accessible.StaticText
             Accessible.name: group.label
         }
@@ -6113,10 +6142,10 @@ Rectangle {
                 id: hcFill6
                 required property var modelData
                 width: 292; height: 32; radius: 4
-                color: bHover.hovered ? theme.menuHover : "transparent"
-                FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; visible: parent.modelData.id === group.chosen; name: "checkmark-16"; size: 16; color: theme.onFill(hcFill6, theme.text) }
-                FluentIcon { x: 28; anchors.verticalCenter: parent.verticalCenter; name: group.icon; size: 14; color: theme.onFill(hcFill6, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
-                Text { x: 54; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 62; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill6, theme.text) }
+                color: bHover.hovered ? root.th.menuHover : "transparent"
+                FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; visible: parent.modelData.id === group.chosen; name: "checkmark-16"; size: 16; color: root.th.onFill(hcFill6, root.th.text) }
+                FluentIcon { x: 28; anchors.verticalCenter: parent.verticalCenter; name: group.icon; size: 14; color: root.th.onFill(hcFill6, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+                Text { x: 54; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 62; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill6, root.th.text) }
                 HoverHandler { id: bHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: group.picked(parent.modelData) }
                 Accessible.role: Accessible.ListItem
@@ -6126,7 +6155,7 @@ Rectangle {
         Item {
             visible: group.divider
             width: 292; height: 9
-            Rectangle { x: -4; y: 4; width: 300; height: 1; color: theme.pick("#E0E0E0", "#525252", "#FFFFFF") }
+            Rectangle { x: -4; y: 4; width: 300; height: 1; color: root.th.pick("#E0E0E0", "#525252", "#FFFFFF") }
         }
     }
 
@@ -6136,13 +6165,13 @@ Rectangle {
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: qsTr("Test voice quality and interaction behavior", "calling:k9n774j15")
-            font.family: theme.font; font.pixelSize: 14; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.text
         }
         SettingsParts.Button {
             anchors.right: parent.right; anchors.rightMargin: 27.3
             icon: "video-person-call-20"
             label: qsTr("Make a test call")
-            onClicked: callBackend.callPersonalAttendant()
+            onClicked: Backends.call.callPersonalAttendant()
         }
     }
     /// Fluent's transparent icon button (32 x 31.3, a 20 px glyph; small:
@@ -6154,8 +6183,8 @@ Rectangle {
         property bool small: icon.endsWith("-16")
         signal clicked()
         width: small ? 24 : 32; height: small ? 24 : 31.3; radius: 4
-        color: pibh.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: pib.icon; size: pib.small ? 16 : 20; color: theme.onFill(pib, theme.text) }
+        color: pibh.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: pib.icon; size: pib.small ? 16 : 20; color: root.th.onFill(pib, root.th.text) }
         HoverHandler { id: pibh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pib.clicked() }
         activeFocusOnTab: true
@@ -6167,36 +6196,36 @@ Rectangle {
         id: oac
         property var modelData: ({})
         width: parent ? parent.width : 790; height: 120.7
-        radius: 8; color: theme.surface
-        border.color: theme.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
+        radius: 8; color: root.th.surface
+        border.color: root.th.pick("#D1D1D1", "#3D3D3D", "#FFFFFF"); border.width: 0.67
         clip: true
         Avatar { x: 10.7; y: 10.7; size: 56; name: oac.modelData.name || oac.modelData.upn; photoId: oac.modelData.objectId || ""; presence: oac.modelData.availability || "" }
         Column {
             x: 76.7; y: 20.7
-            Text { textFormat: Text.PlainText; text: oac.modelData.name || oac.modelData.upn; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-            Text { textFormat: Text.PlainText; text: oac.modelData.upn; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+            Text { textFormat: Text.PlainText; text: oac.modelData.name || oac.modelData.upn; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
+            Text { textFormat: Text.PlainText; text: oac.modelData.upn; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textSecondary }
         }
         Rectangle {
             id: oacManage
             x: parent.width - 118.7; y: 21.2
             width: 96; height: 32; radius: 4
-            color: oacHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
-            border.color: theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 0.67
+            color: oacHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : root.th.surface
+            border.color: root.th.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 0.67
             Row {
                 anchors.centerIn: parent; spacing: 6
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Manage"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(oacManage, theme.text) }
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "open-16"; size: 14; color: theme.onFill(oacManage, theme.text) }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Manage"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(oacManage, root.th.text) }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "open-16"; size: 14; color: root.th.onFill(oacManage, root.th.text) }
             }
             HoverHandler { id: oacHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: backend.openExternal(oac.modelData.personal ? "https://account.microsoft.com/" : "https://myaccount.microsoft.com/?login_hint=" + encodeURIComponent(oac.modelData.upn)) }
+            TapHandler { onTapped: Backends.core.openExternal(oac.modelData.personal ? "https://account.microsoft.com/" : "https://myaccount.microsoft.com/?login_hint=" + encodeURIComponent(oac.modelData.upn)) }
             Accessible.role: Accessible.Link
             Accessible.name: qsTr("Manage Account for %1 (opens in new tab)").arg(oac.modelData.name || oac.modelData.upn)
         }
-        Rectangle { y: 72; width: parent.width; height: 0.67; color: theme.pick("#D1D1D1", "#3D3D3D", "#000000") }
+        Rectangle { y: 72; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#D1D1D1", "#3D3D3D", "#000000") }
         Rectangle {
             x: 0.67; y: 72.67; width: parent.width - 1.33; height: 47.3
-            color: theme.pick("#FAFAFA", "#242424", "#000000")
-            Text { x: 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: oac.modelData.personal ? qsTr("Personal") : (oac.modelData.org || ""); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            color: root.th.pick("#FAFAFA", "#242424", "#000000")
+            Text { x: 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: oac.modelData.personal ? qsTr("Personal") : (oac.modelData.org || ""); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             Accessible.role: Accessible.ListItem
             Accessible.name: oac.modelData.personal ? qsTr("Personal") : (oac.modelData.org || "")
         }
@@ -6206,8 +6235,8 @@ Rectangle {
         property bool collapsed: false
         signal clicked()
         width: 32; height: 31.3; radius: 4
-        color: cbh.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: cb.collapsed ? "chevron-down-20" : "chevron-up-20"; size: 20; color: theme.text }
+        color: cbh.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: cb.collapsed ? "chevron-down-20" : "chevron-up-20"; size: 20; color: root.th.text }
         HoverHandler { id: cbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: cb.clicked() }
         Accessible.role: Accessible.Button
@@ -6218,13 +6247,13 @@ Rectangle {
     component MemberPictures: Row {
         property var mris: []
         spacing: 4
-        Component.onCompleted: backend.resolveNames(JSON.stringify(mris.filter(m => !m.startsWith("4:"))))
+        Component.onCompleted: Backends.core.resolveNames(JSON.stringify(mris.filter(m => !m.startsWith("4:"))))
         Repeater {
             model: parent.mris
             Avatar {
                 required property string modelData
                 size: 32
-                name: { const n = backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({}); return n[modelData] || modelData.replace(/^4:/, "") }
+                name: { const n = Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({}); return n[modelData] || modelData.replace(/^4:/, "") }
                 photoId: modelData.replace(/^8:orgid:/, "")
                 Accessible.name: name
             }
@@ -6247,16 +6276,16 @@ Rectangle {
         width: parent ? parent.width - (expander ? 0 : 27.3) : 0
         height: 48
         radius: expander && expanded ? 0 : 4
-        color: theme.pick("#F0F0F0", "#2E2E2E", "#000000")
-        readonly property string personName: { const n = backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({}); return n[mri] || mri.replace(/^4:/, "") }
-        FluentIcon { visible: mr.expander; x: 12; anchors.verticalCenter: parent.verticalCenter; name: mr.expanded ? "chevron-down-20" : "chevron-right-20"; size: 20; color: theme.text }
+        color: root.th.pick("#F0F0F0", "#2E2E2E", "#000000")
+        readonly property string personName: { const n = Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({}); return n[mri] || mri.replace(/^4:/, "") }
+        FluentIcon { visible: mr.expander; x: 12; anchors.verticalCenter: parent.verticalCenter; name: mr.expanded ? "chevron-down-20" : "chevron-right-20"; size: 20; color: root.th.text }
         Avatar {
             id: mrPic
             x: mr.expander ? 36 : 12; anchors.verticalCenter: parent.verticalCenter
             size: 32; name: mr.personName; photoId: mr.mri.replace(/^8:orgid:/, "")
-            presence: { const n = chatBackend.peoplePresenceJson ? JSON.parse(chatBackend.peoplePresenceJson) : ({}); return n[mr.mri] || "" }
+            presence: { const n = Backends.chat.peoplePresenceJson ? JSON.parse(Backends.chat.peoplePresenceJson) : ({}); return n[mr.mri] || "" }
         }
-        Text { x: mrPic.x + 40; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mr.personName; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        Text { x: mrPic.x + 40; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mr.personName; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
         TapHandler { enabled: mr.expander; onTapped: mr.toggle() }
         DragHandler {
             id: mrDrag
@@ -6269,8 +6298,8 @@ Rectangle {
         Rectangle {
             anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter
             width: 32; height: 31.3; radius: 4
-            color: delH.hovered ? theme.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: theme.text }
+            color: delH.hovered ? root.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.text }
             HoverHandler { id: delH; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: mr.remove() }
             ToolTip.visible: delH.hovered
@@ -6286,8 +6315,8 @@ Rectangle {
         width: parent ? parent.width : 0
         height: first ? 52 : 44
         topPadding: first ? 14 : 18
-        font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight
+        color: root.th.text
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
@@ -6304,7 +6333,7 @@ Rectangle {
     function transferControlsForTest() {
         hidRow.refresh()
         if (!transferBtn.usable) return false
-        callBackend.headsetTakeControl(); hidRow.refresh()
+        Backends.call.headsetTakeControl(); hidRow.refresh()
         return true
     }
     function transferButtonUsableForTest() { hidRow.refresh(); return transferBtn.usable }
@@ -6348,7 +6377,7 @@ Rectangle {
             return out
         }
         return JSON.stringify({ loading: stationaryPage.loading, error: stationaryPage.data_.error || "", suggestedId: root.stationarySuggestedId, loadedSuggested: stationaryPage.data_.suggested || null,
-                                chosen: stationaryPage.chosen, setting: settingsBackend.setting("deviceHomeBuildingId"), field: buildingField.text, query: stationaryPage.query,
+                                chosen: stationaryPage.chosen, setting: Backends.settings.setting("deviceHomeBuildingId"), field: buildingField.text, query: stationaryPage.query,
                                 notFound: stationaryPage.notFound, deleteVisible: deleteButton.visible, office: stationaryPage.office, options: stationaryPage.options,
                                 page: collect(stationaryPage, stationaryPage), listOpen: buildingList.opened, list: buildingList.opened ? [at(buildingList.background, buildingBox)].concat(collect(buildingList.contentItem, buildingList.background)) : [] })
     }
@@ -6517,11 +6546,11 @@ Rectangle {
         else if (what.startsWith("tab:")) ciCard.tab = what.slice(4)
         else if (what.startsWith("setGreeting:")) pa.setCustom({ customGreeting: what.slice(12) })
         else if (what.startsWith("setInstructions:")) {
-            const tag = "<route name=\"OST Test 2\" mri=\"8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5\" tenantId=\"" + backend.tenantId() + "\">"
+            const tag = "<route name=\"OST Test 2\" mri=\"8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5\" tenantId=\"" + Backends.core.tenantId() + "\">"
             pa.setCustom({ customInstructions: what.slice(16).split("@OST Test 2").join(tag), useCustomInstructions: true })
         } else if (what.startsWith("showInstructions:")) {
             // (in the box only, not saved)
-            ciCard.load(what.slice(17).split("@OST Test 2").join("<route name=\"OST Test 2\" mri=\"8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5\" tenantId=\"" + backend.tenantId() + "\">").split("@OST Test 3").join("<contact name=\"OST Test 3\" mri=\"8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34\" tenantId=\"" + backend.tenantId() + "\">"))
+            ciCard.load(what.slice(17).split("@OST Test 2").join("<route name=\"OST Test 2\" mri=\"8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5\" tenantId=\"" + Backends.core.tenantId() + "\">").split("@OST Test 3").join("<contact name=\"OST Test 3\" mri=\"8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34\" tenantId=\"" + Backends.core.tenantId() + "\">"))
         } else if (what === "typeMention") {
             // "@" typed at the end, as the keyboard would, then a person
             // picked in the menu and search (Share contact: OST Test 3)
@@ -6529,7 +6558,7 @@ Rectangle {
             ciArea.insert(ciArea.length, " @"); ciMention.at = ciArea.length - 1; ciMention.open()
         } else if (what === "pickContact") {
             ciMention.close(); ciMention.kind = "contact"
-            const pos = ciRich.chipInsert(ciMention.at, ciMention.at + 1, JSON.stringify(ciCard.chip("contact", "OST Test 3", "8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34", backend.tenantId())))
+            const pos = ciRich.chipInsert(ciMention.at, ciMention.at + 1, JSON.stringify(ciCard.chip("contact", "OST Test 3", "8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34", Backends.core.tenantId())))
             if (pos >= 0) ciArea.cursorPosition = pos
             ciCard.refresh()
         } else if (what.startsWith("restore:")) pa.set({ calleeName: what.slice(8) })
@@ -6669,7 +6698,7 @@ Rectangle {
         const gen = {}, toast = {}
         for (const t of types) { gen[t] = lv !== 2; toast[t] = lv === 0 }
         const p = {}; p[id] = { activityGenerationSettings: gen, toastSettings: toast }
-        settingsBackend.changeSetting("prop", "userGraphSettings", JSON.stringify(p))
+        Backends.settings.changeSetting("prop", "userGraphSettings", JSON.stringify(p))
     }
     /// --vm-transfer-test (TASK-0180): the voicemail answer rule and its
     /// transfer target: "state", "rule" <rule>, "type" <text>, "pick"
@@ -6694,8 +6723,8 @@ Rectangle {
     function cameraSettingsForTest() { return cameraSettings }
     function spatialRowForTest() { return { on: spatialRow.on, usable: spatialRow.usable, capable: spatialRow.capable, y: spatialRow.mapToItem(devices, 0, 0).y, h: spatialRow.height, cardH: devices.height } }
     function toggleSpatialForTest(on) { spatialRow.toggled(on) }
-    function ttyForTest() { return { changed: ttyCard.changed, h: ttyCard.height, setting: settingsBackend.setting("ttyMode") } }
-    function toggleTtyForTest(on) { settingsBackend.setSetting("ttyMode", on ? "true" : "false"); ttyCard.changed = true }
+    function ttyForTest() { return { changed: ttyCard.changed, h: ttyCard.height, setting: Backends.settings.setting("ttyMode") } }
+    function toggleTtyForTest(on) { Backends.settings.setSetting("ttyMode", on ? "true" : "false"); ttyCard.changed = true }
     /// Editor spellcheck (the Editor card's links): General scrolled to it,
     /// or its Manage spellcheck languages page.
     // Teams' Editor card links (compose-add-ons): Manage languages... opens
@@ -6726,25 +6755,25 @@ Rectangle {
         // (As wide as the page allows, at most 700: Sync and Remove stay in
         // view in a narrow window.)
         width: parent ? Math.min(parent.width, 700) : 700; height: 70; radius: 4
-        color: src.mobile && srcHover.hovered ? theme.rowHover : "transparent"
-        border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+        color: src.mobile && srcHover.hovered ? root.th.rowHover : "transparent"
+        border.width: 1; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
         FluentIcon {
             x: 22; anchors.verticalCenter: parent.verticalCenter; size: 20
             name: src.mobile ? "phone-mobile-20" : "outlook-logo-20"
-            color: src.mobile ? theme.hc("#6264A2", "#FFFFFF") : theme.textStrong
+            color: src.mobile ? root.th.hc("#6264A2", "#FFFFFF") : root.th.textStrong
         }
         Column {
             x: 72; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 72 - 120
-            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.title; font.family: theme.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-            Text { visible: !!src.account; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.account; font.family: theme.font; font.pixelSize: 12; font.bold: true; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.title; font.family: root.th.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
+            Text { visible: !!src.account; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.account; font.family: root.th.font; font.pixelSize: 12; font.bold: true; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.text }
         }
-        FluentIcon { visible: src.mobile; x: parent.width - 22 - 24; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 24; color: theme.textStrong }
+        FluentIcon { visible: src.mobile; x: parent.width - 22 - 24; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 24; color: root.th.textStrong }
         Text {
             id: actText
             visible: !src.mobile && !!src.action
             anchors.right: parent.right; anchors.rightMargin: 26; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
-            text: src.action; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.brandForeground1
+            text: src.action; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brandForeground1
             font.underline: actHover.hovered
             HoverHandler { id: actHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: src.act() }

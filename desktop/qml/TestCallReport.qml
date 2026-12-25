@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -22,11 +23,13 @@ import QtQuick.Controls.Basic
 // Close closes the window.
 Rectangle {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// [{kind, title, problems}] (src/calling/echo_report.rs rows()).
     property var rows: []
     property bool showDevices: false
     signal closed()
-    color: theme.pane
+    color: root.th.pane
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Post EchoBot Calling Screen")
 
@@ -74,16 +77,16 @@ Rectangle {
                         FluentIcon {
                             x: 10; y: 4.7; size: 20
                             name: root.glyph(row.modelData.kind)
-                            color: theme.text
+                            color: root.th.text
                         }
                         Text {
                             x: 40; y: 4.7; width: row.width - 40 - 44
                             textFormat: Text.PlainText
                             text: row.modelData.title
                             elide: Text.ElideRight
-                            font.family: theme.font; font.pixelSize: 14
+                            font.family: root.th.font; font.pixelSize: 14
                             lineHeight: 20; lineHeightMode: Text.FixedHeight
-                            color: theme.text
+                            color: root.th.text
                         }
                         Column {
                             x: 40; y: 24.7
@@ -94,21 +97,21 @@ Rectangle {
                                     height: 18.7
                                     textFormat: Text.PlainText
                                     text: modelData
-                                    font.family: theme.font; font.pixelSize: 14
-                                    color: row.problems.length ? theme.redForeground1 : theme.text
+                                    font.family: root.th.font; font.pixelSize: 14
+                                    color: row.problems.length ? root.th.redForeground1 : root.th.text
                                 }
                             }
                         }
                         FluentIcon {
                             x: row.width - 24; y: 8; size: 14
                             name: row.problems.length ? "echo-error-16" : "echo-check-20"
-                            color: row.problems.length ? theme.pick("#C4314B", "#E37D80", "#FFFFFF") : theme.pick("#0E700E", "#54B054", "#3FF23F")
+                            color: row.problems.length ? root.th.pick("#C4314B", "#E37D80", "#FFFFFF") : root.th.pick("#0E700E", "#54B054", "#3FF23F")
                         }
                         // The row's hairline, 16 under its content.
                         Rectangle {
                             y: row.height - 10 - 0.67
-                            width: row.width; height: 0.67
-                            color: theme.stroke
+                            width: row.width; height: root.th.tableBorder
+                            color: root.th.stroke
                         }
                     }
                 }

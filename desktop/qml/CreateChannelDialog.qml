@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Create a channel (a team's menu ▸ Add channel, Manage team ▸ Add channel;
@@ -89,7 +90,7 @@ Popup {
     /// The team chosen on the picker page (its thread id), before Done.
     property string pickChoice: ""
     property string teamQuery: ""
-    readonly property var allTeams: (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).filter(t => !t.archived)
+    readonly property var allTeams: (Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []).filter(t => !t.archived)
     readonly property var pickedTeam: allTeams.find(t => t.id === teamId) || null
     readonly property var pickList: allTeams.filter(t => !teamQuery || (t.name || "").toLowerCase().indexOf(teamQuery.toLowerCase()) >= 0)
     function startPick() {
@@ -105,19 +106,19 @@ Popup {
     }
     function create() {
         creating = true; failure = ""
-        const general = ((JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === dlg.teamId) || {}).channels || []).find(c => c.general)
-        chatBackend.channelAction("create-channel", teamId, general ? general.id : "", JSON.stringify({ name: name, description: description, type: type, layout: layout, recommend: type === "Standard" && recommend }))
+        const general = ((JSON.parse(Backends.chat.teamsJson || "[]").find(t => t.id === dlg.teamId) || {}).channels || []).find(c => c.general)
+        Backends.chat.channelAction("create-channel", teamId, general ? general.id : "", JSON.stringify({ name: name, description: description, type: type, layout: layout, recommend: type === "Standard" && recommend }))
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op !== "create-channel" || !dlg.creating) return
             dlg.creating = false
             if (r.ok && r.data.type === "Private") {
                 // Teams' member step for a private channel, then the channel.
                 dlg.close()
-                const team = (JSON.parse(chatBackend.teamsJson || "[]").find(t => t.id === dlg.teamId) || {})
+                const team = (JSON.parse(Backends.chat.teamsJson || "[]").find(t => t.id === dlg.teamId) || {})
                 memberStep.pendingId = r.data.id; memberStep.pendingName = r.data.name
                 memberStep.startChannel(dlg.teamId, team.thread_id || "", dlg.teamName, r.data.id, r.data.name)
             } else if (r.ok) { dlg.close(); dlg.created(r.data.id, r.data.name) }
@@ -322,7 +323,7 @@ Popup {
                     color: infoHover.hovered ? dlg.th.rowHover : "transparent"
                     FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "info-20"; size: 20; color: dlg.th.onFill(hcFill2, dlg.th.textStrong) }
                     HoverHandler { id: infoHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.openExternal("https://learn.microsoft.com/en-us/microsoftteams/teams-channels-overview") }
+                    TapHandler { onTapped: Backends.core.openExternal("https://learn.microsoft.com/en-us/microsoftteams/teams-channels-overview") }
                     ToolTip.visible: infoHover.hovered; ToolTip.delay: 300; ToolTip.text: qsTr("Learn more about channel types")
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Learn more about channel types")
@@ -335,7 +336,7 @@ Popup {
                 width: parent.width; height: 31.3; radius: 4
                 color: dlg.th.surface
                 border.color: dlg.th.stroke; border.width: 0.67
-                Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: typeList.opened ? 2 : 0.67; color: typeList.opened ? dlg.th.brand : dlg.th.textSecondary }
+                Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: typeList.opened ? 2 : dlg.th.tableBorder; color: typeList.opened ? dlg.th.brand : dlg.th.textSecondary }
                 Text {
                     x: 12; anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - 52; elide: Text.ElideRight

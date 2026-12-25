@@ -3,6 +3,7 @@
 
 import QtQuick
 
+import com.ost.desktop
 // --drive-perf-test (TASK-0470): times OneDrive and SharePoint the way you
 // use them, on the test data examples/drive_perf_data.rs makes ("OST perf
 // test": 300 small files, the pictures first by name, nested folders and
@@ -85,7 +86,7 @@ Item {
     function team() {
         const spec = arg("--drive-perf-channel").split("/")
         let teams = []
-        try { teams = JSON.parse(chatBackend.teamsJson || "[]") } catch (e) {}
+        try { teams = JSON.parse(Backends.chat.teamsJson || "[]") } catch (e) {}
         const t = teams.find(x => x.name === spec[0])
         const ch = t && (t.channels || []).find(c => c.name === spec[1])
         return ch ? { id: ch.id, name: ch.name } : null
@@ -150,23 +151,23 @@ Item {
         go("share-link", () => fa.actForTest(find("data-003.json"), "Copy link"), () => !!fa.linkForTest().share_id)
         go(null, () => {
             var l = fa.linkForTest(); fa.closeAllForTest()
-            if (l.share_id) filesBackend.shareAction("unlink", JSON.stringify(l.ref), JSON.stringify({ kind: l.kind, share_id: l.share_id }))
+            if (l.share_id) Backends.files.shareAction("unlink", JSON.stringify(l.ref), JSON.stringify({ kind: l.kind, share_id: l.share_id }))
         })
         // Uploads (deleted again) and the 100 MB download.
         if (files) {
             for (const mb of [1, 100]) {
-                go("upload-" + mb + "MB", () => { backend.statusText = ""; o.upload(perfFolder.drive_id, perfFolder.id, files + "/aa-upload-" + mb + ".bin") },
-                   () => String(backend.statusText).indexOf("aa-upload-" + mb + ".bin") >= 0 && !!find("aa-upload-" + mb + ".bin"))
+                go("upload-" + mb + "MB", () => { Backends.core.statusText = ""; o.upload(perfFolder.drive_id, perfFolder.id, files + "/aa-upload-" + mb + ".bin") },
+                   () => String(Backends.core.statusText).indexOf("aa-upload-" + mb + ".bin") >= 0 && !!find("aa-upload-" + mb + ".bin"))
                 s[s.length - 1].slow = true
                 go(null, () => o.deleteForTest("aa-upload-" + mb + ".bin"), () => settled() && !find("aa-upload-" + mb + ".bin"))
             }
         }
-        go("download-100MB", () => { backend.statusText = ""; o.download(JSON.stringify(find("large-100.bin"))) },
-           () => String(backend.statusText).indexOf("downloaded") >= 0)
+        go("download-100MB", () => { Backends.core.statusText = ""; o.download(JSON.stringify(find("large-100.bin"))) },
+           () => String(Backends.core.statusText).indexOf("downloaded") >= 0)
         s[s.length - 1].slow = true
         // The attach picker: Home cold, My files, the test folder, Home warm.
         go(null, () => { rail.current = "chat" })
-        go(null, () => { perf.channel = team(); if (channel) chatBackend.selectChat(channel.id, channel.name) }, () => !channel || chatBackend.currentChatId === channel.id)
+        go(null, () => { perf.channel = team(); if (channel) Backends.chat.selectChat(channel.id, channel.name) }, () => !channel || Backends.chat.currentChatId === channel.id)
         go("picker-home-cold", () => { var p = picker(); p.entry = "home"; p.open() }, () => { var p = picker().stateForTest(); return !p.loading && p.rows.length > 0 }, () => "rows=" + picker().stateForTest().rows.length)
         go("picker-myfiles", () => picker().openForTest("myfiles"), () => { var p = picker().stateForTest(); return !p.loading && p.rows.length > 0 }, () => "rows=" + picker().stateForTest().rows.length)
         go("picker-folder", () => picker().pickForTest(folderName), () => { var p = picker().stateForTest(); return !p.loading && p.rows.length >= 200 }, () => "rows=" + picker().stateForTest().rows.length)
@@ -184,8 +185,8 @@ Item {
         go("channel-folder", () => { var c = cf(); var f = c && c.items.find(i => i.name === folderName); if (f) c.open(f) },
            () => !channel || (cfSettled() && cf().items.length >= 200), () => "items=" + (cf() ? cf().items.length : 0))
         go(null, () => { if (channel) conversation.tab = conversation.tabNames[0] })
-        go(null, () => { var c = chatList().find(x => x.id !== (channel ? channel.id : "") && !x.id.startsWith("48:")); if (c) chatBackend.selectChat(c.id, c.name) })
-        go(null, () => { if (channel) chatBackend.selectChat(channel.id, channel.name) }, () => !channel || chatBackend.currentChatId === channel.id)
+        go(null, () => { var c = chatList().find(x => x.id !== (channel ? channel.id : "") && !x.id.startsWith("48:")); if (c) Backends.chat.selectChat(c.id, c.name) })
+        go(null, () => { if (channel) Backends.chat.selectChat(channel.id, channel.name) }, () => !channel || Backends.chat.currentChatId === channel.id)
         go("channel-files-warm", () => { if (channel) conversation.tab = "Shared" }, () => !channel || (cfSettled() && cf().trail.length === 1), () => "items=" + (cf() ? cf().items.length : 0))
         steps = s
     }
@@ -193,10 +194,10 @@ Item {
 
     Timer {
         interval: 20; repeat: true
-        running: !!perf.oneDrive && backend.signedIn && perf.index < perf.steps.length
+        running: !!perf.oneDrive && Backends.core.signedIn && perf.index < perf.steps.length
         onTriggered: {
             if (perf.index < 0) {
-                if (chatBackend.teamsJson.length < 3) return
+                if (Backends.chat.teamsJson.length < 3) return
                 perf.build()
                 perf.index = 0
                 perf.nextAt = Date.now() + 2000

@@ -957,6 +957,62 @@ pub fn list_additions(
         .collect()
 }
 
+/// What a participant list read after a call's pushes stopped reaching OST
+/// (its Trouter address changed, TASK-0914) changes in its roster: who it
+/// names that the roster doesn't have (as the list gives them), whose
+/// meeting role it gives otherwise (only that changes), and, when the list
+/// is the whole call (it names `me`), who it no longer names: they left.
+/// Only a tenant's own people are taken out ([`list_names_for_certain`]):
+/// anyone else the list may write differently, or leave out, while
+/// they're still there; they stay until a push says otherwise. (People
+/// waiting in the lobby aren't in the roster: the call's lobby list keeps
+/// them.) Anyone a push named while the list was read (`named_since`) is
+/// left as the push has them: the list is older (as [`list_additions`]).
+pub fn list_changes(
+    roster: &[Participant],
+    list: &[Participant],
+    me: &str,
+    named_since: &std::collections::HashSet<String>,
+) -> Vec<Participant> {
+    let mut out = Vec::new();
+    for p in list.iter().filter(|p| !named_since.contains(&p.id)) {
+        match roster.iter().find(|r| r.id == p.id) {
+            None => out.push(p.clone()),
+            Some(r) if !p.role.is_empty() && !p.role.eq_ignore_ascii_case(&r.role) => {
+                let mut changed = r.clone();
+                changed.role = p.role.clone();
+                out.push(changed);
+            }
+            Some(_) => {}
+        }
+    }
+    if list.iter().any(|p| p.id == me) {
+        for r in roster.iter().filter(|r| {
+            r.active
+                && r.id != me
+                && !named_since.contains(&r.id)
+                && list_names_for_certain(r)
+                && !list.iter().any(|p| p.id == r.id)
+        }) {
+            let mut gone = r.clone();
+            gone.active = false;
+            out.push(gone);
+        }
+    }
+    out
+}
+
+/// Whether a participant list (getAllParticipants) names this roster
+/// participant the same way for certain, so that its leaving them out means
+/// they left: a tenant's own person (`8:orgid:`) on their own devices. Not
+/// a bot (`28:`, the call recorder), a phone number (`4:`), a guest or
+/// visitor, a Teams Room or someone joined through one, nor anyone else
+/// (`8:live:`, federated people): the list may write or leave them out
+/// differently while they're still there.
+fn list_names_for_certain(p: &Participant) -> bool {
+    p.id.starts_with("8:orgid:") && !p.guest && !p.room && p.meeting_room.is_none()
+}
+
 /// Teams' per-attendee restriction states (its PublishStateType): mic off
 /// for them alone, or allowed in a meeting whose attendees can't unmute;
 /// camera likewise.
@@ -1247,7 +1303,7 @@ pub fn presenter_background_url(url: &str) -> Option<String> {
 
 /// A phone number's name in the roster (a `4:` participant, such as one
 /// rung in from the People picker, TASK-0347): the number as Teams shows
-/// it ("+1 805-697-1662") when the roster names it by the number or not at
+/// it ("+1 805-555-0100") when the roster names it by the number or not at
 /// all; None for anyone else, or a number the roster gives a real name.
 pub fn phone_roster_name(mri: &str, shown: &str) -> Option<String> {
     let number = mri.strip_prefix("4:").filter(|n| !n.is_empty())?;
@@ -1263,14 +1319,14 @@ mod tests {
     fn a_phone_number_is_named_as_teams_names_it() {
         use super::phone_roster_name;
         assert_eq!(
-            phone_roster_name("4:+18056971662", ""),
-            Some("+1 805-697-1662".to_string())
+            phone_roster_name("4:+18055550100", ""),
+            Some("+1 805-555-0100".to_string())
         );
         assert_eq!(
-            phone_roster_name("4:+18056971662", "+18056971662"),
-            Some("+1 805-697-1662".to_string())
+            phone_roster_name("4:+18055550100", "+18055550100"),
+            Some("+1 805-555-0100".to_string())
         );
-        assert_eq!(phone_roster_name("4:+18056971662", "Front desk"), None);
+        assert_eq!(phone_roster_name("4:+18055550100", "Front desk"), None);
         assert_eq!(phone_roster_name("8:orgid:a", ""), None);
     }
 
@@ -1314,6 +1370,145 @@ mod tests {
     }
 
     use super::*;
+
+    /// TASK-0914: the participant list read once the call's callbacks moved
+    /// to a new Trouter address adds who's new, changes only the role of
+    /// whose role it gives otherwise, and, being the whole call (it names
+    /// you), takes out who it no longer names.
+    #[test]
+    fn a_participant_list_read_after_a_gap_changes_the_roster() {
+        let people = |ids: &[(&str, &str)]| {
+            let ev = serde_json::json!({"callAgentPath": "conversation/rosterUpdate/", "body": {"participants":
+                ids.iter().map(|(id, role)| (id.to_string(), serde_json::json!({
+                    "state": "active", "details": {"displayName": id}, "meetingRole": role })))
+                    .collect::<serde_json::Map<_, _>>()
+            }});
+            roster_delta(&ev.to_string()).unwrap()
+        };
+        let me = "8:orgid:me";
+        let none = std::collections::HashSet::new();
+        let roster = people(&[
+            ("8:orgid:me", "organizer"),
+            ("8:orgid:ann", "attendee"),
+            ("8:orgid:bo", "attendee"),
+        ]);
+        // Bo left, Cy came, Ann is a presenter now.
+        let list = people(&[
+            ("8:orgid:me", "organizer"),
+            ("8:orgid:ann", "presenter"),
+            ("8:orgid:cy", ""),
+        ]);
+        let changes = list_changes(&roster, &list, me, &none);
+        let summary: Vec<(&str, &str, bool)> = changes
+            .iter()
+            .map(|p| (p.id.as_str(), p.role.as_str(), p.active))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("8:orgid:ann", "presenter", true),
+                ("8:orgid:cy", "", true),
+                ("8:orgid:bo", "attendee", false),
+            ]
+        );
+        let mut after = roster.clone();
+        apply(&mut after, changes);
+        let ids: Vec<&str> = after.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["8:orgid:ann", "8:orgid:me", "8:orgid:cy"]);
+        // A list without you isn't the whole call: nobody is taken out.
+        let partial = people(&[("8:orgid:cy", "")]);
+        let changes = list_changes(&roster, &partial, me, &none);
+        assert!(changes.iter().all(|p| p.active), "{changes:?}");
+        // Nothing new: nothing changes.
+        assert!(list_changes(&roster, &roster, me, &none).is_empty());
+    }
+
+    /// TASK-0914 (Codex): a push that comes while the list is read doesn't
+    /// throw the whole list away (it's read once per address, and whoever
+    /// left in the gap would stay shown): only those the push named are
+    /// left as it has them.
+    #[test]
+    fn a_push_while_the_list_is_read_keeps_only_those_it_named() {
+        let people = |ids: &[(&str, &str)]| {
+            let ev = serde_json::json!({"callAgentPath": "conversation/rosterUpdate/", "body": {"participants":
+                ids.iter().map(|(id, role)| (id.to_string(), serde_json::json!({
+                    "state": "active", "details": {"displayName": id}, "meetingRole": role })))
+                    .collect::<serde_json::Map<_, _>>()
+            }});
+            roster_delta(&ev.to_string()).unwrap()
+        };
+        let me = "8:orgid:me";
+        let roster = people(&[
+            ("8:orgid:me", "organizer"),
+            ("8:orgid:ann", "attendee"),
+            ("8:orgid:bo", "attendee"),
+            ("8:orgid:cy", "attendee"),
+        ]);
+        // Read before the push: Bo and Cy gone, Ann a presenter, Di new.
+        let list = people(&[
+            ("8:orgid:me", "organizer"),
+            ("8:orgid:ann", "presenter"),
+            ("8:orgid:di", ""),
+        ]);
+        // The push (newer) named Ann and Bo: Bo is back, Ann as it says.
+        let named: std::collections::HashSet<String> =
+            ["8:orgid:ann", "8:orgid:bo"].map(String::from).into();
+        let changes = list_changes(&roster, &list, me, &named);
+        let summary: Vec<(&str, bool)> =
+            changes.iter().map(|p| (p.id.as_str(), p.active)).collect();
+        // Cy, who left in the gap, goes; Di comes; Ann and Bo stay as the
+        // push has them.
+        assert_eq!(summary, [("8:orgid:di", true), ("8:orgid:cy", false)]);
+    }
+
+    /// TASK-0914: a list that leaves out anyone it may write differently
+    /// (or not list at all) never takes them out: only a tenant's own
+    /// people on their own devices can be known to have left from it.
+    #[test]
+    fn a_participant_list_takes_out_only_those_it_names_for_certain() {
+        // (Each kind from one active person, its id set: a roster update
+        // may leave some kinds out of its delta.)
+        let ev = serde_json::json!({"callAgentPath": "conversation/rosterUpdate/", "body": {"participants": {
+            "8:orgid:base": { "state": "active", "details": {"displayName": "Base"} } }}});
+        let base = roster_delta(&ev.to_string()).unwrap().remove(0);
+        let person = |id: &str| {
+            let mut p = base.clone();
+            p.id = id.to_string();
+            p
+        };
+        let me = "8:orgid:me";
+        let mut guest = person("8:teamsvisitor:g1");
+        guest.guest = true;
+        let mut room = person("8:orgid:room1");
+        room.room = true;
+        let mut in_room = person("8:orgid:inroom");
+        in_room.meeting_room = Some("8:orgid:room1".into());
+        let mut flagged_guest = person("8:orgid:flagged");
+        flagged_guest.guest = true;
+        let roster = vec![
+            person(me),
+            person("8:orgid:bo"),
+            person(CALL_RECORDER_MRI),
+            person("4:+18055550100"),
+            guest,
+            room,
+            in_room,
+            flagged_guest,
+            person("8:live:someone"),
+            person("8:sfb:fed"),
+        ];
+        // The list names only you: of the others only Bo, a tenant's own
+        // person, is taken out.
+        let none = std::collections::HashSet::new();
+        let list = vec![person(me)];
+        let changes = list_changes(&roster, &list, me, &none);
+        let gone: Vec<&str> = changes
+            .iter()
+            .filter(|p| !p.active)
+            .map(|p| p.id.as_str())
+            .collect();
+        assert_eq!(gone, ["8:orgid:bo"]);
+    }
 
     #[test]
     fn a_demoted_viewer_loses_the_real_names_they_were_given() {

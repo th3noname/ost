@@ -12,6 +12,7 @@ import "title_nav.mjs" as TitleNav
 import "activity_menu.mjs" as ActivityMenu
 import "activity_meeting.mjs" as ActivityMeeting
 import "lifecycle.mjs" as Lifecycle
+import "draft_keys.mjs" as DraftKeys
 
 Window {
     id: window
@@ -413,16 +414,14 @@ Window {
         // The message goes from the chat's compose box (the main window's
         // conversation, which opens the chat too), then the chat window opens.
         w.chosen.connect((oid, name, message) => {
-            // (Who was asked, for a refusal: the form in the main window.)
-            window.newChatAsked = { people: w.pickedPeople(), topic: "" }
+            var people = w.pickedPeople()
             window.popOutChatName = name; w.close()
             // (Someone on Teams free: their chat is made with the first message.)
             var existing = Mri.isConsumer(oid) || backend.personalAccount ? needNewChat().chatWith(oid) : ""
-            if ((Mri.isConsumer(oid) || backend.personalAccount) && !existing) { if (message) { window.newGroupMessage = message; chatBackend.startExternalChat(oid, name) }; return }
-            if (existing) chatBackend.selectChat(existing, name); else chatBackend.openChatWith(oid, name)
-            if (message) window.sendFirstMessages(message)
+            if ((Mri.isConsumer(oid) || backend.personalAccount) && !existing) { if (message) newChatMessages.request(oid, people, "", message, () => chatBackend.startExternalChat(oid, name)); return }
+            newChatMessages.sendInChatWith(oid, name, existing, people, message)
         })
-        w.group.connect((oids, topic, message) => { window.newChatAsked = { people: w.pickedPeople(), topic: topic }; window.popOutChatName = topic || qsTr("Group chat"); window.newGroupMessage = message; w.close(); chatBackend.createGroupChat(oids, topic, "") })
+        w.group.connect((oids, topic, message) => { var people = w.pickedPeople(); window.popOutChatName = topic || qsTr("Group chat"); w.close(); newChatMessages.request(oids, people, topic, message, () => chatBackend.createGroupChat(oids, topic, "")) })
         w.scheduleMeetingWith.connect(attendees => { w.close(); rail.current = "calendar"; needCalendar().newMeetingWith(attendees, "", "") })
         w.closing.connect(() => { window.newChatWin = null; w.destroy() })
         window.newChatWin = w
@@ -668,25 +667,15 @@ Window {
     Shortcut { sequence: "Ctrl+Shift+R"; context: Qt.ApplicationShortcut; onActivated: window.callKey("chat-from-toast") }
     // Teams' global call keys (TASK-0620): the same keys bound with the
     // desktop (GlobalShortcuts portal) so they work while another app has
-    // the keyboard. A key the desktop also hands to OST's own shortcut
-    // runs once (callKey drops a repeat within 400 ms).
-    property var callKeyAt: Object.create(null)
-    function callKey(id) {
-        const now = Date.now()
-        if (now - (callKeyAt[id] || 0) < 400) return
-        callKeyAt[id] = now
-        const ringing = callBackend.callState === "ringing"
-        if (id === "accept-audio") { if (ringing) callBackend.acceptCall(false) }
-        // (with video only where the call's toast allows it)
-        else if (id === "accept-video") { if (ringing) callBackend.acceptCall(callBackend.callVideoOffered && (!window.ringingToast || window.ringingToast.videoAllowed !== false)) }
-        else if (id === "decline") { if (ringing) callBackend.declineCall() }
-        else if (id === "sharing-toolbar") { if (callBackend.callSharing) needCallWindow().goToSharingToolbar() }
-        // The in-app card, else one the system shows (GNOME, or without
-        // in-app banners).
-        // (A system one's chat opens in Chat, whatever view is showing.)
-        else if (id === "join-from-toast") { if (!banners.meetingToastAction("join") && chatBackend.meetingToastAction("join")) window.showChatView() }
-        else if (id === "chat-from-toast") { if (!banners.meetingToastAction("chat") && chatBackend.meetingToastAction("chat")) window.showChatView() }
+    // the keyboard. What each does is CallKeys.qml's (a key the desktop
+    // also hands to OST's own shortcut runs once).
+    CallKeys {
+        id: callKeys
+        card: MeetingToastCard { banners: banners }
+        onSharingToolbar: window.needCallWindow().goToSharingToolbar()
+        onShowChat: window.showChatView()
     }
+    function callKey(id) { callKeys.press(id) }
     /// Chat with its conversation showing, from whatever view or Chat
     /// subview (New chat, Drafts, Copilot, a quick view, a team page) was
     /// up, as picking a chat in the list.
@@ -804,7 +793,15 @@ Window {
         running: true
         onTriggered: { gc(); backend.trimMemory("idle") }
     }
-    Connections { target: chatBackend; function onCurrentChatIdChanged() { idleTrim.restart() } }
+    Connections {
+        target: chatBackend
+        function onCurrentChatIdChanged() { idleTrim.restart() }
+        // An edit that wasn't saved is kept as that message's edit draft
+        // (TASK-1012): said, and where to find it.
+        function onEditNotSaved(chatId, messageId) {
+            window.showToast({ text: qsTr("Couldn't save your edit. Choose Edit on the message to get it back."), intent: "error", duration: 12000 })
+        }
+    }
     Connections { target: rail; function onCurrentChanged() { idleTrim.restart() } }
     onVisibilityChanged: v => {
         if (v !== Window.Hidden && v !== Window.Minimized) return
@@ -1704,7 +1701,7 @@ Window {
                     // Teams' Join now on the call its pre-join preheated.
                     else {
                         // A Meet now renamed in its pre-join: named once joined.
-                        window.meetNowTopic = meetNow && subject.trim() && subject.trim() !== createdSubject ? subject.trim() : ""
+                        meetNowTitle.topic = meetNow && subject.trim() && subject.trim() !== createdSubject ? subject.trim() : ""
                         callBackend.joinMeetingFromPrejoin(joinUrl, subject, micOn, withAudio)
                     }
                 }
@@ -1737,16 +1734,17 @@ Window {
     property var tenantRoomOnJoin: null
     // Joining with the mic off (pre-join switch): mute once connected.
     property bool muteOnJoin: false
+    // A join that isn't a move starts with the mic so, from its first frame
+    // (TASK-1131).
+    onMuteOnJoinChanged: callBackend.setJoinMuted(muteOnJoin)
     // A Meet now's title edited in its pre-join: the meeting's chat is
-    // named with it once we're in (Teams: "<you> named the meeting …").
-    property string meetNowTopic: ""
-    Connections {
-        target: callBackend
-        enabled: window.meetNowTopic !== ""
-        function onCallStateChanged() {
-            if (callBackend.callState === "connected" && callBackend.callThreadId) { chatBackend.setMeetingTopic(callBackend.callThreadId, window.meetNowTopic); window.meetNowTopic = "" }
-            else if (callBackend.callState === "" || callBackend.callState === "ended") window.meetNowTopic = ""
-        }
+    // named with it once we're in; one that isn't saved is said, with the
+    // title (TASK-1012).
+    MeetNowTitle {
+        id: meetNowTitle
+        calls: callBackend
+        chats: chatBackend
+        onNotSaved: topic => window.showToast({ text: qsTr("Your meeting started, but its title “%1” wasn't saved. You can name it again in the meeting chat.").arg(topic), intent: "error", duration: 12000 })
     }
     // "Don't use audio": no sound either way once connected.
     property bool noAudioOnJoin: false
@@ -2180,8 +2178,8 @@ Window {
         window.breakoutUndo = { main: null }
         window.breakoutMain = JSON.parse(callBackend.currentMeeting())
         console.warn("BREAKOUT moving to", room.name)
-        // Teams carries your mic state into the room (and back).
-        window.muteOnJoin = callBackend.callMuted
+        // Teams carries your mic state into the room (and back): the move
+        // keeps the window's (TASK-1131).
         callBackend.moveMeeting(room.join_url, room.name)
     }
     // Back to the main meeting held for a room: its time carries on.
@@ -2203,7 +2201,6 @@ Window {
         window.breakoutMain = null
         const url = window.breakoutRoomState && window.breakoutRoomState.main_join_url || main.url
         console.warn("BREAKOUT back to", main.title)
-        window.muteOnJoin = callBackend.callMuted
         callBackend.moveMeeting(url, main.title)
     }
     // Teams' rule for a change of your room (breakoutRoomParticipant-
@@ -2276,7 +2273,6 @@ Window {
         // Teams holds the organizer's main meeting while they're in a room.
         function onJoinRoomAsOrganizer(room) {
             needCallWindow().heldElapsedBase = needCallWindow().seconds
-            window.muteOnJoin = callBackend.callMuted
             callBackend.joinRoomHoldingMain(room.join_url, room.name)
         }
         function onLeaveRoom(resume) { breakoutReturn.stop(); if (resume) window.resumeHeldMeeting(); else callBackend.leaveRoom(false) }
@@ -2299,6 +2295,13 @@ Window {
             window.breakoutUndo = null
             needCallWindow().retryReason = "notAllowedToJoinBreakoutRoom"
         }
+        function onCameraOffForCallLimit() {
+            console.warn("CALL camera off: near Teams' limit on video changes")
+            window.needCallWindow().showCameraNetNotice()
+        }
+        // The notice goes once the camera is on again or the call ends.
+        function onCallCameraOnChanged() { if (window.calls.callCameraOn && window.callWindow) window.callWindow.cameraNetNotice = false }
+        function onCallStateChanged() { if ((window.calls.callState === "ended" || window.calls.callState === "") && window.callWindow) window.callWindow.cameraNetNotice = false }
         function onBreakoutReturnWaiting() {
             console.warn("BREAKOUT back to the main meeting: in its lobby; staying in the room until let in")
             window.breakoutReturnWaiting = true
@@ -2475,6 +2478,7 @@ Window {
     TitleBar {
         id: titleBar
         width: parent.width
+        quickSender: cardQuickSender
         z: 10
         userName: backend.userName
         // Yours as the presence service pushes it (Teams'
@@ -2688,6 +2692,9 @@ Window {
         component: Component {
             ProfileCard {
                 id: profileCardSelf
+                // (By another name: inside this component the card's own
+                // quickSender would be found first, TASK-0951.)
+                quickSender: cardQuickSender
                 onStartChat: (mri, name) => {
                     rail.current = "chat"
                     // Someone on Teams free, or anyone from a personal account:
@@ -2705,22 +2712,20 @@ Window {
                 // doesn't change, so act on it at once)
                 onStartCall: (mri, name, video) => {
                     rail.current = "chat"; window.composing = false
-                    if (window.isOpenChatWith(mri)) { if (video) callBackend.startVideoCall(); else callBackend.startCall(); return }
-                    window.pendingCall = video ? "video" : "audio"
                     // Someone on Teams free, or anyone from a personal account: the
                     // call goes in their chat thread (made first when there's none),
-                    // not a 1:1 id built from the two MRIs.
+                    // not a 1:1 id built from the two MRIs. In that chat only
+                    // (TASK-0946).
                     if (Mri.isConsumer(mri) || backend.personalAccount) {
                         const existing = needNewChat().chatWith(mri)
-                        if (existing) chatBackend.selectChat(existing, name); else { window.newChatAsked = null; chatBackend.startExternalChat(mri, name) }
+                        if (existing) oneOnOneCall.callChat(existing, name, video)
+                        else oneOnOneCall.callNewChat(mri, name, video)
                         return
                     }
-                    chatBackend.openChatWith(mri.replace("8:orgid:", ""), name)
+                    oneOnOneCall.call(mri.replace("8:orgid:", ""), name, video)
                 }
-                onQuickMessage: (mri, name, text) => {
-                    if (window.isOpenChatWith(mri)) { chatBackend.sendQuickMessage(mri, text); return }
-                    window.pendingQuickMessage = text; chatBackend.openChatWith(mri.replace("8:orgid:", ""), name)
-                }
+                // To that person only, whatever chat opens (TASK-0951).
+                onQuickMessage: (mri, name, text) => cardQuickSender.send(mri, name, text)
             }
         }
     }
@@ -2738,9 +2743,8 @@ Window {
         onQuickMessage: (mri, name, text) => needProfileCard().quickMessage(mri, name, text)
         Component.onCompleted: theme.hoverCard = hoverCard
     }
-    // Started from a profile card: call or send once the 1:1 chat is open.
-    property string pendingCall: ""
-    property string pendingQuickMessage: ""
+    // (A profile card's call goes through oneOnOneCall, TASK-0946, and its
+    // quick message through cardQuickSender, TASK-0951: bound to the person.)
     Connections {
         target: chatBackend
         // A meeting's masking changed: the hover card lets go of the name
@@ -2756,8 +2760,6 @@ Window {
         }
         function onCurrentChatIdChanged() {
             if (!chatBackend.currentChatId) return
-            if (window.pendingCall) { const v = window.pendingCall === "video"; window.pendingCall = ""; Qt.callLater(() => v ? callBackend.startVideoCall() : callBackend.startCall()) }
-            if (window.pendingQuickMessage) { const t = window.pendingQuickMessage; window.pendingQuickMessage = ""; Qt.callLater(() => chatBackend.sendMessage(t)) }
             if (window.pendingRecapTab) { window.pendingRecapTab = false; Qt.callLater(() => conversation.openRecapTab("card")) }
         }
     }
@@ -2962,7 +2964,7 @@ Window {
         // (Offline: Teams' Severe intent, Fluent's warning message bar.)
         color: kind === "live" ? theme.pick("#E8EBFA", "#2F2F4A", "#000000") : kind === "offline" ? theme.pick("#FDF6F3", "#4A1E04", "#000000") : theme.pick("#F5F5F5", "#292929", "#000000")
         z: 9
-        Rectangle { visible: appBanner.kind === "live"; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#C5CBFA", "#3D3E78", "#FFFFFF") }
+        Rectangle { visible: appBanner.kind === "live"; anchors.bottom: parent.bottom; width: parent.width; height: theme.tableBorder; color: theme.pick("#C5CBFA", "#3D3E78", "#FFFFFF") }
         FluentIcon { visible: appBanner.kind !== "device"; x: 12; anchors.verticalCenter: parent.verticalCenter; name: appBanner.kind === "live" ? "video-20-filled" : appBanner.kind === "wl" ? "location-live-20-filled" : appBanner.kind === "offline" ? "warning-20-filled" : "info-20-filled"; size: 20; color: appBanner.kind === "live" ? theme.brandForeground1 : appBanner.kind === "offline" ? theme.hc("#DA3B01", "#FFFFFF") : theme.textSecondary }
         Text {
             id: bannerText
@@ -3183,6 +3185,7 @@ Window {
         }
         onCurrentChanged: {
             window.navRecord()
+            if (current !== "search") titleBar.leaveResults()
             if (current === "calls") callBackend.loadCalls()
             if (current === "activity") chatBackend.markActivityRead()
             Qt.callLater(window.focusApp)
@@ -3312,7 +3315,7 @@ Window {
         function onOpenChatRequested(thread, name) {
             rail.current = "chat"
             if (thread.startsWith("chatwith:")) chatBackend.openChatWith(thread.slice(9), name)
-            else if (thread.startsWith("callback:")) { window.callAfterOpen = true; chatBackend.openChatWith(thread.slice(9), name) }
+            else if (thread.startsWith("callback:")) window.callInOneOnOne(thread.slice(9), name)
             else {
                 const c = chatList.chats.find(c => c.id === thread)
                 chatBackend.selectChat(thread, c ? c.name : name)
@@ -3358,17 +3361,14 @@ Window {
                     // (A personal account's chats are all made this way.)
                     if ((Mri.isConsumer(oid) || backend.personalAccount) && !newChatSelf.chatWith(oid)) {
                         if (!message) return
-                        window.newGroupMessage = message
-                        window.newChatAsked = { people: newChatSelf.picked.slice(), topic: "" }
-                        chatBackend.startExternalChat(oid, name)
+                        newChatMessages.request(oid, newChatSelf.picked.slice(), "", message, () => chatBackend.startExternalChat(oid, name))
                         return
                     }
                     const existing = Mri.isConsumer(oid) || backend.personalAccount ? newChatSelf.chatWith(oid) : ""
-                    if (existing) chatBackend.selectChat(existing, name)
-                    else chatBackend.openChatWith(oid, name)
-                    if (message) window.sendFirstMessages(message)
+                    // Only into their chat; a refused open gives the message back (TASK-0954).
+                    newChatMessages.sendInChatWith(oid, name, existing, newChatSelf.picked.slice(), message)
                 }
-                onGroup: (oids, topic, message) => { window.composing = false; window.newGroupMessage = message; window.newChatAsked = { people: newChatSelf.picked.slice(), topic: topic }; chatBackend.createGroupChat(oids, topic, "") }
+                onGroup: (oids, topic, message) => { window.composing = false; newChatMessages.request(oids, newChatSelf.picked.slice(), topic, message, () => chatBackend.createGroupChat(oids, topic, "")) }
                 onScheduleMeetingWith: attendees => { window.composing = false; rail.current = "calendar"; needCalendar().newMeetingWith(attendees, "", "") }
                 // A chat picked from the typed suggestions: Teams opens it.
                 onOpenChat: (id, name) => { window.composing = false; chatBackend.selectChat(id, name) }
@@ -3378,10 +3378,20 @@ Window {
     }
     readonly property var newChat: newChatHolder.item
     function needNewChat() { return newChatHolder.get() }
-    /// A new group chat's first message, sent once the chat is made.
-    property string newGroupMessage: ""
-    /// Who the new chat form last asked a chat with: {people, topic}.
-    property var newChatAsked: null
+    // A new chat's first message, sent only into the chat made for it, or
+    // given back to the New chat form (TASK-0952).
+    NewChatFirstMessages {
+        id: newChatMessages
+        chats: chatBackend
+        onSend: message => window.sendFirstMessages(message)
+        // Refused (Teams free's "Failed to send.", as teams.live.com shows
+        // it) or failed: the form again with the message, to send again.
+        onGivenBack: (people, topic, message, refused) => {
+            rail.current = "chat"
+            window.composing = true
+            Qt.callLater(() => needNewChat().showRefused(people, topic, message))
+        }
+    }
     /// Send a new chat's first message (NewChat.message()), or a JSON list
     /// of them (the messages a refused try kept), in order, from the open
     /// chat's compose box.
@@ -3420,29 +3430,6 @@ Window {
                 queues = all
             }
             if (Object.keys(queues).length === 0) stop()
-        }
-    }
-    Connections {
-        target: chatBackend
-        // Teams free refused the chat: the form again, with the message
-        // "Failed to send." (NewChat.refused), as teams.live.com shows it.
-        function onNewChatRefused() {
-            const asked = window.newChatAsked, message = window.newGroupMessage
-            window.newGroupMessage = ""; window.newChatAsked = null
-            // (Asked for elsewhere, a call from a profile card: said in a
-            // toast.)
-            if (!asked) { window.pendingCall = ""; window.showToast({ text: qsTr("Couldn't start a chat with this person."), intent: "error", duration: 8000 }); return }
-            rail.current = "chat"
-            window.composing = true
-            Qt.callLater(() => needNewChat().showRefused(asked.people, asked.topic, message))
-        }
-        function onGroupChatCreated(id) {
-            window.newChatAsked = null
-            if (!window.newGroupMessage) return
-            const m = JSON.parse(window.newGroupMessage)
-            window.newGroupMessage = ""
-            if (conversation.chatId !== id) { console.warn("NEWCHAT group message not sent: chat", id, "isn't open"); return }
-            window.sendFirstMessages(JSON.stringify(m))
         }
     }
 
@@ -3514,9 +3501,7 @@ Window {
                 onStartCall: (mri, name, thread, video) => {
                     if (!thread) { needProfileCard().startCall(mri, name, video); return }
                     rail.current = "chat"; window.composing = false
-                    if (chatBackend.currentChatId === thread) { if (video) callBackend.startVideoCall(); else callBackend.startCall(); return }
-                    window.pendingCall = video ? "video" : "audio"
-                    chatBackend.selectChat(thread, name)
+                    oneOnOneCall.callChat(thread, name, video)
                 }
                 // Teams sends it from Details and stays in Calls; the chat's compose
                 // box and draft are left alone.
@@ -3532,8 +3517,7 @@ Window {
                 onCallPerson: (oid, name) => {
                     if (!oid) return
                     rail.current = "chat"
-                    window.callAfterOpen = true
-                    chatBackend.openChatWith(oid, name)
+                    window.callInOneOnOne(oid, name)
                 }
             }
         }
@@ -3605,7 +3589,9 @@ Window {
             }
             const to = CalPlace.route(from, cw ? cw.calendarKey : "")
             if (to === "window") { cw.calendarActionDone(op, result, error); return }
-            if (to === "none") return
+            // (A closed Calendar window's new meeting whose options weren't
+            // set: said in the main window's calendar, TASK-1091.)
+            if (to === "none") { if (CalPlace.outlivesWindow(op, result) && window.calendarView) window.calendarView.noteOptionsNotSet(JSON.parse(result)); return }
             // (Not made yet: nothing of it waits for an answer.)
             if (window.calendarView) window.calendarView.actionDone(op, result, error)
         }
@@ -3709,9 +3695,7 @@ Window {
                     const c = chatList.chats.find(c => c.peerMri === mri)
                     if (!c) { needProfileCard().startCall(mri, name, false); return }
                     rail.current = "chat"; window.composing = false
-                    if (chatBackend.currentChatId === c.id) { callBackend.startCall(); return }
-                    window.pendingCall = "audio"
-                    chatBackend.selectChat(c.id, c.name)
+                    oneOnOneCall.callChat(c.id, c.name, false)
                 }
                 onToast: text => window.showToast({ text: text, intent: "success" })
             }
@@ -3746,6 +3730,7 @@ Window {
                 people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
                 me: ({ name: backend.userName, mail: backend.userMail, mri: backend.userMri })
                 onCalendarAction: (op, args) => calendarBackend.calendarAction(op, args)
+                keptRepeatSource: Backends.calendar
                 onSearchPeople: q => chatBackend.searchPeople(q)
                 // Join with an ID: Teams' meeting link for the ID and passcode.
                 onJoinWithId: (id, pass) => calendarBackend.calendarAction("joinById", JSON.stringify({ meetingId: id, passcode: pass }))
@@ -3910,7 +3895,8 @@ Window {
         if (open) { open.show(); open.raise(); open.requestActivate(); return open }
         const c = Qt.createComponent("CoreAppWindow.qml")
         if (c.status !== Component.Ready) { console.warn("CoreAppWindow", c.errorString()); return null }
-        const w = c.createObject(null, { app: key, appName: rail.coreLabels[key] || key, splitView: window.splitView })
+        const w = c.createObject(null, { app: key, appName: rail.coreLabels[key] || key, splitView: window.splitView,
+                                         keptRepeatSource: Backends.calendar })
         // The list's quick views as the main window's (Mentions when there
         // are any, Drafts when there are any).
         w.hasMentions = Qt.binding(() => mentionsView.mentions.length > 0)
@@ -3971,8 +3957,9 @@ Window {
             rail.current = "chat"; window.composing = false
             if (kind === "newChat") window.startNewChat()
             else if (kind === "chat") chatBackend.selectChat(d.id, d.name)
-            else if (kind === "call" || kind === "videoCall") { chatBackend.selectChat(d.id, d.name); if (kind === "call") callBackend.startCall(); else callBackend.startVideoCall() }
-            else if (kind === "chatWith" || kind === "callBack") { if (kind === "callBack") window.callAfterOpen = true; chatBackend.openChatWith(d.oid, d.name) }
+            else if (kind === "call" || kind === "videoCall") oneOnOneCall.callChat(d.id, d.name, kind === "videoCall")
+            else if (kind === "chatWith") chatBackend.openChatWith(d.oid, d.name)
+            else if (kind === "callBack") window.callInOneOnOne(d.oid, d.name)
             else if (kind === "chatWithMri") {
                 var ch = chatList.chats.find(c => c.peerMri === d.mri)
                 if (ch) chatBackend.selectChat(ch.id, ch.name); else if ((d.mri || "").startsWith("8:orgid:")) chatBackend.openChatWith(d.mri.slice(8), d.name)
@@ -4492,18 +4479,10 @@ Window {
     Component { id: chatWindowComponent; ChatWindow {} }
     property var chatWindows: ({})
     // A chat's Share screen (Ctrl+Shift+E): call the chat, and share once
-    // the call connects (Teams' share picker).
-    property bool shareWhenConnected: false
-    function callAndShare() { shareWhenConnected = true; callBackend.startCall() }
-    Connections {
-        target: callBackend
-        function onCallStateChanged() {
-            if (callBackend.callState === "connected" && window.shareWhenConnected) {
-                window.shareWhenConnected = false
-                if (callBackend.callCanShare && !callBackend.callSharing) callBackend.toggleShare()
-            } else if (callBackend.callState === "ended" || callBackend.callState === "") window.shareWhenConnected = false
-        }
-    }
+    // that call connects (Teams' share picker); a refused call shares in
+    // no later one (TASK-0955).
+    CallAndShare { id: callAndShareOnce; calls: callBackend }
+    function callAndShare() { callAndShareOnce.start() }
     // (`attendance`: on the meeting chat's Attendance report, a recap
     // window's Attendance.)
     function openChatWindow(chatId, name, photoId, presence, attendance) {
@@ -4511,9 +4490,9 @@ Window {
         if (open) { if (attendance) open.showAttendance(); open.raise(); open.requestActivate(); return open }
         const w = chatWindowComponent.createObject(null, { chatId: chatId, chatName: name, photoId: photoId || "", presence: presence || "", attendance: !!attendance })
         const all = Object.assign({}, window.chatWindows); all[chatId] = w; window.chatWindows = all
-        w.startCall.connect(id => { chatBackend.selectChat(id, name); callBackend.startCall() })
-        w.startVideoCall.connect(id => { chatBackend.selectChat(id, name); callBackend.startVideoCall() })
-        w.shareScreen.connect(id => { chatBackend.selectChat(id, name); window.callAndShare() })
+        w.startCall.connect(id => oneOnOneCall.callChat(id, name, false))
+        w.startVideoCall.connect(id => oneOnOneCall.callChat(id, name, true))
+        w.shareScreen.connect(id => { chatBackend.selectChat(id, name); if (chatBackend.currentChatId === id) window.callAndShare() })
         w.reportConcern.connect(id => chatList.reportMeetingChat(id))
         w.closing.connect(() => { var rest = Object.assign({}, window.chatWindows); delete rest[chatId]; window.chatWindows = rest; w.destroy() })
         w.show()
@@ -5345,7 +5324,15 @@ Window {
         visible: rail.current === "chat" && chatList.draftsOpen
         anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         drafts: chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []
-        onOpenDraft: (id, name) => { chatList.draftsOpen = false; chatBackend.selectChat(id, name) }
+        // A channel reply's draft opens its post in its channel, as a
+        // message link does (its thread, whose box has the text), not as a
+        // chat of that key (TASK-1014).
+        onOpenDraft: (id, name) => {
+            chatList.draftsOpen = false
+            const link = DraftKeys.openLink(id)
+            if (link) window.openTeamsLink(link)
+            else Backends.chat.selectChat(id, name)
+        }
     }
     // (Read receipts come from the push: the open chat applies them as Teams
     // does, and reads no horizon on a timer; TASK-0907.)
@@ -5443,8 +5430,7 @@ Window {
         onCallBack: item => {
             if (!(item.actor_mri || "").startsWith("8:orgid:")) return
             rail.current = "chat"
-            chatBackend.openChatWith(item.actor_mri.slice(8), item.actor_name)
-            window.callAfterOpen = true
+            window.callInOneOnOne(item.actor_mri.slice(8), item.actor_name)
         }
         // An item's ··· (Teams' feed context menu).
         onItemAction: (item, action) => {
@@ -5468,12 +5454,35 @@ Window {
             }
         }
     }
-    // "Call" from a missed call: place the call once the chat is open.
-    property bool callAfterOpen: false
-    Connections {
-        target: chatBackend
-        function onCurrentChatIdChanged() {
-            if (window.callAfterOpen && chatBackend.currentChatId) { window.callAfterOpen = false; callBackend.startCall() }
+    // Call someone from their 1:1 chat (Call back on a toast or a missed
+    // call, Call on a person, Activity's Call back, the harness's rc call;
+    // TASK-0946): in that chat only, never a later one (CallInOneOnOne.qml).
+    CallInOneOnOne {
+        id: oneOnOneCall
+        chats: chatBackend
+        calls: callBackend
+        // (Never silently nothing: the call couldn't be placed.)
+        onFailed: name => window.showToast({ text: qsTr("Couldn't start a chat with this person."), intent: "error", duration: 8000 })
+    }
+    function callInOneOnOne(oid, name) { oneOnOneCall.call(oid, name) }
+    // A profile or hover card's quick message: to that person only; a failed
+    // send goes back into the card with an error (TASK-0951).
+    QuickMessageSender {
+        id: cardQuickSender
+        chats: chatBackend
+        me: backend.userMri
+        onFailed: (mri, name, text) => {
+            // (Kept in their card, Send again or Delete: shown for them if
+            // the card is closed; one open on someone else stays as it is.)
+            const c = window.needProfileCard()
+            if (!c.visible) c.show(mri)
+            window.showToast({ text: qsTr("Message didn't send. Check your connection or try again later.", "messaging:k15klm2m"), intent: "error", duration: 8000 })
+        }
+        // Refused before it went: kept the same way, with why.
+        onRefused: (mri, name, text, why) => {
+            const c = window.needProfileCard()
+            if (!c.visible) c.show(mri)
+            window.showToast({ text: why, intent: "error", duration: 8000 })
         }
     }
     // Teams' app details and Share form for apps shared in chats.

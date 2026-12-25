@@ -52,7 +52,7 @@ async fn frames_go_to_the_page_and_come_back_processed() {
         f
     };
     let mut frame = camera(50, 60, 70);
-    ost_vfx::filter::apply(w, h, &mut frame);
+    ost_vfx::filter::apply(w, h, &mut frame, false);
     let sent = loop {
         let m = tokio::time::timeout(Duration::from_secs(10), ws.next())
             .await
@@ -86,7 +86,7 @@ async fn frames_go_to_the_page_and_come_back_processed() {
     let end = std::time::Instant::now() + Duration::from_secs(10);
     let out = loop {
         let mut f = camera(50, 60, 70);
-        ost_vfx::filter::apply(w, h, &mut f);
+        ost_vfx::filter::apply(w, h, &mut f, false);
         if f[0] == 9 {
             break f;
         }

@@ -11,11 +11,13 @@ import QtQuick.Window
 // 2.67, the 360 px pane on #F5F5F5 with a 0.67 #E0E0E0 edge).
 Window {
     id: room
+    /// The window's theme, typed: read it as room.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// The call window.
     property var call
     title: qsTr("Meeting join | %1").arg(call ? call.peer : "") + " | OST"
     width: 1280; height: 680
-    color: theme.hc("#F5F5F5", "#000000")
+    color: room.th.hc("#F5F5F5", "#000000")
     onClosing: if (call) call.roomMode = false
     // Teams opens it maximized on the room's display (a screen other than
     // this device's), else over this screen's work area, without
@@ -23,7 +25,7 @@ Window {
     flags: Qt.Window | Qt.WindowDoesNotAcceptFocus
     Component.onCompleted: {
         // This device's screen is the call window's; any other is the room's.
-        const screens = Qt.application.screens
+        const screens = Application.screens
         const mine = call && call.screen ? call.screen : screens[0]
         let other = null
         for (let i = 0; i < screens.length; i++) if (screens[i].name !== mine.name) { other = screens[i]; break }
@@ -43,8 +45,8 @@ Window {
     }
     Rectangle {
         x: parent.width - 360; width: 360; height: parent.height
-        color: theme.pane
-        Rectangle { width: 0.67; height: parent.height; color: theme.hc("#E0E0E0", "#000000") }
+        color: room.th.pane
+        Rectangle { width: room.th.tableBorder; height: parent.height; color: room.th.hc("#E0E0E0", "#000000") }
         PeoplePane {
             anchors.fill: parent
             display: true

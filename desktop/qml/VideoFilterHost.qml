@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import "pinned_nav.mjs" as PinnedNav
 
 // Teams' Filters (Frames, Styles) are Teams' Custom Filters video app: a
@@ -19,7 +20,7 @@ Item {
     /// The app's page (from its app definition).
     property string appUrl: ""
     // Only once signed in: the app needs Teams' session.
-    readonly property bool running: effectId.length > 0 && appUrl.length > 0 && backend.signedIn
+    readonly property bool running: effectId.length > 0 && appUrl.length > 0 && Backends.core.signedIn
     property bool ready: false
     width: 16; height: 16
     opacity: 0.01
@@ -37,7 +38,7 @@ Item {
     property string hostOrigin: ""
     onRunningChanged: {
         ready = false
-        callBackend.setVideoFilterActive(false)
+        Backends.call.setVideoFilterActive(false)
         if (running && !hostAdded) hostAdded = true
         else if (web) {
             if (running) web.setHostScript()
@@ -140,7 +141,7 @@ Item {
         anchors.fill: parent
         active: host.hostAdded
         // (Unset when it goes: a Loader's initial properties serve one load.)
-        onActiveChanged: if (active && !item) setSource("VideoFilterWeb.qml", { host: host, appHost: appHostBackend, call: callBackend }); else if (!active) source = ""
+        onActiveChanged: if (active && !item) setSource("VideoFilterWeb.qml", { host: host, appHost: Backends.appHost, call: Backends.call }); else if (!active) source = ""
         onLoaded: host.web.addHost()
     }
     // Once the app has asked for frames: choose the filter and open the
@@ -154,7 +155,7 @@ Item {
                 stop()
                 host.ready = true
                 host.web.runJavaScript("window.ostSelectEffect(" + JSON.stringify(host.effectId) + ")")
-                callBackend.setVideoFilterActive(true)
+                Backends.call.setVideoFilterActive(true)
             } else if (++tries > 120) { stop(); console.warn("filter app: never asked for frames") }
         })
         onRunningChanged: if (running) tries = 0

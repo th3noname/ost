@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 
@@ -132,14 +133,14 @@ Popup {
     readonly property real mediaName: mediaNames ? 44 : 0
     function loadUx() {
         let u = {}
-        try { u = JSON.parse(settingsBackend.setting("photosUxSetting") || "{}") || {} } catch (e) {}
+        try { u = JSON.parse(Backends.settings.setting("photosUxSetting") || "{}") || {} } catch (e) {}
         mediaLayout = ["river", "masonry", "grid"].indexOf(u.layoutAlgorithm) >= 0 ? u.layoutAlgorithm : "river"
         mediaZoom = Math.max(150, Math.min(500, Math.round(u.zoomLevel || 200)))
     }
     function mergeUx(o) {
         let u = {}
-        try { u = JSON.parse(settingsBackend.setting("photosUxSetting") || "{}") || {} } catch (e) {}
-        settingsBackend.setSetting("photosUxSetting", JSON.stringify(Object.assign(u, o)))
+        try { u = JSON.parse(Backends.settings.setting("photosUxSetting") || "{}") || {} } catch (e) {}
+        Backends.settings.setSetting("photosUxSetting", JSON.stringify(Object.assign(u, o)))
     }
     function setLayout(l) { mediaLayout = l; mergeUx({ layoutAlgorithm: l }) }
     function setZoom(z) { mediaZoom = Math.max(150, Math.min(500, z)); mergeUx({ zoomLevel: mediaZoom }) }
@@ -237,7 +238,7 @@ Popup {
     // The tiles' and Media's pictures: each answer reaches only the tiles
     // showing that file (ThumbFeed, TASK-0470).
     readonly property ThumbFeed thumbFeed: ThumbFeed { size: "c400x400" }
-    function ask(op, args, item) { seq++; loading = true; filesBackend.driveAction(tag + seq + ":" + op, JSON.stringify(item || {}), JSON.stringify(args || {})) }
+    function ask(op, args, item) { seq++; loading = true; Backends.files.driveAction(tag + seq + ":" + op, JSON.stringify(item || {}), JSON.stringify(args || {})) }
     function openPlace(key) {
         navOpen = false; place = key; trail = []; rows = []; people = []
         if (key === "home") ask("attach_recent")
@@ -302,14 +303,14 @@ Popup {
     onOpened: {
         selected = []; navOpen = false
         loadUx()
-        filesBackend.driveAction(tag + "quick_access", "{}", "{}")
+        Backends.files.driveAction(tag + "quick_access", "{}", "{}")
         if (entry && entry.channel_id) {
             place = "channel"; rows = []; trail = []
             ask("attach_place", { place: "channel", team_id: entry.team_id, channel_id: entry.channel_id })
         } else openPlace(entry === "myfiles" ? "myfiles" : "home")
     }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, error) {
             if (!op.startsWith(dlg.tag)) return
             const v = result ? JSON.parse(result) : null
@@ -468,7 +469,7 @@ Popup {
                 x: 0.7; y: 0.7; width: parent.width - 1.4; height: 43.7
                 topLeftRadius: 12; topRightRadius: 12
                 color: dlg.th.pick("#F5F5F5", "#292929", "#000000")
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: dlg.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: dlg.th.tableBorder; color: dlg.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
                 HoverHandler { id: tableHead }
                 PickCircle { x: 23; anchors.verticalCenter: parent.verticalCenter; shown: tableHead.hovered; on: dlg.allPicked(); TapHandler { onTapped: dlg.pickAll() } }
                 FluentIcon { x: 64; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "document-16"; color: dlg.faint }
@@ -496,7 +497,7 @@ Popup {
                     readonly property bool compact: table.compact
                     width: ListView.view.width; height: compact ? 32 : 59
                     color: sel ? dlg.th.pick("#CFE4FA", "#0C3B5E", "#000000") : frHover.hovered ? dlg.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: fr.sel ? "transparent" : dlg.th.pick("#F5F5F5", "#2E2E2E", "#000000") }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: dlg.th.tableBorder; color: fr.sel ? "transparent" : dlg.th.pick("#F5F5F5", "#2E2E2E", "#000000") }
                     PickCircle { visible: !fr.modelData.is_folder; x: 23; y: fr.compact ? 7 : 20.5; on: fr.sel; shown: frHover.hovered || fr.sel }
                     SiteTile { visible: !!fr.modelData.library; x: 58; y: 13.5; size: 32; acronym: fr.modelData.library ? dlg.acronymOf(fr.modelData.library.site || fr.modelData.name) : "" }
                     FluentIcon {
@@ -636,7 +637,7 @@ Popup {
             CmdItem { id: uploadItem; icon: "arrow-upload-16"; label: qsTr("Upload"); w: 100.8; chevron: true; onClicked: uploadMenu.open() }
             Item {
                 width: 4.7; height: 44
-                Rectangle { x: 2; y: 10; width: 0.67; height: 20; color: dlg.th.pick("#D2D0CE", "#605E5C", "#FFFFFF") }
+                Rectangle { x: 2; y: 10; width: dlg.th.tableBorder; height: 20; color: dlg.th.pick("#D2D0CE", "#605E5C", "#FFFFFF") }
             }
             CmdItem { id: viewItem; icon: dlg.view === "tiles" ? "grid-16" : dlg.view === "compact" ? "text-align-left-16" : "list-16"; label: ""; tip: qsTr("View options"); w: 48; chevron: true; onClicked: viewMenu.open() }
         }
@@ -767,7 +768,7 @@ Popup {
             x: 714.7; y: 29.3; spacing: 8
             MediaBtn { id: layoutItem; icon: dlg.mediaLayout === "masonry" ? "glance-20" : dlg.mediaLayout === "grid" ? "grid-20" : "glance-horizontal-20"; tip: qsTr("Select layout"); onClicked: layoutMenu.open() }
             MediaBtn { icon: dlg.mediaCompact ? "arrow-maximize-vertical-20" : "arrow-minimize-vertical-20"; tip: qsTr("Toggle Compact View"); onClicked: dlg.mediaCompact = !dlg.mediaCompact }
-            Item { width: 8.6; height: 31.3; Rectangle { x: 4; y: 5.6; width: 0.67; height: 20; color: dlg.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") } }
+            Item { width: 8.6; height: 31.3; Rectangle { x: 4; y: 5.6; width: dlg.th.tableBorder; height: 20; color: dlg.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") } }
             MediaBtn { id: zoomItem; icon: "add-subtract-circle-20"; tip: qsTr("Zoom controls"); onClicked: zoomPop.open() }
         }
         MenuPopup {
@@ -1175,10 +1176,10 @@ Popup {
         if (!n || !here) return
         newFolderDialog.close()
         loading = true
-        filesBackend.driveAction(tag + "picker_create_folder", "{}", JSON.stringify({ drive_id: here.drive_id, item_id: here.item_id, name: n, color: newFolderColor }))
+        Backends.files.driveAction(tag + "picker_create_folder", "{}", JSON.stringify({ drive_id: here.drive_id, item_id: here.item_id, name: n, color: newFolderColor }))
     }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, error) {
             if (op !== dlg.tag + "picker_create_folder" && op !== dlg.tag + "picker_upload") return
             dlg.loading = false
@@ -1219,7 +1220,7 @@ Popup {
             Rectangle {
                 width: 390.7; height: 32; radius: 4; color: dlg.th.surface
                 border.width: 0.67; border.color: dlg.th.pick("#B3B3B3", "#757575", "#FFFFFF")
-                Rectangle { anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33; height: newFolderName.activeFocus ? 2 : 0.67; color: newFolderName.activeFocus ? dlg.th.pick("#0F6CBD", "#479EF5", "#FFFFFF") : dlg.th.pick("#4D4D4D", "#ADADAD", "#FFFFFF") }
+                Rectangle { anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33; height: newFolderName.activeFocus ? 2 : dlg.th.tableBorder; color: newFolderName.activeFocus ? dlg.th.pick("#0F6CBD", "#479EF5", "#FFFFFF") : dlg.th.pick("#4D4D4D", "#ADADAD", "#FFFFFF") }
                 TextInput {
                     id: newFolderName
                     x: 8.7; width: parent.width - 17.4; anchors.verticalCenter: parent.verticalCenter
@@ -1296,7 +1297,7 @@ Popup {
     function upload(paths) {
         if (!here || !paths.length) return
         loading = true
-        filesBackend.driveAction(tag + "picker_upload", "{}", JSON.stringify({ drive_id: here.drive_id, item_id: here.item_id, paths: paths }))
+        Backends.files.driveAction(tag + "picker_upload", "{}", JSON.stringify({ drive_id: here.drive_id, item_id: here.item_id, paths: paths }))
     }
     // Media's bar buttons (Fluent subtle, 32 x 31.3, 20 px icons).
     component MediaBtn: Rectangle {
@@ -1435,7 +1436,7 @@ Popup {
         else if (op === "zoom") setZoom(arg)
         const t = mediaTiles.tiles, first = t.find(x => x.y + x.h >= mediaFlick.contentY)
         const day = it => it ? takenOf(it).toISOString().slice(0, 10) : ""
-        return { layout: mediaLayout, zoom: mediaZoom, saved: settingsBackend.setting("photosUxSetting"), contentY: Math.round(mediaFlick.contentY),
+        return { layout: mediaLayout, zoom: mediaZoom, saved: Backends.settings.setting("photosUxSetting"), contentY: Math.round(mediaFlick.contentY),
                  contentHeight: Math.round(mediaFlick.contentHeight), first: first ? rows[first.i].name + " " + day(rows[first.i]) : "",
                  newest: day(rows[0]), oldest: day(rows[rows.length - 1]), markY: Math.round(channel.markY), month: channel.markDate.toLocaleDateString(Qt.locale(), "MMMM yyyy") }
     }

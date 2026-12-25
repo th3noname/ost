@@ -37,7 +37,7 @@ QtObject {
             if (step === 0) {
                 rail.current = "chat"
                 log("existing", needNewChat().chatWith(mri))
-                window.newGroupMessage = JSON.stringify({ text: text, html: "<p>" + root.th.esc(text) + "</p>", media: [], importance: "", files: [], cloud: [], clip: null })
+                newChatMessages.ask(mri, [], "", JSON.stringify({ text: text, html: "<p>" + root.th.esc(text) + "</p>", media: [], importance: "", files: [], cloud: [], clip: null }))
                 chatBackend.startExternalChat(mri, decodeURIComponent(arg("--external-start-name")))
             }
             else if (step === 6) { const c = conversation; log("chat", c.chatId, c.chatName, c.isGroup, c.externalOneOnOne, c.chatRequest, c.messages.filter(m => m.kind === "message").map(m => (m.sender || "") + ": " + m.text)); window.contentItem.grabToImage(r => r.saveToFile(dir + "external-start.png")) }

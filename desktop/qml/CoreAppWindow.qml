@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 import "calendar_place.mjs" as CalPlace
 import "collab_pane.mjs" as CollabPane
@@ -58,10 +59,13 @@ Window {
     /// The chat shown beside the list or the feed.
     property string chatId: ""
     property string chatName: ""
+    /// Main's calendarBackend: its keptRepeatText gives the event form's
+    /// words for a series' kept repeat (TASK-1065).
+    property var keptRepeatSource: null
     signal openInMain(string kind, var data)
     readonly property string key: "win:" + chatId
     readonly property var messages: {
-        const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
+        const all = Backends.chat.threadWindowsJson ? JSON.parse(Backends.chat.threadWindowsJson) : {}
         return all[key] || []
     }
     readonly property var chats: chatStore.list
@@ -72,7 +76,7 @@ Window {
     color: win.th.surface
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
 
-    readonly property var chatApi: chatBackend
+    readonly property var chatApi: Backends.chat
     // (A legacy @thread.skype channel's too, when the teams list names it.)
     readonly property bool isChannel: CollabPane.isChannelIn(chatId, win.chatApi.teamsJson)
     function closeShown() { if (!chatId) return; if (isChannel) win.chatApi.closeChannelWindow(chatId); else win.chatApi.closeChatWindow(chatId) }
@@ -83,7 +87,7 @@ Window {
     readonly property string calendarKey: CalPlace.windowKey(calendarToken)
     readonly property var calendarEvents: {
         if (app !== "calendar") return []
-        const all = calendarBackend.calendarWindowsJson ? JSON.parse(calendarBackend.calendarWindowsJson) : {}
+        const all = Backends.calendar.calendarWindowsJson ? JSON.parse(Backends.calendar.calendarWindowsJson) : {}
         // (A failed read is {error}: no events.)
         const v = all[calendarKey]
         return Array.isArray(v) ? v : []
@@ -103,7 +107,7 @@ Window {
     }
     onClosing: {
         closeShown()
-        if (calendarToken) calendarBackend.closeCalendarWindow(calendarKey)
+        if (calendarToken) Backends.calendar.closeCalendarWindow(calendarKey)
     }
 
     readonly property Item titleRowForTest: titleRow
@@ -132,11 +136,11 @@ Window {
                 // (Split view's Chat window: chats only; Teams: teams and channels.)
                 pane: win.app === "teams" ? "teams" : win.splitView ? "chats" : "combined"
                 chats: win.chats
-                teams: JSON.parse(chatBackend.teamsJson || "[]")
+                teams: JSON.parse(Backends.chat.teamsJson || "[]")
                 currentId: win.chatId
                 windowWidth: win.contentItem.width
                 onChatSelected: (id, name) => win.showChat(id, name)
-                draftIds: (chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []).map(d => d.id)
+                draftIds: (Backends.chat.draftsJson ? JSON.parse(Backends.chat.draftsJson) : []).map(d => d.id)
                 hasMentions: win.hasMentions
                 mentionsUnread: win.mentionsUnread
                 showCopilot: win.showCopilot
@@ -163,15 +167,15 @@ Window {
             ActivityView {
                 // Teams' Activity window keeps the feed 280 wide.
                 width: 280
-                items: win.th.activityItems(chatBackend)
+                items: win.th.activityItems(Backends.chat)
                 onMarkAllRead: {
-                    for (const it of items) if (it.unread) chatBackend.markActivityItemRead(it.id)
-                    chatBackend.markActivityRead()
+                    for (const it of items) if (it.unread) Backends.chat.markActivityItemRead(it.id)
+                    Backends.chat.markActivityRead()
                 }
                 onNotificationSettings: win.openInMain("notificationSettings", {})
                 onOpenItem: item => {
                     selectedId = item.id
-                    chatBackend.markActivityItemRead(item.id)
+                    Backends.chat.markActivityItemRead(item.id)
                     if (item.kind === "missedCall" || item.kind === "voicemail") {
                         win.openInMain("callsHistory", { filter: item.kind === "voicemail" ? "voicemail" : "missed" })
                         return
@@ -208,7 +212,7 @@ Window {
             // (A 19:uni01_… one-on-one the chat list knows as such isn't.)
             isGroup: (win.chatId.endsWith("@thread.v2") || win.chatId.indexOf("meeting_") >= 0) && ((chatStore.byId[win.chatId] || {}).isGroup !== false)
             isChannel: win.isChannel
-            myName: backend.userName
+            myName: Backends.core.userName
             messages: win.messages
             onCall: win.openInMain("call", { id: win.chatId, name: win.chatName })
             onVideoCall: win.openInMain("videoCall", { id: win.chatId, name: win.chatName })
@@ -218,15 +222,15 @@ Window {
             onUpdateTabRequested: t => tabConfig.startUpdate(t, chat.chatId, chat.teamId, chat.isChannel)
             // The channel's team (its Channel calendar tab and channel
             // meetings need it), as the main window's conversation reads it.
-            readonly property var team: win.isChannel ? ((JSON.parse(chatBackend.teamsJson || "[]")).find(t => (t.channels || []).some(c => c.id === win.chatId)) || null) : null
+            readonly property var team: win.isChannel ? ((JSON.parse(Backends.chat.teamsJson || "[]")).find(t => (t.channels || []).some(c => c.id === win.chatId)) || null) : null
             teamId: team ? team.id : ""
             teamName: team ? team.name : ""
             onJoinMeetingRequested: (url, title) => win.openInMain("joinMeeting", { url: url, subject: title, events: win.calendarEvents })
             onOpenChannelMeeting: m => win.openInMain("channelMeeting", { meeting: m, team: chat.teamId })
             onScheduleMeeting: if (chat.isChannel) win.openInMain("channelSchedule", { team: chat.teamId, teamName: chat.teamName, channel: chat.chatId, channelName: win.chatName })
-            onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
-            onEditMessage: (id, text) => chatBackend.editMessage(id, text)
-            onDeleteMessage: id => chatBackend.deleteMessage(id)
+            onReact: (id, key, on) => Backends.chat.toggleReaction(id, key, on)
+            onEditMessage: (id, text) => Backends.chat.editMessage(id, text)
+            onDeleteMessage: id => Backends.chat.deleteMessage(id)
         }
 
         Loader {
@@ -234,9 +238,9 @@ Window {
             anchors.fill: parent
             active: win.app === "calls"
             sourceComponent: CallsView {
-                calls: callBackend.callsJson ? JSON.parse(callBackend.callsJson) : []
-                people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
-                onSearchPeople: q => chatBackend.searchPeople(q)
+                calls: Backends.call.callsJson ? JSON.parse(Backends.call.callsJson) : []
+                people: Backends.chat.peopleJson ? JSON.parse(Backends.chat.peopleJson) : []
+                onSearchPeople: q => Backends.chat.searchPeople(q)
                 onOpenChatWith: (mri, name) => win.openInMain("chatWithMri", { mri: mri, name: name })
                 onCallPerson: (oid, name) => win.openInMain("callBack", { oid: oid, name: name })
                 // More Settings, Device settings and the delegation pane's
@@ -244,7 +248,7 @@ Window {
                 onOpenSettings: id => win.openInMain("settings", { id: id })
                 // Speed dial: your contacts' speed dial tag, kept by the
                 // main window's People (TASK-0630).
-                contacts: chatBackend.contactsJson ? (JSON.parse(chatBackend.contactsJson).contacts || []) : []
+                contacts: Backends.chat.contactsJson ? (JSON.parse(Backends.chat.contactsJson).contacts || []) : []
                 onAddSpeedDial: p => win.openInMain("addSpeedDial", { person: p })
                 onRemoveSpeedDial: c => win.openInMain("removeSpeedDial", { contact: c })
                 // A call's recording card: its recap window. (Share's menu is
@@ -262,18 +266,18 @@ Window {
             active: win.app === "onedrive"
             sourceComponent: OneDriveView {
                 id: popOneDrive
-                feed: filesBackend.driveJson ? JSON.parse(filesBackend.driveJson) : ({})
-                busy: filesBackend.driveBusy
-                userName: backend.userName
+                feed: Backends.files.driveJson ? JSON.parse(Backends.files.driveJson) : ({})
+                busy: Backends.files.driveBusy
+                userName: Backends.core.userName
                 copilotOn: win.copilotOn
-                onLoad: (v, d, i) => filesBackend.driveLoad(v, d, i)
-                onDownload: json => filesBackend.driveDownload(json)
-                onUpload: (d, f, paths) => filesBackend.uploadTo(popOneDrive.uploadTag, d, f, paths)
-                onNewFolder: (d, p, name) => filesBackend.driveNewFolder(d, p, name)
-                onRemove: (d, i) => filesBackend.driveDelete(d, i)
-                onFavorite: (d, i, on) => filesBackend.driveFavorite(d, i, on)
-                onRestore: ids => filesBackend.driveRestore(ids)
-                onPurge: ids => filesBackend.drivePurge(ids)
+                onLoad: (v, d, i) => Backends.files.driveLoad(v, d, i)
+                onDownload: json => Backends.files.driveDownload(json)
+                onUpload: (d, f, paths) => Backends.files.uploadTo(popOneDrive.uploadTag, d, f, paths)
+                onNewFolder: (d, p, name) => Backends.files.driveNewFolder(d, p, name)
+                onRemove: (d, i) => Backends.files.driveDelete(d, i)
+                onFavorite: (d, i, on) => Backends.files.driveFavorite(d, i, on)
+                onRestore: ids => Backends.files.driveRestore(ids)
+                onPurge: ids => Backends.files.drivePurge(ids)
             }
         }
         Loader {
@@ -282,18 +286,19 @@ Window {
             active: win.app === "calendar"
             sourceComponent: CalendarView {
                 events: win.calendarEvents
-                teams: JSON.parse(chatBackend.teamsJson || "[]")
-                people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
-                me: ({ name: backend.userName, mail: backend.userMail, mri: backend.userMri })
+                teams: JSON.parse(Backends.chat.teamsJson || "[]")
+                people: Backends.chat.peopleJson ? JSON.parse(Backends.chat.peopleJson) : []
+                me: ({ name: Backends.core.userName, mail: Backends.core.userMail, mri: Backends.core.userMri })
                 // Its actions are marked as this window's, so their answers
                 // come back here (calendar_place.mjs).
-                onCalendarAction: (op, args) => calendarBackend.calendarAction(op, CalPlace.tag(args, win.calendarKey))
-                onJoinWithId: (id, pass) => calendarBackend.calendarAction("joinById", CalPlace.tag(JSON.stringify({ meetingId: id, passcode: pass }), win.calendarKey))
-                onRangeChanged: (s, e) => calendarBackend.loadCalendarWindow(win.calendarKey, s, e)
-                onSearchPeople: q => chatBackend.searchPeople(q)
-                onCreateEvent: (subject, s, e, who, teams) => backend.createEvent(subject, s, e, who, teams)
-                onDeleteEvent: id => backend.deleteEvent(id)
-                onUpdateEvent: (id, subject, s, e) => backend.updateEvent(id, subject, s, e)
+                onCalendarAction: (op, args) => Backends.calendar.calendarAction(op, CalPlace.tag(args, win.calendarKey))
+                keptRepeatSource: win.keptRepeatSource
+                onJoinWithId: (id, pass) => Backends.calendar.calendarAction("joinById", CalPlace.tag(JSON.stringify({ meetingId: id, passcode: pass }), win.calendarKey))
+                onRangeChanged: (s, e) => Backends.calendar.loadCalendarWindow(win.calendarKey, s, e)
+                onSearchPeople: q => Backends.chat.searchPeople(q)
+                onCreateEvent: (subject, s, e, who, teams) => Backends.core.createEvent(subject, s, e, who, teams)
+                onDeleteEvent: id => Backends.core.deleteEvent(id)
+                onUpdateEvent: (id, subject, s, e) => Backends.core.updateEvent(id, subject, s, e)
                 onJoinMeeting: (url, subject) => win.openInMain("joinMeeting", { url: url, subject: subject, events: win.calendarEvents })
                 onStartMeetNow: (url, subject) => win.openInMain("meetNowLink", { url: url, subject: subject })
                 onOpenMeetingChat: (url, subject, recap) => win.openInMain("meetingChat", { url: url, subject: subject, events: win.calendarEvents, recap: recap })

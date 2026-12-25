@@ -316,10 +316,57 @@ pub(crate) fn forget_pending(pending: &[Pending], args: &Value) -> Vec<Pending> 
         .collect()
 }
 
+/// The event form's words for a series' kept repeat (TASK-1065): its
+/// arguments as JSON ({read: Graph's recurrence, recurrence: the form's
+/// {pattern, range} as a save sends it, marks: [interval set, range set,
+/// start set], start: the event's start, ISO 8601}), "" for none.
+pub fn kept_repeat_text(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
+    let a: Value = serde_json::from_str(args_json).unwrap_or_default();
+    let mark = |i: usize| a["marks"][i].as_bool().unwrap_or(false);
+    let start = a["start"]
+        .as_str()
+        .and_then(|s| s.parse::<jiff::Timestamp>().ok());
+    match start {
+        Some(start) => teams_cli::api::calendar::kept_repeat_text(
+            &a["read"],
+            &a["recurrence"],
+            [mark(0), mark(1), mark(2)],
+            start,
+            tz,
+        )
+        .unwrap_or_default(),
+        None => String::new(),
+    }
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    // TASK-1065: the form's words for a kept repeat come back through the
+    // invokable's JSON; none without a start.
+    #[test]
+    fn a_kept_repeat_has_teams_words() {
+        let pst = jiff::tz::TimeZone::fixed(jiff::tz::offset(-8));
+        let args = json!({
+            "read": {"pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["thursday"], "index": "fourth"},
+                     "range": {"type": "numbered", "startDate": "2026-12-24", "numberOfOccurrences": 12}},
+            "recurrence": {"pattern": {"patternType": 3, "monthly": {"interval": 2, "dayOfMonth": 24}},
+                           "range": {"startDate": "2026-12-24T00:00:00-08:00"}},
+            "marks": [true, false, false],
+            "start": "2026-12-24T19:00:00.000Z"
+        });
+        let t = kept_repeat_text(&args.to_string(), &pst);
+        assert!(
+            t.contains("Fourth") && t.contains("Thursday") && t.contains("11:00 AM"),
+            "{t}"
+        );
+        assert!(!t.contains("day 24"), "{t}");
+        let mut none = args.clone();
+        none["start"] = json!("");
+        assert_eq!(kept_repeat_text(&none.to_string(), &pst), "");
+    }
 
     #[test]
     fn a_change_to_a_made_event_ends_its_wait() {

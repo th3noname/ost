@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Teams' live captions window (closed-caption-renderer-wrapper, captions
 // v2; measured on winpc, 2026-11-09): a strip 4 px in from the window's
@@ -35,6 +38,8 @@ import QtQuick.Controls.Basic
 //   10 above it.
 Rectangle {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// Live captions: [{id, userId, name, text, rawText, isFinal}].
     property var captions: []
     property var roster: []
@@ -66,7 +71,7 @@ Rectangle {
     readonly property real boxSpace: rttOn ? 6 + rttBox.height + (popout ? 10 : 0) : (popout ? 10 : 0)
     readonly property Item settingsAnchorForTest: settingsButton
 
-    readonly property bool lightTheme: theme.pick(true, false)
+    readonly property bool lightTheme: root.th.pick(true, false)
     readonly property string fontColorName: styles.fontColor || (lightTheme ? "Black" : "White")
     readonly property string backgroundName: styles.backgroundColor || (lightTheme ? "White" : "Black")
     readonly property string fontSize: styles.fontSize || "Medium"
@@ -154,20 +159,20 @@ Rectangle {
             Rectangle {
                 visible: cap.typing
                 x: 12; y: 8; width: 1.33; height: 40
-                color: theme.brand
+                color: root.th.brand
             }
             Item {
                 id: card
                 visible: cap.intro
                 x: 9; y: 7; width: cap.width - 10
                 height: visible ? notice.y + notice.height + 12 : 0
-                FluentSurface { anchors.fill: parent; depth: 2; radius: 4; color: theme.surface }
+                FluentSurface { anchors.fill: parent; depth: 2; radius: 4; color: root.th.surface }
                 Text {
                     x: 12; y: 12; height: 20
                     verticalAlignment: Text.AlignVCenter
                     text: qsTr("RTT")
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold
-                    color: theme.onFill(root, theme.text)
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold
+                    color: root.th.onFill(root, root.th.text)
                 }
                 Text {
                     id: notice
@@ -175,20 +180,20 @@ Rectangle {
                     wrapMode: Text.Wrap
                     textFormat: Text.StyledText
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    linkColor: theme.brandLink
+                    linkColor: root.th.brandLink
                     text: (root.isMeeting
                         ? (root.rttInitiator ? qsTr("RTT (Real-time text) has been enabled by you for all participants throughout this meeting. All typed conversations in the RTT text box will be recorded, transcribed, and included in the transcript, in accordance with the <0>%1</0>.")
                                              : qsTr("RTT (Real-time text) has been enabled for all participants throughout this meeting. All typed conversations in the RTT text box will be recorded, transcribed, and included in the transcript, in accordance with the <0>%1</0>."))
                         : (root.rttInitiator ? qsTr("RTT (Real-time text) has been enabled by you for all participants throughout this call. All typed conversations in the RTT text box will be recorded, transcribed, and included in the transcript, in accordance with the <0>%1</0>.")
                                              : qsTr("RTT (Real-time text) has been enabled for all participants throughout this call. All typed conversations in the RTT text box will be recorded, transcribed, and included in the transcript, in accordance with the <0>%1</0>.")))
-                        .arg(qsTr("Microsoft Privacy Statement")).replace("<0>", () => "<a href=\"" + theme.esc(root.privacyUrl) + "\">").replace("</0>", "</a>")
-                    font.family: theme.font; font.pixelSize: 14
-                    color: theme.onFill(root, theme.text)
-                    onLinkActivated: link => { if (link) backend.openExternal(link) }
+                        .arg(qsTr("Microsoft Privacy Statement")).replace("<0>", () => "<a href=\"" + root.th.esc(root.privacyUrl) + "\">").replace("</0>", "</a>")
+                    font.family: root.th.font; font.pixelSize: 14
+                    color: root.th.onFill(root, root.th.text)
+                    onLinkActivated: link => { if (link) Backends.core.openExternal(link) }
                     HoverHandler { cursorShape: notice.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
                 Accessible.role: Accessible.StaticText
-                Accessible.name: qsTr("RTT") + ". " + notice.text.replace(/<[^>]*>/g, "")
+                Accessible.name: qsTr("RTT") + ". " + root.th.plain(notice.text)
             }
             Avatar {
                 visible: cap.header && !cap.intro
@@ -205,13 +210,13 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: root.nameOf(cap.modelData)
-                    font.family: theme.font; font.pixelSize: root.size.author; font.weight: Font.DemiBold
-                    color: theme.onFill(root, root.ink)
+                    font.family: root.th.font; font.pixelSize: root.size.author; font.weight: Font.DemiBold
+                    color: root.th.onFill(root, root.ink)
                 }
                 FluentIcon {
                     visible: root.isGuest(cap.modelData.userId)
                     anchors.verticalCenter: parent.verticalCenter
-                    name: "person-unverified-16-filled"; size: 16; color: theme.onFill(root, root.ink)
+                    name: "person-unverified-16-filled"; size: 16; color: root.th.onFill(root, root.ink)
                     Accessible.role: Accessible.Graphic
                     Accessible.name: qsTr("Unverified")
                 }
@@ -220,8 +225,8 @@ Rectangle {
                     leftPadding: 4
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("RTT Typing")
-                    font.family: theme.font; font.pixelSize: root.size.author; font.weight: Font.DemiBold
-                    color: theme.onFill(root, root.ink)
+                    font.family: root.th.font; font.pixelSize: root.size.author; font.weight: Font.DemiBold
+                    color: root.th.onFill(root, root.ink)
                 }
             }
             Text {
@@ -231,9 +236,9 @@ Rectangle {
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
                 text: cap.intro ? "" : root.wordsOf(cap.modelData)
-                font.family: theme.font; font.pixelSize: root.size.text
+                font.family: root.th.font; font.pixelSize: root.size.text
                 lineHeight: root.size.line; lineHeightMode: Text.FixedHeight
-                color: theme.onFill(root, root.ink)
+                color: root.th.onFill(root, root.ink)
             }
             Accessible.role: Accessible.ListItem
             Accessible.name: cap.intro ? card.Accessible.name
@@ -255,8 +260,8 @@ Rectangle {
         anchors.centerIn: parent
         textFormat: Text.PlainText
         text: qsTr("Captions will be shown in <0>%1</0>.").replace("<0>", "").replace("</0>", "").arg(root.languageName)
-        font.family: theme.font; font.pixelSize: 16
-        color: theme.onFill(root, root.ink)
+        font.family: root.th.font; font.pixelSize: 16
+        color: root.th.onFill(root, root.ink)
     }
 
     // Settings, Open captions in new window and close; the first two fold
@@ -264,12 +269,14 @@ Rectangle {
     readonly property bool overflow: root.rttOn || (root.width - list.x - list.width) < 8 + 3 * 32
     component CapButton: Rectangle {
         id: b
+        /// The window's theme, typed: read it as b.th.<token> (TASK-0666).
+        readonly property Theme th: theme
         property string icon
         property string tip
         signal clicked()
         width: 32; height: 32; radius: 4
         color: bh.hovered ? (root.lightBackground ? Qt.rgba(0, 0, 0, 0.06) : Qt.rgba(1, 1, 1, 0.12)) : "transparent"
-        FluentIcon { anchors.centerIn: parent; size: 20; name: b.icon; color: theme.onFill(b, root.lightBackground ? theme.pick("#424242", "#424242", "#FFFFFF") : "#FFFFFF") }
+        FluentIcon { anchors.centerIn: parent; size: 20; name: b.icon; color: b.th.onFill(b, root.lightBackground ? b.th.pick("#424242", "#424242", "#FFFFFF") : "#FFFFFF") }
         HoverHandler { id: bh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: b.clicked() }
         ToolTip.visible: bh.hovered

@@ -150,7 +150,7 @@ Popup {
         Rectangle {
             visible: !root.chosen
             anchors.bottom: parent.bottom; width: parent.width
-            height: who.activeFocus ? 2 : 0.67
+            height: who.activeFocus ? 2 : root.look.tableBorder
             color: who.activeFocus ? root.look.brand : root.look.textSecondary
         }
         TextInput {
@@ -350,7 +350,7 @@ Popup {
             x: 1; width: parent.width - 2; height: 30; radius: 4
             color: root.look.surface
             border.color: root.look.stroke; border.width: 0.67
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: topicBox.activeFocus ? 2 : 0.67; color: topicBox.activeFocus ? root.look.brand : root.look.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: topicBox.activeFocus ? 2 : root.look.tableBorder; color: topicBox.activeFocus ? root.look.brand : root.look.textSecondary }
             TextInput {
                 id: topicBox
                 x: 11; width: parent.width - 22; height: parent.height

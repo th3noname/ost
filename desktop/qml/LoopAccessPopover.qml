@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // "See who has access" on a Loop page or component (Loop's header
@@ -15,22 +16,24 @@ import QtQuick.Controls.Basic
 // While loading: four 32 px circles and a 16 px row.
 Popup {
     id: pop
+    /// The window's theme, typed: read it as pop.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     onAboutToShow: inside.active = true
     property string componentUrl: ""
     property var access: null
     readonly property string tag: "loopaccess" + Math.floor(Math.random() * 1e9) + ":"
     padding: 16
     width: 320
-    background: FluentSurface { depth: 16; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 16; radius: 8; color: pop.th.surface }
     function openFor(item, url) {
         componentUrl = url; access = null
         parent = item
         x = item.width - width; y = item.height + 4
         open()
-        backend.eventsRequest("loopAccess", tag + "a", JSON.stringify({ url: url }))
+        Backends.core.eventsRequest("loopAccess", tag + "a", JSON.stringify({ url: url }))
     }
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id.indexOf(pop.tag) !== 0) return
             let v = {}
@@ -48,14 +51,14 @@ Popup {
                 spacing: 12
                 Text {
                     text: qsTr("People who have access")
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+                    font.family: pop.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pop.th.text
                     Accessible.role: Accessible.Heading; Accessible.name: text
                 }
                 // Loading.
                 Row {
                     visible: pop.access === null
                     spacing: 4
-                    Repeater { model: 4; Rectangle { width: 32; height: 32; radius: 16; color: theme.pick("#F0F0F0", "#333333", "#000000") } }
+                    Repeater { model: 4; Rectangle { width: 32; height: 32; radius: 16; color: pop.th.pick("#F0F0F0", "#333333", "#000000") } }
                 }
                 Row {
                     visible: pop.access !== null && pop.people.length > 0
@@ -77,8 +80,8 @@ Popup {
                     Rectangle {
                         visible: pop.people.length > 6
                         width: 32; height: 32; radius: 16
-                        color: theme.pick("#F0F0F0", "#333333", "#000000")
-                        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + (pop.people.length - 6); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+                        color: pop.th.pick("#F0F0F0", "#333333", "#000000")
+                        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + (pop.people.length - 6); font.family: pop.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: pop.th.text }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Additional people: %1").arg(pop.people.length - 6)
                     }
@@ -87,9 +90,9 @@ Popup {
                     visible: !!pop.access && pop.access.groups.length > 0
                     textFormat: Text.PlainText
                     text: qsTr("%1 groups giving access").arg(pop.access ? pop.access.groups.length : 0)
-                    font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+                    font.family: pop.th.font; font.pixelSize: 12; color: pop.th.textSecondary
                 }
-                Rectangle { width: pop.availableWidth; height: 0.67; color: theme.divider }
+                Rectangle { width: pop.availableWidth; height: pop.th.tableBorder; color: pop.th.divider }
                 Text {
                     width: pop.availableWidth; wrapMode: Text.Wrap
                     visible: pop.access !== null
@@ -97,9 +100,9 @@ Popup {
                         : pop.access.scope === "organization" ? qsTr("People in your organization with the link can also access this Loop component")
                         : pop.access.scope === "users" ? qsTr("Only specified people with the link can access this Loop component")
                         : qsTr("Only people with existing access can access this Loop component")
-                    font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+                    font.family: pop.th.font; font.pixelSize: 12; color: pop.th.textSecondary
                 }
-                Rectangle { visible: pop.access === null; width: pop.availableWidth; height: 16; radius: 4; color: theme.pick("#F0F0F0", "#333333", "#000000") }
+                Rectangle { visible: pop.access === null; width: pop.availableWidth; height: 16; radius: 4; color: pop.th.pick("#F0F0F0", "#333333", "#000000") }
             }
         }
     }

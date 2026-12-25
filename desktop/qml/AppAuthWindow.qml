@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 import QtWebEngine
 import "app_auth_domain.mjs" as AuthDomain
@@ -68,7 +69,7 @@ Window {
         + domainCheck
         // The address and domains come from the link's app: serialized so
         // nothing in them can end the script (backend.scriptJson).
-        + " const url = " + backend.scriptJson(JSON.stringify(win.url)) + ", domains = " + backend.scriptJson(JSON.stringify(win.validDomains || [])) + ";"
+        + " const url = " + Backends.core.scriptJson(JSON.stringify(win.url)) + ", domains = " + Backends.core.scriptJson(JSON.stringify(win.validDomains || [])) + ";"
         + " const say = o => console.log('OSTAUTH ' + JSON.stringify(o));"
         + " if (!okDomain(url, domains)) { say({ ok: false, result: 'InvalidAuthUrl' }); return }"
         + " const m = u => { const q = (s) => { const r = new RegExp('[?&]' + s + '=(\\\\d+)').exec(u); return r ? r[1] : '' }; return [q('width'), q('height')] };"

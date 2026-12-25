@@ -73,34 +73,101 @@ fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// This PC as Better Together's commands use it: its phones and what it
+/// knows of them, its endpoint, the Bluetooth scan, the pairing prompt and
+/// the kept list ([`Desktop`]); a trait, so tests stand in for it.
+trait ThisPc: Sync {
+    /// The paired phones and what this PC knows of them.
+    fn state(&self) -> std::sync::MutexGuard<'_, State>;
+    /// This PC's Better Together endpoint and the registrar that lists the
+    /// user's others, once its Trouter socket is up.
+    fn endpoint(&self) -> Option<(Endpoint, String)>;
+    /// The user's (`oid`) phone `id` heard nearby (its beacon matching the
+    /// endpoint or `signature`) within the scan's time.
+    fn hear(
+        &self,
+        oid: &str,
+        id: &str,
+        signature: Option<i64>,
+    ) -> impl Future<Output = Option<bt::Companion>> + Send;
+    /// Ask the user about pairing phone `name` (Connect / Cancel); None
+    /// takes the question away.
+    fn prompt(&self, name: Option<&str>);
+    /// The list changed: keep it and show it.
+    fn changed(&self);
+}
+
+/// This PC: the app's list, its Trouter socket, Bluetooth and the Qt thread.
+struct Desktop;
+
+impl ThisPc for Desktop {
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        state()
+    }
+
+    fn endpoint(&self) -> Option<(Endpoint, String)> {
+        teams_cli::trouter::better_together_endpoint()
+    }
+
+    async fn hear(&self, oid: &str, id: &str, signature: Option<i64>) -> Option<bt::Companion> {
+        let since = Instant::now();
+        // (Stopped when the check ends or is dropped midway, review M7a.)
+        let _scan = crate::room_ble::ScanGuard::start(crate::room_ble::ScanFor::Companion);
+        let deadline = since + Duration::from_secs(bt::PROXIMITY_SCAN_SECS);
+        loop {
+            if let Some(c) = crate::room_ble::companions()
+                .into_iter()
+                .find(|(c, at)| *at >= since && c.oid == oid && c.matches(id, signature))
+                .map(|(c, _)| c)
+            {
+                return Some(c);
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+
+    fn prompt(&self, name: Option<&str>) {
+        if let Some(qt) = QT.get() {
+            let n = name.unwrap_or_default().to_string();
+            let _ = qt.queue(move |mut this| {
+                this.as_mut()
+                    .better_together_pair_request(cxx_qt_lib::QString::from(n.as_str()))
+            });
+        }
+    }
+
+    fn changed(&self) {
+        let s = state();
+        bt::set_paired_ids(s.devices.iter().map(|d| d.end_point_id.clone()).collect());
+        let stored = bt::store_devices(&s.devices);
+        drop(s);
+        if let Err(e) = crate::backend::update_settings(|map| {
+            map.insert(STORE_KEY.into(), serde_json::Value::String(stored));
+        }) {
+            tracing::warn!("Better Together: saving the paired devices: {e:#}");
+        }
+        if let Some(qt) = QT.get() {
+            let _ = qt.queue(|mut this| this.as_mut().better_together_changed());
+        }
+    }
+}
+
 /// The paired phones for Manage devices: [{endPointId, deviceName,
 /// clientType, clientVersion, connectionType, connectionStatus}].
 pub fn devices_json() -> String {
     devices_json_of(&state().devices)
 }
 
-fn changed() {
-    let s = state();
-    bt::set_paired_ids(s.devices.iter().map(|d| d.end_point_id.clone()).collect());
-    let stored = bt::store_devices(&s.devices);
-    drop(s);
-    if let Err(e) = crate::backend::update_settings(|map| {
-        map.insert(STORE_KEY.into(), serde_json::Value::String(stored));
-    }) {
-        tracing::warn!("Better Together: saving the paired devices: {e:#}");
-    }
-    if let Some(qt) = QT.get() {
-        let _ = qt.queue(|mut this| this.as_mut().better_together_changed());
-    }
-}
-
-fn set_status(id: &str, status: u8) -> bool {
-    let Some(was) = set_status_in(&mut state().devices, id, status) else {
+fn set_status(pc: &impl ThisPc, id: &str, status: u8) -> bool {
+    let Some(was) = set_status_in(&mut pc.state().devices, id, status) else {
         return false;
     };
     if was != status {
         tracing::info!(status, "Better Together: phone status changed");
-        changed();
+        pc.changed();
     }
     true
 }
@@ -131,7 +198,7 @@ pub fn start(qt: Qt) {
                 Ok(ev) if ev.kind == teams_cli::event_hub::EventKind::BetterTogether => {
                     match serde_json::from_str::<Message>(&ev.json) {
                         Ok(m) => {
-                            tokio::spawn(on_command(m));
+                            tokio::spawn(on_command(&Desktop, m));
                         }
                         Err(e) => tracing::info!("Better Together: unreadable command: {e}"),
                     }
@@ -145,23 +212,23 @@ pub fn start(qt: Qt) {
     runtime().spawn(async {
         loop {
             tokio::time::sleep(Duration::from_secs(bt::KEEP_ALIVE_SECS)).await;
-            keep_alive_round().await;
+            keep_alive_round(&Desktop).await;
         }
     });
 }
 
 /// This PC's endpoint, once its Trouter socket is up.
-fn me() -> Option<Endpoint> {
-    teams_cli::trouter::better_together_endpoint().map(|(ep, _)| ep)
+fn me(pc: &impl ThisPc) -> Option<Endpoint> {
+    pc.endpoint().map(|(ep, _)| ep)
 }
 
-fn response_salt() -> serde_json::Value {
-    salt_answer(state().salt, None)
+fn response_salt(pc: &impl ThisPc) -> serde_json::Value {
+    salt_answer(pc.state().salt, None)
 }
 
 /// The salt answer with an error code.
-fn refusal(code: &str) -> serde_json::Value {
-    salt_answer(state().salt, Some(code))
+fn refusal(pc: &impl ThisPc, code: &str) -> serde_json::Value {
+    salt_answer(pc.state().salt, Some(code))
 }
 
 async fn client() -> Option<(reqwest::Client, String)> {
@@ -171,14 +238,15 @@ async fn client() -> Option<(reqwest::Client, String)> {
 }
 
 /// A phone's URL: the one its commands came from, else the registrar's.
-async fn url_of(id: &str) -> Option<String> {
-    if let Some(u) = state().urls.get(id).cloned() {
+async fn url_of(pc: &impl ThisPc, id: &str) -> Option<String> {
+    let known = pc.state().urls.get(id).cloned();
+    if let Some(u) = known {
         return Some(u);
     }
     let (http, token) = client().await?;
-    let registrar = teams_cli::trouter::better_together_endpoint().map(|(_, r)| r)?;
+    let registrar = pc.endpoint().map(|(_, r)| r)?;
     let peers = bt::discover(&http, &token, &registrar).await.ok()?;
-    let mut s = state();
+    let mut s = pc.state();
     for p in &peers {
         s.urls.insert(p.id.clone(), p.url.clone());
     }
@@ -187,24 +255,25 @@ async fn url_of(id: &str) -> Option<String> {
 
 /// Send a command to a phone; with `wait`, the phone's response.
 async fn send(
+    pc: &impl ThisPc,
     id: &str,
     name: &str,
     details: serde_json::Value,
     wait: Option<Duration>,
 ) -> Result<serde_json::Value, String> {
-    let me = me().ok_or("not connected")?;
-    let url = url_of(id).await.ok_or("the phone isn't reachable")?;
+    let me = me(pc).ok_or("not connected")?;
+    let url = url_of(pc, id).await.ok_or("the phone isn't reachable")?;
     let (http, token) = client().await.ok_or("not signed in")?;
     let details = outgoing_details(details, id, name);
     let seq = {
-        let mut s = state();
+        let mut s = pc.state();
         s.seq += 1;
         s.seq
     };
     let msg = me.message(name, &details, seq);
     let rx = wait.map(|_| {
         let (tx, rx) = tokio::sync::oneshot::channel();
-        state().waiting.insert(msg.cause_id().to_string(), tx);
+        pc.state().waiting.insert(msg.cause_id().to_string(), tx);
         rx
     });
     let (status, body) = bt::send(&http, &token, &url, &msg)
@@ -212,13 +281,13 @@ async fn send(
         .map_err(|e| format!("{e:#}"))?;
     tracing::info!(command = name, status, "Better Together: command sent");
     if !(200..300).contains(&status) {
-        state().waiting.remove(msg.cause_id());
+        pc.state().waiting.remove(msg.cause_id());
         return Err(format!("{status} {body}"));
     }
     match (rx, wait) {
         (Some(rx), Some(w)) => {
             let r = tokio::time::timeout(w, rx).await;
-            state().waiting.remove(msg.cause_id());
+            pc.state().waiting.remove(msg.cause_id());
             match r {
                 Ok(Ok(v)) => response_result(v),
                 _ => Err("no response".into()),
@@ -228,10 +297,10 @@ async fn send(
     }
 }
 
-async fn respond(to: &Message, ok: bool, result: serde_json::Value) {
-    let Some(me) = me() else { return };
+async fn respond(pc: &impl ThisPc, to: &Message, ok: bool, result: serde_json::Value) {
+    let Some(me) = me(pc) else { return };
     let url = if to.transport_details.url.is_empty() {
-        url_of(&to.registration_id).await.unwrap_or_default()
+        url_of(pc, &to.registration_id).await.unwrap_or_default()
     } else {
         to.transport_details.url.clone()
     };
@@ -239,7 +308,7 @@ async fn respond(to: &Message, ok: bool, result: serde_json::Value) {
         return;
     };
     let seq = {
-        let mut s = state();
+        let mut s = pc.state();
         s.seq += 1;
         s.seq
     };
@@ -260,33 +329,15 @@ async fn respond(to: &Message, ok: bool, result: serde_json::Value) {
 /// endpoint) within 15 s, and learn its salt. A phone that says it's wired
 /// is scanned for like any other: the claim is its own, carried over the
 /// service.
-async fn check_proximity(id: &str, signature: Option<i64>) -> bool {
+async fn check_proximity(pc: &impl ThisPc, id: &str, signature: Option<i64>) -> bool {
     let oid = match TeamsClient::new().await.ok().and_then(|c| c.object_id()) {
         Some(o) => o.to_ascii_lowercase(),
         None => return false,
     };
-    let since = Instant::now();
-    // (Stopped when the check ends or is dropped midway, review M7a.)
-    let scan = crate::room_ble::ScanGuard::start(crate::room_ble::ScanFor::Companion);
-    let deadline = since + Duration::from_secs(bt::PROXIMITY_SCAN_SECS);
-    let found = loop {
-        if let Some(c) = crate::room_ble::companions()
-            .into_iter()
-            .find(|(c, at)| *at >= since && c.oid == oid && c.matches(id, signature))
-            .map(|(c, _)| c)
-        {
-            break Some(c);
-        }
-        if Instant::now() >= deadline {
-            break None;
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    };
-    drop(scan);
-    match found {
+    match pc.hear(&oid, id, signature).await {
         Some(c) => {
             if let Some(salt) = c.salt {
-                let mut s = state();
+                let mut s = pc.state();
                 if s.salt != salt {
                     tracing::info!("Better Together: salt updated");
                     s.salt = salt;
@@ -302,7 +353,7 @@ async fn check_proximity(id: &str, signature: Option<i64>) -> bool {
     }
 }
 
-async fn on_command(m: Message) {
+async fn on_command(pc: &impl ThisPc, m: Message) {
     let details = m.details();
     let id = m.registration_id.clone();
     // Where a phone's commands come from is kept for the phones paired
@@ -310,7 +361,7 @@ async fn on_command(m: Message) {
     // redirect what goes to that phone (answers go to the sender's own
     // address, `respond`).
     if !m.transport_details.url.is_empty() {
-        let mut s = state();
+        let mut s = pc.state();
         if s.devices.iter().any(|d| d.end_point_id == id) {
             s.urls.insert(id.clone(), m.transport_details.url.clone());
         }
@@ -324,45 +375,48 @@ async fn on_command(m: Message) {
                 .and_then(|v| v.as_str())
                 .unwrap_or_default()
                 .to_string();
-            if let Some(tx) = state().waiting.remove(&cause) {
+            let waiting = pc.state().waiting.remove(&cause);
+            if let Some(tx) = waiting {
                 let _ = tx.send(details);
             }
         }
         command::BROADCAST => {
-            if check_proximity(&id, signature).await {
-                let mut r = response_salt();
+            if check_proximity(pc, &id, signature).await {
+                let mut r = response_salt(pc);
                 r["deviceName"] = bt::os_name().into();
-                respond(&m, true, r).await;
+                respond(pc, &m, true, r).await;
             } else {
-                respond(&m, false, refusal(bt::ERROR_NOT_IN_PROXIMITY)).await;
+                respond(pc, &m, false, refusal(pc, bt::ERROR_NOT_IN_PROXIMITY)).await;
             }
         }
-        command::PAIR => on_pair(m, details, signature).await,
+        command::PAIR => on_pair(pc, m, details, signature).await,
         command::UNPAIR => {
-            let known = forget(&id);
+            let known = forget(pc, &id);
             let r = if known {
-                response_salt()
+                response_salt(pc)
             } else {
-                refusal(bt::ERROR_NOT_PAIRED)
+                refusal(pc, bt::ERROR_NOT_PAIRED)
             };
-            respond(&m, known, r).await;
+            respond(pc, &m, known, r).await;
         }
         command::AUTOPAIR => {
-            if check_proximity(&id, signature).await && set_status(&id, bt::STATUS_CONNECTED) {
-                state().misses.remove(&id);
-                respond(&m, true, response_salt()).await;
+            if check_proximity(pc, &id, signature).await
+                && set_status(pc, &id, bt::STATUS_CONNECTED)
+            {
+                pc.state().misses.remove(&id);
+                respond(pc, &m, true, response_salt(pc)).await;
             } else {
-                respond(&m, false, refusal(bt::ERROR_NOT_IN_PROXIMITY)).await;
+                respond(pc, &m, false, refusal(pc, bt::ERROR_NOT_IN_PROXIMITY)).await;
             }
         }
         command::LOCKED | command::UNLOCKED => {
-            let ok = set_status(&id, lock_status(m.name() == command::LOCKED));
+            let ok = set_status(pc, &id, lock_status(m.name() == command::LOCKED));
             let r = if ok {
-                response_salt()
+                response_salt(pc)
             } else {
-                refusal(bt::ERROR_NOT_PAIRED)
+                refusal(pc, bt::ERROR_NOT_PAIRED)
             };
-            respond(&m, ok, r).await;
+            respond(pc, &m, ok, r).await;
         }
         command::UPDATE_ENDPOINT => {
             let prev = details
@@ -379,32 +433,32 @@ async fn on_command(m: Message) {
             // paired endpoint, or the new one heard nearby (as autopair
             // asks); never onto another paired phone's id.
             let allowed = endpoint_update_allowed(&id, &prev, &new_id)
-                && (prev == id || check_proximity(&id, signature).await);
+                && (prev == id || check_proximity(pc, &id, signature).await);
             let ok = allowed
                 && move_pairing(
-                    &mut state().devices,
+                    &mut pc.state().devices,
                     &prev,
                     &new_id,
                     details.get("newEndpointDetails"),
                 );
             if ok {
-                changed();
+                pc.changed();
             }
-            respond(&m, ok, response_salt()).await;
+            respond(pc, &m, ok, response_salt(pc)).await;
         }
         _ => {
-            respond(&m, false, refusal("INVALID_COMMAND")).await;
+            respond(pc, &m, false, refusal(pc, "INVALID_COMMAND")).await;
         }
     }
 }
 
 /// Teams' pair command (V9e): proximity, then the user's answer.
-async fn on_pair(m: Message, details: serde_json::Value, signature: Option<i64>) {
+async fn on_pair(pc: &impl ThisPc, m: Message, details: serde_json::Value, signature: Option<i64>) {
     let id = m.registration_id.clone();
-    let current = state().salt;
-    let near = salt_proves_near(&details, current) || check_proximity(&id, signature).await;
+    let current = pc.state().salt;
+    let near = salt_proves_near(&details, current) || check_proximity(pc, &id, signature).await;
     if !near {
-        respond(&m, false, refusal(bt::ERROR_NOT_IN_PROXIMITY)).await;
+        respond(pc, &m, false, refusal(pc, bt::ERROR_NOT_IN_PROXIMITY)).await;
         return;
     }
     let name = details
@@ -414,7 +468,7 @@ async fn on_pair(m: Message, details: serde_json::Value, signature: Option<i64>)
         .to_string();
     let (tx, rx) = tokio::sync::oneshot::channel();
     let busy = {
-        let mut s = state();
+        let mut s = pc.state();
         let busy = s.prompt.is_some();
         if !busy {
             s.prompt = Some(tx);
@@ -422,40 +476,35 @@ async fn on_pair(m: Message, details: serde_json::Value, signature: Option<i64>)
         busy
     };
     if busy {
-        respond(&m, false, refusal("Pairing request already pending")).await;
+        respond(
+            pc,
+            &m,
+            false,
+            refusal(pc, "Pairing request already pending"),
+        )
+        .await;
         return;
     }
-    if let Some(qt) = QT.get() {
-        let n = name.clone();
-        let _ = qt.queue(move |mut this| {
-            this.as_mut()
-                .better_together_pair_request(cxx_qt_lib::QString::from(n.as_str()))
-        });
-    }
+    pc.prompt(Some(&name));
     let answer = tokio::time::timeout(Duration::from_secs(bt::PAIR_PROMPT_SECS), rx).await;
-    state().prompt = None;
+    pc.state().prompt = None;
     let outcome = pair_outcome(answer);
-    if let Some(qt) = QT.get() {
-        let _ = qt.queue(|mut this| {
-            this.as_mut()
-                .better_together_pair_request(cxx_qt_lib::QString::default())
-        });
-    }
-    let mut r = response_salt();
+    pc.prompt(None);
+    let mut r = response_salt(pc);
     match outcome {
         None => {
             let device = PairedDevice::from_pair(&id, &details);
-            keep_paired(&mut state(), device, &m.transport_details.url);
+            keep_paired(&mut pc.state(), device, &m.transport_details.url);
             tracing::info!("Better Together: phone paired");
-            changed();
+            pc.changed();
             r["accepted"] = true.into();
-            respond(&m, true, r).await;
+            respond(pc, &m, true, r).await;
         }
         Some(why) => {
             tracing::info!(why, "Better Together: pairing turned down");
             r["accepted"] = false.into();
             r["errorCode"] = why.into();
-            respond(&m, false, r).await;
+            respond(pc, &m, false, r).await;
         }
     }
 }
@@ -468,11 +517,11 @@ pub fn answer(accept: bool) {
 }
 
 /// Teams' onDeviceUnpaired.
-fn forget(id: &str) -> bool {
-    let known = forget_in(&mut state(), id);
+fn forget(pc: &impl ThisPc, id: &str) -> bool {
+    let known = forget_in(&mut pc.state(), id);
     if known {
         tracing::info!("Better Together: phone unpaired");
-        changed();
+        pc.changed();
     }
     known
 }
@@ -480,30 +529,43 @@ fn forget(id: &str) -> bool {
 /// Manage devices' Disconnect (Teams' unpairDevice): tell the phone and
 /// forget it at once.
 pub fn unpair(id: String) {
-    if !state().devices.iter().any(|d| d.end_point_id == id) {
+    let Some(salt) = disconnect(&Desktop, &id) else {
         return;
+    };
+    runtime().spawn(async move { tell_unpaired(&Desktop, &id, salt).await });
+}
+
+/// Manage devices' Disconnect here: phone `id` forgotten, if it was
+/// paired; the salt answer the phone is then told.
+fn disconnect(pc: &impl ThisPc, id: &str) -> Option<serde_json::Value> {
+    if !pc.state().devices.iter().any(|d| d.end_point_id == id) {
+        return None;
     }
-    let salt = response_salt();
-    forget(&id);
-    runtime().spawn(async move {
-        if let Err(e) = send(&id, command::UNPAIR, salt, None).await {
-            tracing::info!("Better Together: unpair: {e}");
-        }
-    });
+    let salt = response_salt(pc);
+    forget(pc, id);
+    Some(salt)
+}
+
+/// Tell phone `id` it's unpaired (with `salt`, the answer it gets).
+async fn tell_unpaired(pc: &impl ThisPc, id: &str, salt: serde_json::Value) {
+    if let Err(e) = send(pc, id, command::UNPAIR, salt, None).await {
+        tracing::info!("Better Together: unpair: {e}");
+    }
 }
 
 /// Every 30 s: a keep-alive to each connected phone that's near (two
 /// misses disconnect it, Teams' onProximityLost); a paired phone that's
 /// disconnected and heard again is reconnected (keepalive, unlock).
-async fn keep_alive_round() {
-    let devices = state().devices.clone();
+async fn keep_alive_round(pc: &impl ThisPc) {
+    let devices = pc.state().devices.clone();
     for d in devices {
-        let near = check_proximity(&d.end_point_id, d.endpoint_signature).await;
+        let near = check_proximity(pc, &d.end_point_id, d.endpoint_signature).await;
         let reply = if near {
             send(
+                pc,
                 &d.end_point_id,
                 command::KEEP_ALIVE,
-                response_salt(),
+                response_salt(pc),
                 Some(Duration::from_secs(60)),
             )
             .await
@@ -515,32 +577,34 @@ async fn keep_alive_round() {
         if let Err(e) = &reply
             && not_paired_answer(e)
         {
-            forget(&d.end_point_id);
+            forget(pc, &d.end_point_id);
             continue;
         }
         let alive = reply.is_ok();
         if d.connected() {
-            if keep_alive(&mut state(), &d.end_point_id, alive) == KeepAlive::Lost {
+            let kept = keep_alive(&mut pc.state(), &d.end_point_id, alive);
+            if kept == KeepAlive::Lost {
                 tracing::info!("Better Together: proximity lost");
                 // Teams' disconnect: a lock command, Locked once the phone
                 // has it.
-                let locked = send(&d.end_point_id, command::LOCK, response_salt(), None)
+                let locked = send(pc, &d.end_point_id, command::LOCK, response_salt(pc), None)
                     .await
                     .is_ok();
-                set_status(&d.end_point_id, lost_status(locked));
+                set_status(pc, &d.end_point_id, lost_status(locked));
             }
         } else if alive
             && send(
+                pc,
                 &d.end_point_id,
                 command::UNLOCK,
-                response_salt(),
+                response_salt(pc),
                 Some(Duration::from_secs(60)),
             )
             .await
             .is_ok()
         {
             tracing::info!("Better Together: reconnected");
-            set_status(&d.end_point_id, bt::STATUS_CONNECTED);
+            set_status(pc, &d.end_point_id, bt::STATUS_CONNECTED);
         }
     }
 }
@@ -548,3 +612,7 @@ async fn keep_alive_round() {
 #[cfg(test)]
 #[path = "better_together_commands_tests.rs"]
 mod commands_tests;
+
+#[cfg(test)]
+#[path = "better_together_phone_tests.rs"]
+mod phone_tests;

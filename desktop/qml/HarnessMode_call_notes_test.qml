@@ -43,8 +43,8 @@ QtObject {
             const log = tag => console.warn("MEETINGNOTES", tag, callBackend.callState, needCallWindow().meetingNotesPaneForTest.stateForTest())
             const stay = Qt.application.arguments.some(a => a === "--call-notes-stay" || a.startsWith("--call-notes-stay="))
             if (step === 0 && meetNow) {
-                needCalendar().meetNowForTest.linkOnly = true; needCalendar().meetNowForTest.link = ""
-                calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: subject }))
+                needCalendar().meetNowForTest.link = ""; needCalendar().meetNowForTest.sentIn = needCalendar().meetNowForTest.panel
+                calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: subject, start: false }))
             } else if (step >= 1 && step <= 8 && !ev && meetNow) {
                 const link = needCalendar().meetNowForTest.link
                 if (!link) { step++; return }

@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import "draft_keys.mjs" as DraftKeys
 
 // Quick views > Drafts, as Teams desktop lays it out (measured at 1x): a
 // 380 px white list of chats with unsent text, and a hint beside it.
@@ -15,8 +16,8 @@ Rectangle {
     property var drafts: []
     signal openDraft(string id, string name)
     property string chip: ""
-    readonly property var shown: drafts.filter(d => !chip
-        || (chip === "channels" ? d.id.endsWith("@thread.tacv2") : !d.id.endsWith("@thread.tacv2")))
+    // (A reply's draft is its channel's.)
+    readonly property var shown: drafts.filter(d => !chip || (chip === "channels") === DraftKeys.inChannel(d.id))
     color: root.th.surface
     // Up / Down / Home / End through the drafts (ListKeys). Opening a draft
     // leaves this view for its chat, so Enter or Space opens it whatever

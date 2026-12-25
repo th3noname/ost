@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 import QtQuick.Controls.Basic
 
@@ -59,7 +60,7 @@ Popup {
     /// A personal account's (Teams free, teams.live.com 2026-11-28): only
     /// Attach cloud files and Upload from this device, 308 x 80 (28 tall
     /// rows 32 apart from 8), no search or suggestions.
-    readonly property bool personal: backend.personalAccount
+    readonly property bool personal: Backends.core.personalAccount
     width: personal ? 308 : 305; height: personal ? 80 : 437; padding: 0
     /// Open above the anchor at its end (a suggested reply's Share a file,
     /// Teams' "above-end"), until closed.
@@ -87,7 +88,7 @@ Popup {
     function ask() {
         seq++
         loading = true
-        filesBackend.driveAction(tag + seq + ":attach_suggest", "{}", JSON.stringify({ query: query, chat_id: chatId, context: context }))
+        Backends.files.driveAction(tag + seq + ":attach_suggest", "{}", JSON.stringify({ query: query, chat_id: chatId, context: context }))
     }
     onOpened: { field.text = ""; query = ""; hits = []; if (personal) return; ask(); field.forceActiveFocus() }
     function act(key) {
@@ -98,7 +99,7 @@ Popup {
     }
     Timer { id: typing; interval: 300; onTriggered: { pop.query = field.text.trim(); pop.ask() } }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, error) {
             if (op !== pop.tag + pop.seq + ":attach_suggest") return
             pop.loading = false
@@ -114,7 +115,7 @@ Popup {
         color: pop.th.pick("#F5F5F5", "#1F1F1F", "#000000")
         Rectangle {
             anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33
-            height: field.activeFocus ? 2 : 0.67; radius: 1
+            height: field.activeFocus ? 2 : pop.th.tableBorder; radius: 1
             color: field.activeFocus ? pop.th.brand : pop.th.textSecondary
         }
         FluentIcon { x: 10.7; y: 6; name: "search-20"; size: 20; color: pop.th.textSecondary }

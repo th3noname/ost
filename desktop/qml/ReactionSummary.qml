@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 
 // Teams' reaction summary (diverse-reaction-summary, measured): pills 26
 // tall and 2 apart, each up to three emoticons (20 px "small") and the count
@@ -66,7 +67,7 @@ Row {
             // it in our skin tone (Teams); refused at the limit.
             readonly property int refusal: summary.refusal(modelData.mine)
             readonly property bool refused: refusal > 0
-            TapHandler { onTapped: if (!pillBox.refused) summary.host.react(summary.messageId, pillBox.modelData.mine ? pillBox.modelData.my_key : backend.emoticonToned(pillBox.modelData.key), !pillBox.modelData.mine) }
+            TapHandler { onTapped: if (!pillBox.refused) summary.host.react(summary.messageId, pillBox.modelData.mine ? pillBox.modelData.my_key : Backends.core.emoticonToned(pillBox.modelData.key), !pillBox.modelData.mine) }
             LimitTip { visible: pillBox.refusal === 1 && pillHover.hovered }
             TapHandler { acceptedButtons: Qt.RightButton; onTapped: summary.host.openWhoReacted(pillBox, summary.messageId, pillBox.modelData, true) }
             Accessible.role: Accessible.Button

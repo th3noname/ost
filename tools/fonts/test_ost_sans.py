@@ -6,8 +6,12 @@
 - The shipped files are the ones build_ost_sans.py made (tools/fonts/ost-sans.sha256),
   and the upstream inputs are the pinned Selawik 1.01 files.
 - Regular, Bold, Semilight and Light keep Selawik's advance widths byte for byte
-  (their hmtx tables are upstream's), and no shipped name says "Selawik"
-  outside the copyright and licence notices.
+  (their hmtx tables are upstream's but for .notdef's side bearing), every
+  file keeps Selawik's outlines but for .notdef, and no shipped name says
+  "Selawik" outside the copyright and licence notices.
+- .notdef, the missing-glyph shape, is a visible hollow box in every file
+  (Selawik's is empty: a blank where web pages fall back to it, TASK-0975),
+  with Selawik's advance width.
 - OST Sans Semibold's widths over the app's sampled strings match Segoe UI's as
   Teams desktop 26334 lays them out (testdata/segoe-ui-widths.json, TASK-0724):
   total within 0.5 %, mean per-string difference under 0.6 px at 12, 14 and 16 px.
@@ -49,6 +53,17 @@ def tables(data: bytes) -> dict[str, bytes]:
 def advances(t: dict[str, bytes]) -> list[int]:
     count = struct.unpack(">H", t["hhea"][34:36])[0]
     return [struct.unpack(">H", t["hmtx"][4 * i : 4 * i + 2])[0] for i in range(count)]
+
+
+def glyphs(t: dict[str, bytes]) -> list[bytes]:
+    """Each glyph's outline data, by glyph id (trailing padding dropped)."""
+    count = struct.unpack(">H", t["maxp"][4:6])[0]
+    long_loca = struct.unpack(">h", t["head"][50:52])[0] == 1
+    if long_loca:
+        loca = struct.unpack(f">{count + 1}L", t["loca"][: 4 * (count + 1)])
+    else:
+        loca = [2 * v for v in struct.unpack(f">{count + 1}H", t["loca"][: 2 * (count + 1)])]
+    return [t["glyf"][loca[i] : loca[i + 1]].rstrip(b"\0") for i in range(count)]
 
 
 def cmap(t: dict[str, bytes]) -> dict[int, int]:
@@ -116,15 +131,31 @@ class OstSans(unittest.TestCase):
             if ours == "OSTSans-Semibold.ttf":
                 continue
             a, b = load(FONTS / ours), load(UPSTREAM / theirs)
-            self.assertEqual(a["hmtx"], b["hmtx"], ours)
-            self.assertEqual(a["glyf"], b["glyf"], ours)
+            self.assertEqual(advances(a), advances(b), ours)
+            self.assertEqual(a["hmtx"][4:], b["hmtx"][4:], ours)
+            self.assertEqual(glyphs(a)[1:], glyphs(b)[1:], ours)
 
     def test_semibold_keeps_outlines_and_scales_advances(self) -> None:
         a, b = load(FONTS / "OSTSans-Semibold.ttf"), load(UPSTREAM / "selawksb.ttf")
-        self.assertEqual(a["glyf"], b["glyf"])
+        self.assertEqual(glyphs(a)[1:], glyphs(b)[1:])
         self.assertEqual(a["GPOS"], b["GPOS"])
         for ours, theirs in zip(advances(a), advances(b), strict=True):
             self.assertEqual(ours, round(theirs / 1.0165))
+
+    def test_missing_glyph_is_a_visible_box(self) -> None:
+        for ours, theirs in PAIRS.items():
+            a, b = load(FONTS / ours), load(UPSTREAM / theirs)
+            self.assertEqual(glyphs(b)[0], b"", f"{theirs}: Selawik's .notdef was empty")
+            notdef = glyphs(a)[0]
+            contours, x_min, y_min, x_max, y_max = struct.unpack(">hhhhh", notdef[:10])
+            self.assertEqual(contours, 2, f"{ours}: an outer and an inner contour")
+            cap = struct.unpack(">h", a["OS/2"][88:90])[0]
+            self.assertEqual((y_min, y_max), (0, cap), ours)
+            self.assertGreater(x_max - x_min, 600, ours)
+            self.assertLessEqual(x_max, advances(a)[0], ours)
+            # Inside the font's bounding box (head isn't recalculated).
+            hx0, hy0, hx1, hy1 = struct.unpack(">hhhh", a["head"][36:44])
+            self.assertTrue(hx0 <= x_min and hy0 <= y_min and x_max <= hx1 and y_max <= hy1, ours)
 
     def test_names_are_ost_sans(self) -> None:
         for ours in PAIRS:

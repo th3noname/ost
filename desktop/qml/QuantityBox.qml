@@ -9,27 +9,29 @@ import QtQuick
 // ("quantity input box").
 Rectangle {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property int value: 1
     property bool typing: false
     signal picked(int value)
     width: 112; height: 31.3; radius: 4
-    color: theme.inputFilled
+    color: root.th.inputFilled
     Text {
         visible: !root.typing
         x: 12; anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
-        text: root.value; font.family: theme.font; font.pixelSize: 14; color: theme.text
+        text: root.value; font.family: root.th.font; font.pixelSize: 14; color: root.th.text
     }
     TextInput {
         id: input
         visible: root.typing
         x: 12; width: parent.width - 44; anchors.verticalCenter: parent.verticalCenter
-        font.family: theme.font; font.pixelSize: 14; color: theme.text
+        font.family: root.th.font; font.pixelSize: 14; color: root.th.text
         validator: IntValidator { bottom: 1; top: 999 }
         onEditingFinished: { const n = parseInt(text); if (n > 0) root.picked(n) }
         Accessible.role: Accessible.EditableText; Accessible.name: qsTr("quantity input box")
     }
-    FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textStrong }
+    FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: root.th.textStrong }
     HoverHandler { cursorShape: Qt.PointingHandCursor }
     TapHandler { enabled: !root.typing; onTapped: { list.parent = root; list.y = root.height + 2; list.open() } }
     MenuPopup {

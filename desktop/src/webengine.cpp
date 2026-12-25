@@ -402,3 +402,125 @@ extern "C" void ost_websso_disable() noexcept
     if (webSsoSet)
         webSsoSet(nullptr, nullptr, 0);
 }
+
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QSaveFile>
+#include <QtCore/QStandardPaths>
+
+// Web pages ask for "Segoe UI" (Loop, OneDrive and Microsoft's other pages
+// name it first), and a Linux machine rarely has it, so Chromium fell back
+// to the system's sans font, about 1.2x as wide as Teams' text (TASK-0975,
+// found in TASK-0936). OST ships OST Sans with Segoe UI's widths
+// (TASK-0727). Qt registers the FontLoader's copies under a resource path
+// Chromium can't open, and nothing maps "Segoe UI" to it.
+//
+// So, where Segoe UI isn't installed, OST Sans's files go to OST's cache
+// folder and into fontconfig's *current* configuration in this process,
+// with an alias that prefers OST Sans for "Segoe UI". Chromium uses that
+// same configuration (ui/gfx/linux/fontconfig_util.cc: FcConfigGetCurrent,
+// never one of its own), and Qt WebEngine's browser side, which answers
+// its renderers' font requests, runs in this process. Skia accepts a
+// fontconfig substitute when it is the configuration's first family for
+// the request, which the alias's <prefer> makes it. Nothing is written to
+// the user's fontconfig files, nothing goes into the environment of the
+// programs OST starts, and the configuration is only added to, never
+// replaced (Chromium checks it is still the current one).
+//
+// Fontconfig is the one Qt loaded (looked up in the process, so OST doesn't
+// link it): none, as where Qt draws without it, and this does nothing.
+// Returns how many faces were added, 0 where Segoe UI is installed, -1
+// without fontconfig, -2 when the cache folder can't be written, -3 when
+// fontconfig refused the faces or the alias.
+#if !defined(__APPLE__) && !defined(_WIN32)
+extern "C" int ost_webengine_fonts() noexcept
+{
+    using Config = void;
+    using Pattern = void;
+    using ObjectSet = void;
+    struct FontSet
+    {
+        int nfont;
+        int sfont;
+        Pattern **fonts;
+    };
+    const auto sym = [](const char *name) { return dlsym(RTLD_DEFAULT, name); };
+    const auto getCurrent = reinterpret_cast<Config *(*)()>(sym("FcConfigGetCurrent"));
+    const auto nameParse = reinterpret_cast<Pattern *(*)(const unsigned char *)>(sym("FcNameParse"));
+    const auto objectSetBuild = reinterpret_cast<ObjectSet *(*)(const char *, ...)>(sym("FcObjectSetBuild"));
+    const auto fontList = reinterpret_cast<FontSet *(*)(Config *, Pattern *, ObjectSet *)>(sym("FcFontList"));
+    const auto fontSetDestroy = reinterpret_cast<void (*)(FontSet *)>(sym("FcFontSetDestroy"));
+    const auto patternDestroy = reinterpret_cast<void (*)(Pattern *)>(sym("FcPatternDestroy"));
+    const auto objectSetDestroy = reinterpret_cast<void (*)(ObjectSet *)>(sym("FcObjectSetDestroy"));
+    const auto addFile = reinterpret_cast<int (*)(Config *, const unsigned char *)>(sym("FcConfigAppFontAddFile"));
+    const auto parseMemory
+            = reinterpret_cast<int (*)(Config *, const unsigned char *, int)>(sym("FcConfigParseAndLoadFromMemory"));
+    if (!getCurrent || !nameParse || !objectSetBuild || !fontList || !fontSetDestroy || !patternDestroy
+        || !objectSetDestroy || !addFile || !parseMemory)
+        return -1;
+    Config *config = getCurrent();
+    if (!config)
+        return -1;
+    // Segoe UI installed (as Theme.font checks): pages get it as they are.
+    {
+        Pattern *p = nameParse(reinterpret_cast<const unsigned char *>("Segoe UI"));
+        ObjectSet *os = objectSetBuild("family", static_cast<const char *>(nullptr));
+        FontSet *found = p && os ? fontList(config, p, os) : nullptr;
+        const bool installed = found && found->nfont > 0;
+        if (found)
+            fontSetDestroy(found);
+        if (os)
+            objectSetDestroy(os);
+        if (p)
+            patternDestroy(p);
+        if (installed)
+            return 0;
+    }
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation);
+    if (base.isEmpty())
+        return -2;
+    const QString dir = base + QStringLiteral("/ost/fonts");
+    if (!QDir().mkpath(dir))
+        return -2;
+    int added = 0;
+    bool written = true;
+    for (const char *face : {"Regular", "Semibold", "Bold", "Semilight", "Light"}) {
+        const QString name = QStringLiteral("OSTSans-%1.ttf").arg(QLatin1StringView(face));
+        QFile res(QStringLiteral(":/qt/qml/com/ost/desktop/assets/fonts/") + name);
+        if (!res.open(QIODevice::ReadOnly))
+            continue;
+        const QByteArray bytes = res.readAll();
+        const QString path = dir + QLatin1Char('/') + name;
+        // Written once (whole, by rename: another OST may be starting
+        // too), again only when this build's file differs.
+        QFile have(path);
+        if (!(have.open(QIODevice::ReadOnly) && have.size() == bytes.size() && have.readAll() == bytes)) {
+            have.close();
+            QSaveFile out(path);
+            if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
+                written = false;
+                continue;
+            }
+        }
+        if (addFile(config, reinterpret_cast<const unsigned char *>(QFile::encodeName(path).constData())))
+            ++added;
+    }
+    if (!added)
+        return written ? -3 : -2;
+    // ("Segoe UI Web (West European)" is how Microsoft's pages name the web
+    // copy of the font; a page that declares that name with @font-face keeps
+    // its own, since a page's @font-face comes before any system font of
+    // the same name. A page that names "Segoe UI" first gets OST Sans, as it
+    // gets Segoe UI where that is installed.)
+    static const char alias[]
+            = "<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\">"
+              "<fontconfig>"
+              "<alias binding=\"same\"><family>Segoe UI</family><prefer><family>OST Sans</family></prefer></alias>"
+              "<alias binding=\"same\"><family>Segoe UI Web (West European)</family>"
+              "<prefer><family>OST Sans</family></prefer></alias>"
+              "</fontconfig>";
+    if (!parseMemory(config, reinterpret_cast<const unsigned char *>(alias), 1))
+        return -3;
+    return added;
+}
+#endif

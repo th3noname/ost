@@ -3,11 +3,13 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import "hover_bar.js" as HoverPlace
 import "keyed_rows.js" as KeyedRows
+import "draft_keys.mjs" as DraftKeys
 
 // Teams desktop (1x): white post cards on #FAFAFA, with author, time, body,
 // reactions, replies below a divider and an inline "Reply in thread" box.
@@ -16,8 +18,8 @@ Item {
     id: root
     /// The window's theme (Main.qml's), read once here.
     readonly property Theme th: theme
-    readonly property var chatApi: chatBackend
-    readonly property var appApi: backend
+    readonly property var chatApi: Backends.chat
+    readonly property var appApi: Backends.core
     BotCardActions { id: botCards; threadId: root.channelId; chatApi: root.chatApi; appApi: root.appApi }
     /// The channel's messages, oldest first (each with root_id).
     property var messages: []
@@ -93,6 +95,8 @@ Item {
                 teamId: root.host ? root.host.teamId : "", teamTitle: root.host ? root.host.teamName : root.teamName, visible: false })
             root.replyBoxes[id] = box
             const o = Object.assign({}, root.replyOpen); o[id] = true; root.replyOpen = o
+            // Its post's kept draft (a reply that couldn't go), TASK-1014.
+            DraftKeys.takeKept(root.chatApi, box, root.channelId + ";messageid=" + id)
         }
         root.replying = id
         root.replyFocus = id
@@ -183,7 +187,7 @@ Item {
     }
     /// Teams' Meet Now in a reply's + menu: a meeting in the post's thread
     /// (enableChannelMeetNowInPostReply; not while in a call).
-    property bool meetNowAllowed: callBackend.callState === ""
+    property bool meetNowAllowed: Backends.call.callState === ""
     signal meetNowInThread(string channelId, string channelName, string rootId)
     Component {
         id: replyBoxComponent
@@ -202,8 +206,8 @@ Item {
             // Link previews as the channel's own box: Optional connected
             // experiences on and the messaging policy allowing them.
             previewsAllowed: {
-                const st = settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : {}
-                return (st.props || {}).controllerConnectedServicesEnabled !== "false" && !settingsBackend.urlPreviewsBlocked
+                const st = Backends.settings.settingsJson ? JSON.parse(Backends.settings.settingsJson) : {}
+                return (st.props || {}).controllerConnectedServicesEnabled !== "false" && !Backends.settings.urlPreviewsBlocked
             }
             chatId: channel
             chatTitle: channelTitle
@@ -234,12 +238,12 @@ Item {
             onBotSettingsRequested: (bot, thread) => { if (root.host) root.host.openBotSettings(bot, thread) }
             teamMention: {
                 if (!teamId) return null
-                const t = (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).find(t => t.id === teamId)
+                const t = (Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []).find(t => t.id === teamId)
                 const general = t ? (t.channels.find(c => c.name === "General") || t.channels[0]) : null
                 return general ? { id: general.id, name: teamTitle, groupId: teamId } : null
             }
             tagMentions: {
-                const all = chatBackend.teamTagsJson ? JSON.parse(chatBackend.teamTagsJson) : {}
+                const all = Backends.chat.teamTagsJson ? JSON.parse(Backends.chat.teamTagsJson) : {}
                 return teamMention ? (all[teamMention.id] || []) : []
             }
             files: []
@@ -445,10 +449,10 @@ Item {
     }
     onVisibleChanged: forgetPostsInView()
     onChannelReadToChanged: forgetPostsInView()
-    Connections { target: Qt.application; function onStateChanged() { if (Qt.application.state !== Qt.ApplicationActive) root.forgetPostsInView() } }
+    Connections { target: Application; function onStateChanged() { if (Application.state !== Qt.ApplicationActive) root.forgetPostsInView() } }
     function markShownReplies(g, inView) {
         const n = g.replies.length
-        if (!inView || !root.visible || !n || !g.post || root.channelReadTo <= 0 || Qt.application.state !== Qt.ApplicationActive) return
+        if (!inView || !root.visible || !n || !g.post || root.channelReadTo <= 0 || Application.state !== Qt.ApplicationActive) return
         if ((Number(g.post.thread_bookmark) || 0) > 0) return
         const shown = g.replies.slice(Math.max(0, n - 3))
         if (!shown.some(r => !r.mine && (Number(r.id) || 0) > root.channelReadTo)) return
@@ -614,7 +618,7 @@ Item {
         root.joinMeeting(p.post.meeting_join_url, p.post.meeting_title || qsTr("Meeting in \"%1\"").arg(root.channelName))
         return true
     }
-    readonly property var peopleNames: root.appApi.peopleNamesJson ? JSON.parse(root.appApi.peopleNamesJson) : ({})
+    readonly property var peopleNames: { const j = root.appApi.peopleNamesJson; return j ? JSON.parse(j) : ({}) }
     function senderOf(m) {
         if (!m) return ""
         if (m.sender) return m.sender
@@ -705,7 +709,7 @@ Item {
         return out
     }
 
-    Rectangle { anchors.fill: parent; color: theme.channelPage }
+    Rectangle { anchors.fill: parent; color: root.th.channelPage }
 
     ListView {
         id: list
@@ -772,7 +776,7 @@ Item {
             // window is shown again — not as each reply arrives: on winpc, 2026-11-29,
             // Teams wrote `ch` once, for the first reply of a burst, and
             // the line went bold when more than three had come.)
-            readonly property bool inView: root.visible && Qt.application.state === Qt.ApplicationActive
+            readonly property bool inView: root.visible && Application.state === Qt.ApplicationActive
                 && slot.y + slot.height > list.contentY && slot.y < list.contentY + list.height
             onInViewChanged: if (inView) root.cameIntoView(modelData.id); else root.wentOutOfView(modelData.id)
             Component.onCompleted: { syncShown(); if (inView) root.cameIntoView(modelData.id) }
@@ -795,15 +799,16 @@ Item {
             width: list.cardW
             height: col.height
             radius: 4
-            color: theme.surface
-            border.color: theme.cardEdge
+            color: root.th.surface
+            border.color: root.th.cardEdge
             Column {
                 id: col
                 width: parent.width
                 // The post
                 Item {
+                    id: postTop
                     width: parent.width
-                    height: !card.post ? 44 : postEdit.active ? (postEdit.item ? postEdit.item.height : 0) + 8 : card.tomb ? postBody.y + postBody.height + 12 : root.selecting ? postBody.y + postBody.height + 20 : postBody.y + postBody.height + postActions.extra + 51
+                    height: !card.post ? 44 : postEdit.active ? (postEdit.item ? (postEdit.item as Item).height : 0) + 8 : card.tomb ? postBody.y + postBody.height + 12 : root.selecting ? postBody.y + postBody.height + 20 : postBody.y + postBody.height + postActions.extra + 51
                     readonly property var mark: postEdit.active ? null : root.highlight(card.post)
                     // Teams' indicator bar: 4 x 32 at (4, 16), rounded 2.
                     Rectangle {
@@ -818,11 +823,11 @@ Item {
                         visible: !!parent.mark && parent.mark.icon !== "" && !root.selecting
                         x: card.width - 12; y: 20; z: 6
                         width: 24; height: 24
-                        FluentSurface { anchors.fill: parent; depth: 4; radius: 12; color: nubbin.parent.mark ? nubbin.parent.mark.color : "transparent" }
-                        FluentIcon { x: 4; y: 4.5; size: 16; name: nubbin.parent.mark ? nubbin.parent.mark.icon : ""; color: "white" }
+                        FluentSurface { anchors.fill: parent; depth: 4; radius: 12; color: postTop.mark ? postTop.mark.color : "transparent" }
+                        FluentIcon { x: 4; y: 4.5; size: 16; name: postTop.mark ? postTop.mark.icon : ""; color: "white" }
                         HoverHandler {}
                         Accessible.role: Accessible.StaticText
-                        Accessible.name: nubbin.parent.mark ? nubbin.parent.mark.tip : ""
+                        Accessible.name: postTop.mark ? postTop.mark.tip : ""
                     }
                     Avatar {
                         id: av
@@ -838,11 +843,11 @@ Item {
                         x: (card.post ? 60 : 18) + card.sx; y: !card.post ? 14 : root.compact ? 13.4 : 22
                         textFormat: Text.PlainText
                         text: card.post ? root.senderOf(card.post) : qsTr("Earlier post")
-                        font.family: theme.font; font.pixelSize: theme.base
+                        font.family: root.th.font; font.pixelSize: root.th.base
                         lineHeight: root.compact ? 20 : 1; lineHeightMode: root.compact ? Text.FixedHeight : Text.ProportionalHeight
-                        color: card.post ? theme.text : theme.textSecondary
+                        color: card.post ? root.th.text : root.th.textSecondary
                         HoverHandler { enabled: !!card.post && (card.post.sender_mri || "").indexOf("8:orgid:") === 0; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { enabled: !!card.post && (card.post.sender_mri || "").indexOf("8:orgid:") === 0; onTapped: backend.requestProfile(card.post.sender_mri, card.post.sender || "", "") }
+                        TapHandler { enabled: !!card.post && (card.post.sender_mri || "").indexOf("8:orgid:") === 0; onTapped: Backends.core.requestProfile(card.post.sender_mri, card.post.sender || "", "") }
                         Row {
                             visible: !!card.post
                             x: root.compact ? 0 : parent.implicitWidth + 10
@@ -853,8 +858,8 @@ Item {
                                 visible: !!card.post && !!card.post.ai_agent
                                 width: postAgentTag.implicitWidth + 5.34; height: 17.3; radius: 4; y: -0.65
                                 color: "transparent"
-                                border.width: 0.67; border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
-                                Text { id: postAgentTag; anchors.centerIn: parent; text: qsTr("AI agent", "messaging:k6gdrts20"); font.family: theme.font; font.pixelSize: 10; color: theme.textSecondary }
+                                border.width: 0.67; border.color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+                                Text { id: postAgentTag; anchors.centerIn: parent; text: qsTr("AI agent", "messaging:k6gdrts20"); font.family: root.th.font; font.pixelSize: 10; color: root.th.textSecondary }
                                 HoverHandler { id: postAgentHover }
                                 ToolTip.visible: postAgentHover.hovered; ToolTip.delay: 500
                                 ToolTip.text: qsTr("AI-generated content may be incorrect", "messaging:kd2tqw453")
@@ -862,14 +867,14 @@ Item {
                             Text {
                                 textFormat: Text.PlainText
                                 text: card.post ? root.conversationStamp(card.post.time) : ""
-                                font.family: theme.font; font.pixelSize: theme.small
-                                color: theme.textSecondary
+                                font.family: root.th.font; font.pixelSize: root.th.small
+                                color: root.th.textSecondary
                             }
                             Text {
                                 visible: !!card.post && card.post.edited === true
                                 text: qsTr("Edited")
-                                font.family: theme.font; font.pixelSize: theme.small
-                                color: theme.textSecondary
+                                font.family: root.th.font; font.pixelSize: root.th.small
+                                color: root.th.textSecondary
                             }
                             // Saved by you and your reminder (Teams' channel
                             // status-bar, 395276 `v`: after Edited, the
@@ -904,7 +909,7 @@ Item {
                                 width: bannerSlot.pic ? bannerSlot.picW : parent.width
                                 height: bannerSlot.pic ? bannerSlot.picH : 244
                                 radius: bannerSlot.pic ? 0 : 4
-                                readonly property var colors: bannerSlot.pic ? ["transparent", "#FFFFFF"] : theme.banner(postHead.ann ? postHead.ann.color_theme : "0")
+                                readonly property var colors: bannerSlot.pic ? ["transparent", "#FFFFFF"] : root.th.banner(postHead.ann ? postHead.ann.color_theme : "0")
                                 color: colors[0]
                                 clip: true
                                 Image {
@@ -921,9 +926,9 @@ Item {
                                     wrapMode: Text.Wrap
                                     textFormat: Text.PlainText
                                     text: postHead.ann ? postHead.ann.title : ""
-                                    font.family: theme.font; font.pixelSize: 32; font.weight: Font.DemiBold
+                                    font.family: root.th.font; font.pixelSize: 32; font.weight: Font.DemiBold
                                     lineHeight: 40; lineHeightMode: Text.FixedHeight
-                                    color: theme.onFill(bannerBox, bannerBox.colors[1])
+                                    color: root.th.onFill(bannerBox, bannerBox.colors[1])
                                     Accessible.role: Accessible.Heading
                                 }
                             }
@@ -933,10 +938,10 @@ Item {
                             width: parent.width; wrapMode: Text.Wrap
                             bottomPadding: 16
                             textFormat: Text.RichText
-                            text: card.subjectText ? theme.markText(card.subjectText, root.markFor(card.post.id)) : ""
-                            font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
+                            text: card.subjectText ? root.th.markText(card.subjectText, root.markFor(card.post.id)) : ""
+                            font.family: root.th.font; font.pixelSize: 18; font.weight: Font.DemiBold
                             lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-                            color: theme.text
+                            color: root.th.text
                             Accessible.role: Accessible.Heading
                         }
                         // A channel meeting's calendar card (Teams' pre-state
@@ -950,7 +955,7 @@ Item {
                                 id: meetingCard
                                 x: -2; width: parent.width + 4; height: implicitHeight
                                 meeting: parent.sm
-                                organizer: !!parent.sm && !!parent.sm.organizer_id && (backend.userMri || "").toLowerCase().indexOf(parent.sm.organizer_id.toLowerCase()) >= 0
+                                organizer: !!parent.sm && !!parent.sm.organizer_id && (Backends.core.userMri || "").toLowerCase().indexOf(parent.sm.organizer_id.toLowerCase()) >= 0
                                 onJoin: root.joinMeeting(parent.sm.join_url, parent.sm.title)
                                 onOpenDetails: root.openMeetingDetails(parent.sm.join_url, parent.sm.start)
                             }
@@ -963,7 +968,7 @@ Item {
                         id: postBody
                         // The text, its pictures and an agent's command cards.
                         readonly property real contentH: postText.height + (postCards.shown ? postCards.height : 0)
-                        readonly property real limit: card.post && !card.meeting ? seeMore.cutAt(card.post, false, postText.picRanges) : 0
+                        readonly property real limit: card.post && !card.meeting ? root.seeMore.cutAt(card.post, false, postText.picRanges) : 0
                         readonly property bool cut: limit > 0 && contentH > limit
                         readonly property bool open: !!card.post && root.seeMoreOpen[card.post.id] === true
                         readonly property real full: contentH
@@ -1038,7 +1043,7 @@ Item {
                     }
                     FluentIcon {
                         visible: card.tomb && !postEdit.active
-                        x: 18 + card.sx; y: 76; size: 20; name: "delete-20"; color: theme.textSecondary
+                        x: 18 + card.sx; y: 76; size: 20; name: "delete-20"; color: root.th.textSecondary
                     }
                     // Your post deleted here: Undo after the tombstone (TASK-0418).
                     UndoDeleteButton {
@@ -1099,19 +1104,19 @@ Item {
                     width: card.width; height: visible ? 68 : 0
                     Rectangle {
                         y: -6; width: parent.width; height: 70; radius: 4
-                        color: theme.hc("#333357", "#000000")
+                        color: root.th.hc("#333357", "#000000")
                         Rectangle {
                             id: hcFill1
                             x: 20; y: 19; width: 32; height: 32; radius: 4
-                            color: theme.hc("#5B5FC7", "#FFFFFF")
-                            FluentIcon { anchors.centerIn: parent; name: "video-20-filled"; size: 20; color: theme.onFill(hcFill1, "white") }
+                            color: root.th.hc("#5B5FC7", "#FFFFFF")
+                            FluentIcon { anchors.centerIn: parent; name: "video-20-filled"; size: 20; color: root.th.onFill(hcFill1, "white") }
                         }
                         Text {
                             x: 62; anchors.verticalCenter: parent.verticalCenter
                             width: Math.max(0, elapsed.x - 15 - x); elide: Text.ElideRight
                             textFormat: Text.PlainText
                             text: card.meetingTitle
-                            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                             color: "white"
                         }
                         Text {
@@ -1119,7 +1124,7 @@ Item {
                             x: people.x - 15 - width; anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText
                             text: { root.clock; return card.liveStart ? root.elapsedText(card.liveStart.call_started_at) : "" }
-                            font.family: theme.font; font.pixelSize: 14
+                            font.family: root.th.font; font.pixelSize: 14
                             color: "white"
                             Accessible.role: Accessible.StaticText
                             Accessible.name: qsTr("Meeting duration %1").arg(text)
@@ -1137,11 +1142,11 @@ Item {
                         }
                         Rectangle {
                             id: joinButton
-                            readonly property bool can: callBackend.callState === ""
+                            readonly property bool can: Backends.call.callState === ""
                             x: parent.width - 20 - width; anchors.verticalCenter: parent.verticalCenter
                             width: 96; height: 32; radius: 4
-                            color: !can ? theme.bgDisabled : jh.hovered ? theme.brandHover : theme.hc("#5B5FC7", "#FFFFFF")
-                            Text { anchors.centerIn: parent; text: qsTr("Join"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(joinButton, joinButton.can ? "white" : theme.disabled) }
+                            color: !can ? root.th.bgDisabled : jh.hovered ? root.th.brandHover : root.th.hc("#5B5FC7", "#FFFFFF")
+                            Text { anchors.centerIn: parent; text: qsTr("Join"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(joinButton, joinButton.can ? "white" : root.th.disabled) }
                             HoverHandler { id: jh; enabled: joinButton.can; cursorShape: Qt.PointingHandCursor }
                             TapHandler { enabled: joinButton.can; onTapped: root.joinMeeting(card.post.meeting_join_url, card.meetingTitle) }
                             Accessible.role: Accessible.Button
@@ -1154,12 +1159,12 @@ Item {
                 Item {
                     visible: card.meeting && !card.live && card.modelData.events.length > 0 && card.replies.length === 0 && !root.selecting
                     width: card.width; height: visible ? 40.7 : 0
-                    Rectangle { width: parent.width; height: 0.67; color: theme.quoteBorder }
+                    Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.quoteBorder }
                     Text {
                         x: 21.7; y: 12.7
                         text: qsTr("See details")
-                        font.family: theme.font; font.pixelSize: 12
-                        color: theme.brand
+                        font.family: root.th.font; font.pixelSize: 12
+                        color: root.th.brand
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.seeDetails(card.modelData.id) }
                         Accessible.role: Accessible.Button
@@ -1173,10 +1178,11 @@ Item {
                 // Teams' line has no text (733522 `Fs`: no names, no line),
                 // so no row shows.)
                 Item {
+                    id: summaryRow
                     objectName: "repliesSummary"
                     visible: card.replies.length > card.shown.length && !root.selecting && root.repliesSummary(card.replies) !== ""
                     width: parent.width; height: visible ? 41 : 0
-                    Rectangle { width: parent.width; height: 1; color: theme.dividerSoft }
+                    Rectangle { width: parent.width; height: 1; color: root.th.dividerSoft }
                     // What the replies it hides hold (733522 `Qs`, TASK-0616):
                     // a mention of you or the channel, or an important one,
                     // draws Teams' compact indicator bar (4 x 20, 4 in,
@@ -1189,8 +1195,8 @@ Item {
                     readonly property bool hasImportance: hidden.some(r => r.importance === "high" || r.importance === "urgent")
                     readonly property bool hasFiles: hidden.some(r => (r.files || []).length > 0)
                     readonly property var mentioner: hidden.find(r => r.mention_kind === "me") || null
-                    readonly property var mark: hasMention ? (mentioner ? { color: theme.mentionMe, icon: "badge-mention-16", tip: qsTr("%1 mentioned you.").arg(mentioner.sender || "") } : { color: theme.mentionMe, icon: "badge-channel-16", tip: qsTr("Channel message") })
-                        : hasImportance ? { color: theme.danger, icon: "badge-important-16", tip: qsTr("Important badge") } : null
+                    readonly property var mark: hasMention ? (mentioner ? { color: root.th.mentionMe, icon: "badge-mention-16", tip: qsTr("%1 mentioned you.").arg(mentioner.sender || "") } : { color: root.th.mentionMe, icon: "badge-channel-16", tip: qsTr("Channel message") })
+                        : hasImportance ? { color: root.th.danger, icon: "badge-important-16", tip: qsTr("Important badge") } : null
                     Rectangle {
                         visible: !!parent.mark
                         x: 4; y: (parent.height - 20) / 2; width: 4; height: 20; radius: 2
@@ -1201,15 +1207,15 @@ Item {
                         visible: !!parent.mark
                         x: card.width - 12; y: (parent.height - 24) / 2; z: 6
                         width: 24; height: 24
-                        FluentSurface { anchors.fill: parent; depth: 4; radius: 12; color: summaryNubbin.parent.mark ? summaryNubbin.parent.mark.color : "transparent" }
-                        FluentIcon { x: 4; y: 4.5; size: 16; name: summaryNubbin.parent.mark ? summaryNubbin.parent.mark.icon : ""; color: "white" }
+                        FluentSurface { anchors.fill: parent; depth: 4; radius: 12; color: summaryRow.mark ? summaryRow.mark.color : "transparent" }
+                        FluentIcon { x: 4; y: 4.5; size: 16; name: summaryRow.mark ? summaryRow.mark.icon : ""; color: "white" }
                         Accessible.role: Accessible.StaticText
-                        Accessible.name: summaryNubbin.parent.mark ? summaryNubbin.parent.mark.tip : ""
+                        Accessible.name: summaryRow.mark ? summaryRow.mark.tip : ""
                     }
                     FluentIcon {
                         visible: parent.hasFiles
                         x: parent.width - 12 - 20; y: (parent.height - 20) / 2
-                        name: "attach-20"; size: 20; color: theme.textSecondary
+                        name: "attach-20"; size: 20; color: root.th.textSecondary
                         Accessible.role: Accessible.Graphic
                         Accessible.name: qsTr("Has attachments")
                     }
@@ -1217,12 +1223,12 @@ Item {
                         x: 18; y: 12
                         textFormat: Text.PlainText
                         text: parent.visible ? root.repliesSummary(card.replies) : ""
-                        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                        font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                         // Bold while it hides replies you haven't read
                         // (Teams' isResponseSummaryBolded: weight 700 on
                         // winpc, 2026-11-29).
                         font.weight: parent.visible && root.repliesUnread(card.modelData) ? Font.Bold : Font.Normal
-                        color: theme.brand
+                        color: root.th.brand
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.openReplies(card.modelData.id) }
                         Accessible.role: Accessible.Button
@@ -1238,7 +1244,7 @@ Item {
                     height: visible ? 8.7 + replyCol.height - 16 + 8 : 0
                     Rectangle {
                         visible: card.replies.length === card.shown.length
-                        width: parent.width; height: 0.67; color: theme.quoteBorder
+                        width: parent.width; height: root.th.tableBorder; color: root.th.quoteBorder
                     }
                     Column {
                         id: replyCol
@@ -1287,7 +1293,7 @@ Item {
                                 width: card.width
                                 // Editing, Teams' compose spans the card in the reply's
                                 // place, from the line above it.
-                                height: editing ? (repEdit.item ? repEdit.item.height : 0) - 7.4 + 11.4
+                                height: editing ? (repEdit.item ? (repEdit.item as Item).height : 0) - 7.4 + 11.4
                                     : tomb ? headH + repBody.height + 17
                                     : headH + impH + repBody.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + 16 + (scheduled ? 8 : 0)
                                 z: repHover.hovered || repBar.hovered ? 2 : 1
@@ -1301,7 +1307,7 @@ Item {
                                     visible: rep.scheduled
                                     x: 0; y: -8; z: -1
                                     width: card.width; height: rep.headH + rep.impH + repBody.height + 16.7
-                                    color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
+                                    color: root.th.pick("#FAFAFA", "#1F1F1F", "#000000")
                                 }
                                 Text {
                                     visible: rep.important
@@ -1309,8 +1315,8 @@ Item {
                                     verticalAlignment: Text.AlignVCenter
                                     textFormat: Text.PlainText
                                     text: rep.modelData.importance === "urgent" ? qsTr("Urgent").toUpperCase() : qsTr("IMPORTANT")
-                                    font.family: theme.font; font.pixelSize: theme.small; font.weight: Font.Bold
-                                    color: theme.pick("#DA3B01", "#E9835E", "#FFFFFF")
+                                    font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.Bold
+                                    color: root.th.pick("#DA3B01", "#E9835E", "#FFFFFF")
                                     Accessible.role: Accessible.StaticText
                                     Accessible.name: rep.modelData.importance === "urgent" ? qsTr("Urgent message.") : qsTr("Important message.")
                                 }
@@ -1318,8 +1324,8 @@ Item {
                                     visible: rep.important
                                     x: card.width - 12; y: -2; z: 3
                                     width: 24; height: 24; radius: 12
-                                    color: theme.hc("#D13438", "#FFFFFF")
-                                    FluentIcon { anchors.centerIn: parent; name: rep.modelData.importance === "urgent" ? "alert-urgent-20-filled" : "important-20-filled"; size: 16; color: theme.hc("#FFFFFF", "#000000") }
+                                    color: root.th.hc("#D13438", "#FFFFFF")
+                                    FluentIcon { anchors.centerIn: parent; name: rep.modelData.importance === "urgent" ? "alert-urgent-20-filled" : "important-20-filled"; size: 16; color: root.th.hc("#FFFFFF", "#000000") }
                                     Accessible.name: qsTr("Important badge")
                                 }
                                 // A reply's indicator bar: 4 x 20 beside its avatar.
@@ -1339,22 +1345,22 @@ Item {
                                 Row {
                                     visible: rep.groupedStatus && !rep.editing
                                     x: 50; y: 1.4; spacing: 8
-                                    Text { visible: rep.groupedEdited; text: qsTr("Edited"); font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary }
+                                    Text { visible: rep.groupedEdited; text: qsTr("Edited"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
                                     MessageStatusIcons { y: -1; message: rep.modelData }
                                 }
                                 Text {
                                     visible: !rep.editing && !rep.grouped && !rep.tomb
                                     x: 50; y: root.compact ? 0 : 1.4
                                     textFormat: Text.PlainText
-                                    text: rep.modelData.sender; font.family: theme.font; font.pixelSize: theme.small; color: theme.text
+                                    text: rep.modelData.sender; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text
                                     HoverHandler { enabled: (rep.modelData.sender_mri || "").indexOf("8:orgid:") === 0; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { enabled: (rep.modelData.sender_mri || "").indexOf("8:orgid:") === 0; onTapped: backend.requestProfile(rep.modelData.sender_mri, rep.modelData.sender || "", "") }
+                                    TapHandler { enabled: (rep.modelData.sender_mri || "").indexOf("8:orgid:") === 0; onTapped: Backends.core.requestProfile(rep.modelData.sender_mri, rep.modelData.sender || "", "") }
                                     Row {
                                         x: root.compact ? 0 : parent.implicitWidth + 8; y: root.compact ? 17.1 : 0
                                         spacing: 8
                                         // (A scheduled one: when it goes.)
-                                        Text { textFormat: Text.PlainText; text: rep.modelData.scheduled_at ? qsTr("Sending on %1 at %2").arg(theme.fmtDate(new Date(rep.modelData.scheduled_at), "dddd, MMM d")).arg(theme.time(new Date(rep.modelData.scheduled_at))) : root.conversationStamp(rep.modelData.time); font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary }
-                                        Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary }
+                                        Text { textFormat: Text.PlainText; text: rep.modelData.scheduled_at ? qsTr("Sending on %1 at %2").arg(root.th.fmtDate(new Date(rep.modelData.scheduled_at), "dddd, MMM d")).arg(root.th.time(new Date(rep.modelData.scheduled_at))) : root.conversationStamp(rep.modelData.time); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
+                                        Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
                                         MessageStatusIcons { y: -1; message: rep.modelData }
                                     }
                                 }
@@ -1363,7 +1369,7 @@ Item {
                                 Item {
                                     id: repBody
                                     readonly property real contentH: repText.height + (repCards.shown ? repCards.height : 0)
-                                    readonly property real limit: seeMore.cutAt(rep.modelData, true, repText.picRanges)
+                                    readonly property real limit: root.seeMore.cutAt(rep.modelData, true, repText.picRanges)
                                     readonly property bool cut: limit > 0 && contentH > limit
                                     readonly property bool open: root.seeMoreOpen[rep.modelData.id] === true
                                     readonly property real full: contentH
@@ -1469,7 +1475,7 @@ Item {
                     width: card.width
                     readonly property var box: card.open ? root.replyBoxes[card.modelData.id] || null : null
                     height: !visible ? 0 : box ? 6.67 + box.height : 47
-                    Rectangle { width: parent.width; height: 1; color: theme.dividerSoft }
+                    Rectangle { width: parent.width; height: 1; color: root.th.dividerSoft }
                     Avatar {
                         id: replyAvatar
                         x: 18
@@ -1481,8 +1487,8 @@ Item {
                         visible: !card.open
                         x: 50; anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Reply in thread")
-                        font.family: theme.font; font.pixelSize: theme.base
-                        color: theme.textSecondary
+                        font.family: root.th.font; font.pixelSize: root.th.base
+                        color: root.th.textSecondary
                     }
                     MouseArea {
                         visible: !card.open
@@ -1549,25 +1555,25 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             width: 256; height: 256
             sourceSize: Qt.size(512, 512)
-            source: visible ? "../assets/illustrations/channel-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard.svg" : ""
+            source: visible ? "../assets/illustrations/channel-" + (root.th.dark || root.th.highContrast ? "d" : "l") + "-standard.svg" : ""
             Accessible.role: Accessible.Graphic
             Accessible.name: root.welcome.title
         }
         Text {
             width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
             text: root.welcome.title; textFormat: Text.PlainText
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
+            font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold
             lineHeight: 24; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
         Text {
             width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
             text: root.welcome.description; textFormat: Text.PlainText
-            font.family: theme.font; font.pixelSize: 14
+            font.family: root.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
     }
     /// The harness: each post's and shown reply's author with the presence
@@ -1594,18 +1600,18 @@ Item {
                 visible: !root.posting
                 x: list.cardX; y: 15
                 width: list.cardW; height: 108
-                depth: 4; radius: 6; color: theme.surface
-                Avatar { x: 16; y: 12; size: 32; name: root.myName; photoId: backend.userMri || ""; presence: root.myPresence }
+                depth: 4; radius: 6; color: root.th.surface
+                Avatar { x: 16; y: 12; size: 32; name: root.myName; photoId: Backends.core.userMri || ""; presence: root.myPresence }
                 Rectangle {
                     id: hcFill2
                     x: 46; y: 12; width: parent.width - 74 - (root.draftText !== "" ? 24 : 0); height: 31.3; radius: 4
-                    color: startHover.hovered ? theme.rowHover : "transparent"
+                    color: startHover.hovered ? root.th.rowHover : "transparent"
                     Text {
                         visible: root.draftText === ""
                         x: 12.7; anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Post in channel")
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                        color: theme.onFill(hcFill2, theme.textStrong)
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                        color: root.th.onFill(hcFill2, root.th.textStrong)
                     }
                     // A saved draft: its text and "Continue your draft", as
                     // the bottom card shows them (new posts at the top too).
@@ -1651,11 +1657,11 @@ Item {
                 Rectangle {
                     id: hcFill3
                     x: 12; y: 68; width: 96; height: 30; radius: 4
-                    color: postTypeHover.hovered ? theme.rowHover : theme.pick("#EBEBEB", "#3D3D3D", "#000000")
+                    color: postTypeHover.hovered ? root.th.rowHover : root.th.pick("#EBEBEB", "#3D3D3D", "#000000")
                     Row {
                         anchors.centerIn: parent; spacing: 6
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: postTypeHover.hovered ? "channel-20-filled" : "channel-20"; color: theme.onFill(hcFill3, theme.brandForeground1) }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Post"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, theme.brandForeground1) }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: postTypeHover.hovered ? "channel-20-filled" : "channel-20"; color: root.th.onFill(hcFill3, root.th.brandForeground1) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Post"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.th.brandForeground1) }
                     }
                     HoverHandler { id: postTypeHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.startPost() }
@@ -1665,11 +1671,11 @@ Item {
                 Rectangle {
                     id: hcFill4
                     x: 123.5; y: 68; width: 147.5; height: 30; radius: 4
-                    color: annTypeHover.hovered ? theme.rowHover : theme.surface
+                    color: annTypeHover.hovered ? root.th.rowHover : root.th.surface
                     Row {
                         anchors.centerIn: parent; spacing: 6
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: annTypeHover.hovered ? "fmt-announcement-filled" : "fmt-announcement"; color: theme.onFill(hcFill4, annTypeHover.hovered ? theme.brand : theme.text) }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Announcement"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, theme.text) }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: annTypeHover.hovered ? "fmt-announcement-filled" : "fmt-announcement"; color: root.th.onFill(hcFill4, annTypeHover.hovered ? root.th.brand : root.th.text) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Announcement"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, root.th.text) }
                     }
                     HoverHandler { id: annTypeHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.startAnnouncement() }
@@ -1743,13 +1749,13 @@ Item {
         visible: !root.posting && !root.newestAtTop && !root.selecting && root.draftText === ""
         x: root.compact ? 30 : root.windowed ? root.footerX + 88 : (root.width - list.cardW) / 2
         anchors.bottom: parent.bottom; anchors.bottomMargin: 25
-        width: pbRow.implicitWidth + 32; height: 32; radius: theme.radius
-        color: pbh.hovered ? theme.brandHover : theme.brandFill
+        width: pbRow.implicitWidth + 32; height: 32; radius: root.th.radius
+        color: pbh.hovered ? root.th.brandHover : root.th.brandFill
         Row {
             id: pbRow
             anchors.centerIn: parent; spacing: 8
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "compose-20"; size: 20; color: theme.onFill(postButton, "white") }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Post in channel"); color: theme.onFill(postButton, "white"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "compose-20"; size: 20; color: root.th.onFill(postButton, "white") }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Post in channel"); color: root.th.onFill(postButton, "white"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold }
         }
         HoverHandler { id: pbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.startPost() }
@@ -1780,9 +1786,9 @@ Item {
             deliveryOptions: !scheduledReply
             urgentOffered: false
             onSubmit: {
-                if (scheduledReply) chatBackend.editScheduled(message.draft_id, message.client_message_id || "", formattedText(), JSON.stringify(mediaInUse()), String(Math.round(scheduleAt)), quote ? JSON.stringify(quote) : "", editExtras())
+                if (scheduledReply) Backends.chat.editScheduled(message.draft_id, message.client_message_id || "", formattedText(), JSON.stringify(mediaInUse()), String(Math.round(scheduleAt)), quote ? JSON.stringify(quote) : "", editExtras())
                 else {
-                    chatBackend.editMessageWith(message.id, formattedText(), quote ? JSON.stringify(quote) : "", JSON.stringify(mediaInUse()), editExtras())
+                    Backends.chat.editMessageWith(message.id, formattedText(), quote ? JSON.stringify(quote) : "", JSON.stringify(mediaInUse()), editExtras())
                     editSent()
                 }
                 root.host.editingId = ""
@@ -1813,7 +1819,7 @@ Item {
             editTeamId: root.host ? root.host.teamId : ""
             editTeamName: root.host ? root.host.teamName : ""
             onSubmit: {
-                chatBackend.editMessageWith(message.id, formattedText(), "", JSON.stringify(mediaInUse()), editExtras())
+                Backends.chat.editMessageWith(message.id, formattedText(), "", JSON.stringify(mediaInUse()), editExtras())
                 editSent()
                 root.host.editingId = ""
             }
@@ -1821,7 +1827,7 @@ Item {
             onCancelled: { root.host.dropClipFor(pbox); root.host.editingId = "" }
         }
     }
-    function escapeForTest(t) { return theme.esc(t) }
+    function escapeForTest(t) { return root.th.esc(t) }
     function highlight(m) { return root.host ? root.host.highlight(m) : null }
     function conversationStamp(t) { return root.host ? root.host.conversationStamp(t) : "" }
 }

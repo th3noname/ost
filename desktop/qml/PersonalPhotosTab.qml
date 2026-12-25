@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // A personal account's chat Photos tab, as Teams free draws it (measured
@@ -15,6 +16,8 @@ import QtQuick.Controls.Basic
 // added to chat automatically show up here." (14/20).
 Item {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property string chatId: ""
     property var dayLabel: t => t
     signal openImage(var list, int index, var message)
@@ -33,7 +36,7 @@ Item {
     function loadMore() {
         if (!chatId || loading || !more) return
         loading = true
-        filesBackend.driveAction(tag + "personal_photos", "{}", JSON.stringify({ chat: chatId, base: pageBase }))
+        Backends.files.driveAction(tag + "personal_photos", "{}", JSON.stringify({ chat: chatId, base: pageBase }))
     }
     // Where the next page starts (the search counts messages).
     property int pageBase: 0
@@ -48,12 +51,12 @@ Item {
     // The new pictures found so far, page by page, until a page reaches
     // pictures already shown.
     property var incoming: []
-    function askNew(base) { filesBackend.driveAction(root.tag + "personal_photos_new", "{}", JSON.stringify({ chat: root.chatId, base: base })) }
+    function askNew(base) { Backends.files.driveAction(root.tag + "personal_photos_new", "{}", JSON.stringify({ chat: root.chatId, base: base })) }
     function reset() { photos = []; more = true; loaded = false; pageBase = 0; thumbs = ({}); loadMore() }
     onChatIdChanged: reset()
     Component.onCompleted: loadMore()
     function askThumbs(list) {
-        for (const p of list) filesBackend.driveAction(tag + "personal_thumb", "{}", JSON.stringify({ url: p.preview_url, thumb: "1" }))
+        for (const p of list) Backends.files.driveAction(tag + "personal_thumb", "{}", JSON.stringify({ url: p.preview_url, thumb: "1" }))
     }
     // The clicked picture and the others of its message, loaded before the
     // viewer opens so Left / Right reach them all.
@@ -64,7 +67,7 @@ Item {
         const w = {}
         for (const x of need) {
             w[x.preview_url] = true
-            filesBackend.driveAction(tag + encodeURIComponent(x.preview_url) + ":personal_full", "{}", JSON.stringify({ url: x.preview_url, thumb: "0" }))
+            Backends.files.driveAction(tag + encodeURIComponent(x.preview_url) + ":personal_full", "{}", JSON.stringify({ url: x.preview_url, thumb: "0" }))
         }
         waiting = w
     }
@@ -81,7 +84,7 @@ Item {
         root.openImage(list, Math.max(0, same.indexOf(p)), { sender: p.sender, time: p.time, id: p.message_id })
     }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, error) {
             if (!op.startsWith(root.tag)) return
             const rest = op.slice(root.tag.length)
@@ -136,7 +139,7 @@ Item {
     }
     function stateForTest() { return { loaded: loaded, more: more, photos: photos.map(p => ({ name: p.name, day: root.dayLabel(p.time), thumb: !!thumbs[p.preview_url] })) } }
 
-    Rectangle { anchors.fill: parent; color: theme.surface }
+    Rectangle { anchors.fill: parent; color: root.th.surface }
 
     // Day groups: [{ day, items }].
     readonly property var groups: {
@@ -166,7 +169,7 @@ Item {
                     required property var modelData
                     width: groupsCol.width
                     spacing: 12
-                    Text { x: 3; textFormat: Text.PlainText; text: group.modelData.day; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { x: 3; textFormat: Text.PlainText; text: group.modelData.day; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                     Flow {
                         width: parent.width
                         spacing: 4
@@ -176,7 +179,7 @@ Item {
                                 id: tile
                                 required property var modelData
                                 width: 240; height: 200
-                                color: theme.pick("#F0F0F0", "#292929", "#000000")
+                                color: root.th.pick("#F0F0F0", "#292929", "#000000")
                                 clip: true
                                 Image {
                                     anchors.fill: parent
@@ -201,14 +204,14 @@ Item {
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
             width: 256; height: 256
-            source: { backend.emoticonsVersion; return backend.picture("https://tflteams.public.onecdn.static.microsoft/evergreen-assets/illustrations/v2/photos-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard.svg") }
+            source: { Backends.core.emoticonsVersion; return Backends.core.picture("https://tflteams.public.onecdn.static.microsoft/evergreen-assets/illustrations/v2/photos-" + (root.th.dark || root.th.highContrast ? "d" : "l") + "-standard.svg") }
             sourceSize: Qt.size(256, 256)
             asynchronous: true
         }
         Item { width: 1; height: 12 }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("No photos shared in the chat"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("No photos shared in the chat"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
         Item { width: 1; height: 8 }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Photos added to chat automatically show up here."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Photos added to chat automatically show up here."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
     }
     BusyIndicator { anchors.centerIn: parent; running: root.loading && !root.loaded; visible: running }
 }

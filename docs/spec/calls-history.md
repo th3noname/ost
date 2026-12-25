@@ -77,10 +77,10 @@ Teams on the web 26304 (ost-test3, 2026-12-09): the dial box takes each person p
 ### A call with a phone number
 
 The call log names the person by a `4:` MRI (`targetParticipant`
-`{"id": "4:+18056971662", "displayName": null}`). Teams treats the person
+`{"id": "4:+18055550100", "displayName": null}`). Teams treats the person
 as PSTN (`isPstn`), with trust level UNFAMILIAR, reason PSTN.
 
-- **Name.** The number as Teams shows a number it holds: "+1 805-697-1662"
+- **Name.** The number as Teams shows a number it holds: "+1 805-555-0100"
   for a North American number, else the number as given
   (`phone_audio::phone_display`). A caller-ID name in the log is kept.
 - **Picture.** Teams' picture for a number: the Person 20 glyph, white, on
@@ -89,7 +89,7 @@ as PSTN (`isPstn`), with trust level UNFAMILIAR, reason PSTN.
   -6 -6 32 32).
 - **Trust indicator.** The filled person-warning 16 glyph
   (`people-error-16-filled`) in NeutralForeground3, 4 after the name and
-  centred on it. The row's accessible name reads "+1 805-697-1662 External
+  centred on it. The row's accessible name reads "+1 805-555-0100 External
   unfamiliar, Outgoing, …".
 - **Call** on hover only with PSTN calling (Teams' `isPstnCallingAllowed`).
   Call and Call back dial the number as the dial pad does
@@ -112,7 +112,7 @@ So a phone number's menu is Call back | Remove from view | Add to speed dial
 | Add contact | Block | Report call.
 
 Add contact on a phone number opens the Add contact form with the number
-in Phone ("+1 805-697-1662"), as Teams' contact editor does.
+in Phone ("+1 805-555-0100"), as Teams' contact editor does.
 
 Block and Unblock change Teams' block list, the same one as Settings ▸
 Privacy ▸ Blocked contacts: `POST {mt}/beta/userSettings/blocklist/manage`

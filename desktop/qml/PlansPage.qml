@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
+import com.ost.desktop
 // Settings ▸ Plans and upgrades for a personal account, as Teams for
 // personal use shows it to a free account (Teams desktop 26304 with OST
 // Personal 2 and teams.live.com with OST Personal 1, 2026-11-28): Teams'
@@ -40,7 +41,7 @@ Item {
     Image {
         id: banner
         width: parent.width; height: width * 225 / 962
-        source: { backend.emoticonsVersion; return backend.picture(root.cdn + "plans/M365Banner.png") }
+        source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + "plans/M365Banner.png") }
         fillMode: Image.PreserveAspectCrop; asynchronous: true
         Rectangle { anchors.fill: parent; visible: parent.status !== Image.Ready; color: root.th.pick("#F5EFE6", "#292929", "#000000") }
     }
@@ -58,7 +59,7 @@ Item {
             radius: 12
             // (only the right corners rounded)
             Rectangle { visible: !root.narrow; width: 12; height: parent.height; color: parent.color }
-            Image { x: (parent.width - 48) / 2; y: 16; width: 48; height: 48; sourceSize: Qt.size(96, 96); source: { backend.emoticonsVersion; return backend.picture(root.cdn + "plans/Teams2Icon_48.svg") }
+            Image { x: (parent.width - 48) / 2; y: 16; width: 48; height: 48; sourceSize: Qt.size(96, 96); source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + "plans/Teams2Icon_48.svg") }
                 asynchronous: true }
             Text { y: 80; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Your free benefits"); font.family: root.th.font; font.pixelSize: 16; font.bold: true; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: root.th.text }
             Column {
@@ -84,7 +85,7 @@ Item {
             id: planCard
             width: 359; height: 554
             depth: 8; radius: 12; color: root.th.surface
-            Image { x: (parent.width - 48) / 2; y: 30; width: 48; height: 48; sourceSize: Qt.size(96, 96); source: { backend.emoticonsVersion; return backend.picture(root.cdn + "plans/MicrosoftSVG.svg") }
+            Image { x: (parent.width - 48) / 2; y: 30; width: 48; height: 48; sourceSize: Qt.size(96, 96); source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + "plans/MicrosoftSVG.svg") }
                 asynchronous: true }
             Text { y: 94; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Microsoft 365 plan"); font.family: root.th.font; font.pixelSize: 16; font.bold: true; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: root.th.text }
             Column {
@@ -101,7 +102,7 @@ Item {
                         id: benefitRow
                         required property var modelData
                         spacing: 5; height: 20
-                        Image { width: 20; height: 20; sourceSize: Qt.size(40, 40); source: { backend.emoticonsVersion; return backend.picture(root.cdn + benefitRow.modelData.icon) }
+                        Image { width: 20; height: 20; sourceSize: Qt.size(40, 40); source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + benefitRow.modelData.icon) }
                             asynchronous: true }
                         Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: benefitRow.modelData.text; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                     }

@@ -17,6 +17,8 @@ import QtQuick
 // hours and the time); the full card's is 772.7 wide (89.3 tall).
 Rectangle {
     id: box
+    /// The window's theme, typed: read it as box.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// The full card's (14/19 first line) or the compact card's (12/16).
     property bool large: false
     property string presence: ""
@@ -32,7 +34,7 @@ Rectangle {
     height: 0.67 + 8 + headerH + extras.height + (localTime ? 8 + 1 + 8 + 20 : 0) + 8 + 0.67
     radius: 4
     color: "transparent"
-    border.width: 0.67; border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+    border.width: 0.67; border.color: box.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
 
     PresenceBadge { x: 12.67; y: 10.67; total: 16; presence: box.presence || "Offline" }
     Column {
@@ -42,18 +44,18 @@ Rectangle {
             width: parent.width; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: box.line
-            font.family: theme.font; font.pixelSize: box.large ? 14 : 12; font.weight: Font.DemiBold
+            font.family: box.th.font; font.pixelSize: box.large ? 14 : 12; font.weight: Font.DemiBold
             lineHeight: box.large ? 19 : 16; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: box.th.text
         }
         Text {
             visible: !!box.workHours
             width: parent.width; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: box.workHours
-            font.family: theme.font; font.pixelSize: 12
+            font.family: box.th.font; font.pixelSize: 12
             lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: box.th.text
         }
     }
     Column {
@@ -63,31 +65,31 @@ Rectangle {
         Item {
             visible: !!box.note
             width: parent.width; height: noteText.height + 8
-            FluentIcon { x: 10.67; y: 8; name: "status-20"; size: 20; color: theme.textStrong }
-            Text { id: noteText; x: 42.67; y: 10; width: parent.width - 60; wrapMode: Text.Wrap; textFormat: Text.StyledText; text: box.noteHtml || theme.esc(box.note); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+            FluentIcon { x: 10.67; y: 8; name: "status-20"; size: 20; color: box.th.textStrong }
+            Text { id: noteText; x: 42.67; y: 10; width: parent.width - 60; wrapMode: Text.Wrap; textFormat: Text.StyledText; text: box.noteHtml || box.th.esc(box.note); font.family: box.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: box.th.text }
         }
         Item {
             visible: box.workLocation === "Office" || box.workLocation === "Remote"
             width: parent.width; height: 28
-            FluentIcon { x: 10.67; y: 8; name: box.workLocation === "Office" ? "building-20" : "home-20"; size: 20; color: theme.textStrong }
-            Text { x: 42.67; y: 10; text: box.workLocation === "Office" ? qsTr("In the office") : qsTr("Working remotely"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+            FluentIcon { x: 10.67; y: 8; name: box.workLocation === "Office" ? "building-20" : "home-20"; size: 20; color: box.th.textStrong }
+            Text { x: 42.67; y: 10; text: box.workLocation === "Office" ? qsTr("In the office") : qsTr("Working remotely"); font.family: box.th.font; font.pixelSize: 12; color: box.th.text }
         }
     }
     Rectangle {
         visible: !!box.localTime
         x: 10.67; y: extras.y + extras.height + 8; width: box.width - 21.33; height: 1
-        color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+        color: box.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
     }
     Item {
         visible: !!box.localTime
         y: extras.y + extras.height + 17; width: box.width; height: 20
-        FluentIcon { x: 10.67; anchors.verticalCenter: parent.verticalCenter; name: "clock-20"; size: 20; color: theme.textStrong }
+        FluentIcon { x: 10.67; anchors.verticalCenter: parent.verticalCenter; name: "clock-20"; size: 20; color: box.th.textStrong }
         Text {
             x: 42.67; width: parent.width - x - 10.67; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: box.localTime
-            font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            font.family: box.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+            color: box.th.text
         }
     }
     Accessible.role: Accessible.Grouping

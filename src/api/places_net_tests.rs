@@ -173,7 +173,7 @@ async fn reporting_a_network_checks_you_in() {
         json!({"placeId": "p1", "name": "OST Test Building"}),
     );
     let at = crate::clock::parse_instant("2026-11-20T17:00:00Z").unwrap();
-    let body = network_body("f4:92:bf:00:00:01", Some("Office"), at);
+    let body = network_body("00:00:5e:00:53:02", Some("Office"), at);
     let got = report_network(&client, "ep-1", &body).await.unwrap();
     assert_eq!(
         got,

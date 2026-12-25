@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 
 // A channel post's or reply's files, as Teams' posts list and post view
@@ -46,7 +47,7 @@ Item {
     height: implicitHeight
     property int thumbsRev: 0
     Connections {
-        target: backend
+        target: Backends.core
         function onThumbnailReady(url) { root.thumbsRev++ }
     }
 
@@ -71,7 +72,7 @@ Item {
                     file: cell.modelData
                     thumbnail: {
                         root.thumbsRev
-                        return backend.fileThumbnail(cell.modelData.object_url || "")
+                        return Backends.core.fileThumbnail(cell.modelData.object_url || "")
                     }
                     onOpenRequested: root.open(cell.modelData)
                     onShareRequested: menu.act(cell.modelData, "Share")
@@ -83,7 +84,7 @@ Item {
 
     function open(file) {
         if (root.canOpenInViewer) root.openFileRequested(file)
-        else backend.openExternal(file.share_url || file.object_url)
+        else Backends.core.openExternal(file.share_url || file.object_url)
     }
     FileCardMenu { id: menu }
 

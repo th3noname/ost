@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtWebEngine
+import com.ost.desktop
 import "pinned_nav.mjs" as PinnedNav
 
 // Teams' intelligent recap of a meeting, which its recap card opens in a
@@ -60,7 +61,7 @@ Window {
     property var mentions: null
     /// AI summary's notes and tasks ({notes, tasks}); null until loaded.
     property var aiNotes: null
-    function loadAiNotes() { backend.eventsRequest("recapAINotes", tag + "ainotes", JSON.stringify({ recap: win.recap })) }
+    function loadAiNotes() { Backends.core.eventsRequest("recapAINotes", tag + "ainotes", JSON.stringify({ recap: win.recap })) }
     /// Your Custom summary templates ({id, name}, newest first); null
     /// until they've come.
     property var templates: null
@@ -90,9 +91,9 @@ Window {
     property var audioPlayer: null
     Component.onCompleted: {
         win.openRecap()
-        if (win.recap.item_id) backend.eventsRequest("recapExtras", tag + "extras", JSON.stringify({ recap: win.recap }))
+        if (win.recap.item_id) Backends.core.eventsRequest("recapExtras", tag + "extras", JSON.stringify({ recap: win.recap }))
     }
-    function openRecap() { backend.eventsRequest("recapOpen", tag + "open", JSON.stringify({ recap: win.recap })) }
+    function openRecap() { Backends.core.eventsRequest("recapOpen", tag + "open", JSON.stringify({ recap: win.recap })) }
     /// The meeting's masking changed (TASK-0642, Codex): what was loaded
     /// (the transcript with its speakers, Mentions, the AI notes) goes and
     /// the recap loads again, through the masking as it is now.
@@ -120,7 +121,7 @@ Window {
         }
         audioPlayer.state_ = "generating"
         audioPlayer.show(); audioPlayer.raise()
-        backend.eventsRequest("recapAudio", tag + "audio", JSON.stringify({ recap: win.recap }))
+        Backends.core.eventsRequest("recapAudio", tag + "audio", JSON.stringify({ recap: win.recap }))
         console.info("RECAP audio requested")
     }
     Component { id: audioPlayerComponent; AudioRecapPlayer {} }
@@ -132,7 +133,7 @@ Window {
         win.destroy()
     }
     onRightPillChanged: {
-        if (rightPill === "Mentions" && mentions === null) backend.eventsRequest("recapMentions", tag + "mentions", JSON.stringify({ recap: win.recap }))
+        if (rightPill === "Mentions" && mentions === null) Backends.core.eventsRequest("recapMentions", tag + "mentions", JSON.stringify({ recap: win.recap }))
         if (rightPill === "CustomSummary" && templates === null) loadTemplates()
         if (rightPill === "AINotes" && aiNotes === null && !loading) loadAiNotes()
     }
@@ -141,14 +142,14 @@ Window {
     // device-local setting.
     readonly property string memoryKey: "recapCustomSummaryTemplates"
     function remembered() {
-        try { return (JSON.parse(settingsBackend.setting(memoryKey) || "{}") || {})[recap.thread_id || ""] || null } catch (e) { return null }
+        try { return (JSON.parse(Backends.settings.setting(memoryKey) || "{}") || {})[recap.thread_id || ""] || null } catch (e) { return null }
     }
     function remember(v) {
         let m = {}
-        try { m = JSON.parse(settingsBackend.setting(memoryKey) || "{}") || {} } catch (e) {}
+        try { m = JSON.parse(Backends.settings.setting(memoryKey) || "{}") || {} } catch (e) {}
         if (v) m[recap.thread_id || ""] = v
         else delete m[recap.thread_id || ""]
-        settingsBackend.setSetting(memoryKey, JSON.stringify(m))
+        Backends.settings.setSetting(memoryKey, JSON.stringify(m))
     }
     readonly property var builtInKeys: hideProjectUpdate ? ["SpeakersBasedRecap", "ExecutiveSummary"] : ["SpeakersBasedRecap", "ExecutiveSummary", "ProjectSummary"]
     /// Pick a template (a card, or a template just saved): remembered, and
@@ -159,23 +160,23 @@ Window {
     }
     function summarize(key, odb) {
         summaryKey = key; summaryOdb = !!odb; summaryText = ""; summaryState = "generating"
-        backend.eventsRequest("recapSummary", tag + "summary", JSON.stringify(odb ? { recap: win.recap, templateId: key } : { recap: win.recap, key: key }))
+        Backends.core.eventsRequest("recapSummary", tag + "summary", JSON.stringify(odb ? { recap: win.recap, templateId: key } : { recap: win.recap, key: key }))
     }
-    function loadTemplates() { backend.eventsRequest("recapTemplates", tag + "templates", "{}") }
+    function loadTemplates() { Backends.core.eventsRequest("recapTemplates", tag + "templates", "{}") }
     // A template's menu: Edit, Share (copy its text), Rename, Delete.
     function templateAction(action, id, name) {
         console.info("RECAP template", action, id)
         if (action === "edit") templateEditor.openEdit(id, name, win.templates || [])
-        else if (action === "share") backend.eventsRequest("recapTemplateContent", tag + "share", JSON.stringify({ id: id }))
+        else if (action === "share") Backends.core.eventsRequest("recapTemplateContent", tag + "share", JSON.stringify({ id: id }))
         else if (action === "rename") { renameDialog.renaming = id; renameDialog.openFor(name, win.templates || []) }
-        else if (action === "delete") backend.eventsRequest("recapTemplateDelete", tag + "delete:" + id, JSON.stringify({ id: id }))
+        else if (action === "delete") Backends.core.eventsRequest("recapTemplateDelete", tag + "delete:" + id, JSON.stringify({ id: id }))
     }
     function toggleCopilot() {
         copilotOpen = !copilotOpen
-        if (copilotOpen && !copilotLaunch) backend.eventsRequest("recapCopilot", tag + "copilot", JSON.stringify({ recap: win.recap, theme: win.hostTheme }))
+        if (copilotOpen && !copilotLaunch) Backends.core.eventsRequest("recapCopilot", tag + "copilot", JSON.stringify({ recap: win.recap, theme: win.hostTheme }))
     }
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id.indexOf(win.tag) !== 0) return
             let v = {}
@@ -190,12 +191,12 @@ Window {
                 if (v.notesUrl && !win.notesUrl) { win.notesUrl = v.notesUrl; win.notesState = "ready" }
                 // The file is known now (a transcript-only recap's comes
                 // from the meeting's artifacts).
-                if (!win.extras && win.recap.item_id) backend.eventsRequest("recapExtras", win.tag + "extras", JSON.stringify({ recap: win.recap }))
+                if (!win.extras && win.recap.item_id) Backends.core.eventsRequest("recapExtras", win.tag + "extras", JSON.stringify({ recap: win.recap }))
                 if (win.rightPill === "AINotes" && win.aiNotes === null) win.loadAiNotes()
                 // (Opened on Mentions from Meeting Recaps' Home.)
-                if (win.rightPill === "Mentions" && win.mentions === null) backend.eventsRequest("recapMentions", win.tag + "mentions", JSON.stringify({ recap: win.recap }))
+                if (win.rightPill === "Mentions" && win.mentions === null) Backends.core.eventsRequest("recapMentions", win.tag + "mentions", JSON.stringify({ recap: win.recap }))
                 if (win.findAttendance && !win.hasAttendance && win.recap.thread_id && win.recap.organizer_id)
-                    backend.eventsRequest("recapAttendance", win.tag + "attendance", JSON.stringify({ thread: win.recap.thread_id, organizer: win.recap.organizer_id }))
+                    Backends.core.eventsRequest("recapAttendance", win.tag + "attendance", JSON.stringify({ thread: win.recap.thread_id, organizer: win.recap.organizer_id }))
                 console.info("RECAP open", !!v.player, (v.transcript || []).length, v.recap ? v.recap.thread_id : "")
             } else if (what === "attendance") {
                 win.hasAttendance = (v.reports || 0) > 0
@@ -225,7 +226,7 @@ Window {
                 }
             } else if (what === "share") {
                 // Share: the template's text copied (Teams' toast either way).
-                if (v.content) { backend.copyText(v.content); win.lastShared = v.content }
+                if (v.content) { Backends.core.copyText(v.content); win.lastShared = v.content }
                 win.toast({ text: v.content ? qsTr("Prompt copied") : qsTr("Failed to copy. Please try again."), intent: v.content ? "success" : "error" })
                 console.info("RECAP template shared", v.error || "", (v.content || "").length)
             } else if (what.indexOf("rename:") === 0) {
@@ -256,7 +257,7 @@ Window {
                 win.copilotLaunch = v.error ? null : v
                 console.info("RECAP copilot", v.error || "ready")
             } else if (what === "expiry") {
-                if (!v.error) backend.eventsRequest("recapExtras", win.tag + "extras", JSON.stringify({ recap: win.recap }))
+                if (!v.error) Backends.core.eventsRequest("recapExtras", win.tag + "extras", JSON.stringify({ recap: win.recap }))
                 win.toast({ text: v.error ? qsTr("Failed to update expiration date. Please try again.") : qsTr("Expiration date updated successfully."), intent: v.error ? "error" : "success" })
             }
         }
@@ -306,7 +307,7 @@ Window {
             BandButton { icon: "share-20"; label: qsTr("Share"); onClicked: shareMenu.popup(this, 0, height + 4) }
             // Teams' "Open in Clipchamp" (MeetingRecap.enableOpenInClipchamp's
             // label for Watch in browser): the recording's web page.
-            BandButton { visible: !!win.extras && !!win.extras.clipchamp; icon: "open-20"; label: qsTr("Open in Clipchamp"); onClicked: backend.openExternal(win.extras.clipchamp) }
+            BandButton { visible: !!win.extras && !!win.extras.clipchamp; icon: "open-20"; label: qsTr("Open in Clipchamp"); onClicked: Backends.core.openExternal(win.extras.clipchamp) }
             // Copilot (licensed users): the Copilot pane over the right side.
             BandButton {
                 visible: !!win.extras && win.extras.copilot
@@ -348,14 +349,14 @@ Window {
                     url: win.data_ && win.data_.player ? win.data_.player : ""
                     settings.javascriptCanOpenWindows: false
                     settings.localContentCanAccessRemoteUrls: false
-                    onNewWindowRequested: req => { const u = req.requestedUrl.toString(); if (u.indexOf("https://") === 0) backend.openExternal(u) }
+                    onNewWindowRequested: req => { const u = req.requestedUrl.toString(); if (u.indexOf("https://") === 0) Backends.core.openExternal(u) }
                     // The player stays on its own site (pinned_nav.mjs); a
                     // link off it opens in the browser.
                     onNavigationRequested: req => {
                         const u = req.url.toString()
                         if (PinnedNav.navigation(u, req.isMainFrame, PinnedNav.originOf(win.data_ && win.data_.player || "")) !== "reject") return
                         req.reject()
-                        if (req.isMainFrame && req.navigationType === WebEngineNavigationRequest.LinkClickedNavigation && u.indexOf("https://") === 0) backend.openExternal(u)
+                        if (req.isMainFrame && req.navigationType === WebEngineNavigationRequest.LinkClickedNavigation && u.indexOf("https://") === 0) Backends.core.openExternal(u)
                     }
                     Component.onCompleted: profile = webAppsProfile.shared()
                 }
@@ -393,10 +394,10 @@ Window {
                         days >= 0 && win.extras.file.canEdit ? [{ key: "expiry", icon: "clock-20",
                             label: qsTr("Expires in %n days", "", days),
                             submenu: [{ label: qsTr("Extend by 60 days"), key: "extend" }, { label: qsTr("Remove expiration"), key: "remove" }] }] : [])
-                    onPicked: i => { if (items[i].key === "download") filesBackend.driveDownload(JSON.stringify({ id: win.recap.item_id, drive_id: win.recap.drive_id, name: win.extras.file.name || "" })) }
+                    onPicked: i => { if (items[i].key === "download") Backends.files.driveDownload(JSON.stringify({ id: win.recap.item_id, drive_id: win.recap.drive_id, name: win.extras.file.name || "" })) }
                     onSubPicked: (i, j) => {
                         const k = items[i].submenu[j].key
-                        backend.eventsRequest("recapExpiry", win.tag + "expiry", JSON.stringify(k === "remove"
+                        Backends.core.eventsRequest("recapExpiry", win.tag + "expiry", JSON.stringify(k === "remove"
                             ? { site: win.extras.file.site, path: win.extras.file.path, remove: true }
                             : { site: win.extras.file.site, path: win.extras.file.path, expiration: win.extras.file.expiration }))
                     }
@@ -434,7 +435,7 @@ Window {
                           + " <a href=\"https://support.microsoft.com/office/meeting-recap-in-microsoft-teams-c2e3a0fe-504f-4b2c-bf85-504938f110ef\" style=\"color:" + win.th.brandForeground1 + "; text-decoration:none\">" + qsTr("Learn more") + "</a>"
                     lineHeight: 28; lineHeightMode: Text.FixedHeight
                     font.family: win.th.font; font.pixelSize: 14; color: win.th.text
-                    onLinkActivated: link => backend.openExternal(link)
+                    onLinkActivated: link => Backends.core.openExternal(link)
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
             }
@@ -475,7 +476,7 @@ Window {
             // (Transcript or Mentions, whichever isn't chosen).
             // (Custom summary asks Copilot: not offered while the
             // organization's policy turns Copilot off.)
-            readonly property bool copilotAllowed: { try { return JSON.parse(settingsBackend.managedPolicyJson()).copilot !== false } catch (e) { return true } }
+            readonly property bool copilotAllowed: { try { return JSON.parse(Backends.settings.managedPolicyJson()).copilot !== false } catch (e) { return true } }
             readonly property var all: [
                 { k: "Notes", t: qsTr("Notes") }, { k: "AINotes", t: qsTr("AI summary") }, { k: "CustomSummary", t: qsTr("Custom summary"), isNew: true },
                 { k: "Transcript", t: qsTr("Transcript") }, { k: "Mentions", t: qsTr("Mentions") }].filter(p => p.k !== "CustomSummary" || copilotAllowed)
@@ -507,7 +508,7 @@ Window {
                     MenuItem { required property var modelData; text: modelData.t; onTriggered: win.rightPill = modelData.k }
                 }
             }
-            Rectangle { y: 52.7; width: parent.width; height: 0.67; color: win.th.divider }
+            Rectangle { y: 52.7; width: parent.width; height: win.th.tableBorder; color: win.th.divider }
             // AI summary (Teams 26304's AI notes and tasks panels, measured on
             // winpc 2026-11-21 with OST TEST 240 recap meeting): under the
             // line, "AI-generated content may be incorrect" with Copy all at
@@ -543,7 +544,7 @@ Window {
                         if (k.title) t += "\n" + k.title + ": "
                         t += "\n" + k.text + (k.title && k.owner ? " (" + k.owner + ")" : "")
                     }
-                    backend.copyText(t)
+                    Backends.core.copyText(t)
                     copied.restart()
                     console.info("RECAP ai copied", t.length)
                     return t
@@ -726,7 +727,7 @@ Window {
                     HoverHandler { id: addNotesHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
                         enabled: win.notesState !== "making"
-                        onTapped: { win.notesState = "making"; backend.eventsRequest("recapNotes", win.tag + "notes", JSON.stringify({ recap: win.recap })) }
+                        onTapped: { win.notesState = "making"; Backends.core.eventsRequest("recapNotes", win.tag + "notes", JSON.stringify({ recap: win.recap })) }
                     }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Add notes")
                 }
@@ -958,7 +959,7 @@ Window {
                             width: parent.width; wrapMode: Text.Wrap; textFormat: Text.MarkdownText
                             text: win.th.safeMarkdown(win.summaryText)
                             font.family: win.th.font; font.pixelSize: 14; color: win.th.text
-                            onLinkActivated: link => { if (link.indexOf("https://") === 0) backend.openExternal(link) }
+                            onLinkActivated: link => { if (link.indexOf("https://") === 0) Backends.core.openExternal(link) }
                         }
                         Rectangle {
                             id: copyAll
@@ -970,7 +971,7 @@ Window {
                                 Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Copy all"); font.family: win.th.font; font.pixelSize: 14; color: win.th.onFill(copyAll, win.th.textStrong) }
                             }
                             HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: backend.copyText(win.summaryText) }
+                            TapHandler { onTapped: Backends.core.copyText(win.summaryText) }
                             Accessible.role: Accessible.Button; Accessible.name: qsTr("Copy all")
                         }
                     }
@@ -1030,7 +1031,7 @@ Window {
             FluentIcon { x: 16; y: 12; size: 20; name: "copilot-color-48"; color: win.th.text }
             Text { x: 44; y: 12; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Copilot"); font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.text }
             IconBtn { x: parent.width - 44; y: 6; width: 32; height: 31.3; icon: "dismiss-20"; tip: qsTr("Close Copilot"); onClicked: win.copilotOpen = false }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: win.th.divider }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: win.th.tableBorder; color: win.th.divider }
         }
         BusyIndicator { anchors.centerIn: parent; running: win.copilotOpen && !win.copilotLaunch; visible: running }
         Loader {
@@ -1073,7 +1074,7 @@ Window {
         property string lastName: ""
         onConfirmed: name => {
             lastName = name
-            backend.eventsRequest("recapTemplateUpdate", win.tag + "rename:" + renaming, JSON.stringify({ id: renaming, name: name }))
+            Backends.core.eventsRequest("recapTemplateUpdate", win.tag + "rename:" + renaming, JSON.stringify({ id: renaming, name: name }))
         }
     }
     // Teams' template menu (below-start of "..."): Edit, Share ("Copy and
@@ -1122,7 +1123,7 @@ Window {
                     TapHandler {
                         onTapped: {
                             console.info("RECAP ai feedback", fb.area, parent.modelData.k)
-                            backend.requestFeedback(parent.modelData.k, "Intelligent recap", "AI summary " + fb.area + ": " + (win.recap.subject || ""))
+                            Backends.core.requestFeedback(parent.modelData.k, "Intelligent recap", "AI summary " + fb.area + ": " + (win.recap.subject || ""))
                         }
                     }
                     ToolTip.visible: thumbHover.hovered; ToolTip.text: modelData.tip; ToolTip.delay: 500
@@ -1226,7 +1227,7 @@ Window {
     function audioForTest() { if (audioButton.visible) win.openAudioRecap(); return audioButton.visible }
     function audioStateForTest() { return win.audioPlayer ? win.audioPlayer.stateForTest() : "none" }
     function audioPlayerForTest() { return win.audioPlayer }
-    function addNotesForTest() { win.notesState = "making"; backend.eventsRequest("recapNotes", win.tag + "notes", JSON.stringify({ recap: win.recap })) }
+    function addNotesForTest() { win.notesState = "making"; Backends.core.eventsRequest("recapNotes", win.tag + "notes", JSON.stringify({ recap: win.recap })) }
     function bandForTest() {
         const out = []
         for (const b of [audioButton]) if (b.visible) { const p = b.mapToItem(win.contentItem, 0, 0); out.push({ label: b.label, x: p.x, y: p.y, w: b.width, h: b.height }) }

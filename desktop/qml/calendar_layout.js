@@ -314,3 +314,12 @@ function pageWindow(areaWidth, areaHeight) {
     const w = Math.max(0, Math.min(1122, Math.round(areaWidth * 0.9))), h = Math.max(0, Math.round(areaHeight * 0.95));
     return { x: Math.round((areaWidth - w) / 2), y: Math.round((areaHeight - h) / 2), w: w, h: h };
 }
+
+/// Where the week grid scrolls when a +N chip is clicked (TASK-1057): the
+/// nearest hidden event CHIP_SCROLL_MARGIN below the grid's top, as Teams
+/// 26334 puts it (40 px, half an hour at 80 px an hour, measured at the
+/// top chip), kept inside the grid.
+var CHIP_SCROLL_MARGIN = 40;
+function chipScrollY(nearMinutes, hourHeight, contentHeight, viewHeight) {
+    return Math.max(0, Math.min(contentHeight - viewHeight, nearMinutes / 60 * hourHeight - CHIP_SCROLL_MARGIN));
+}

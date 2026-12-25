@@ -389,3 +389,187 @@ async fn a_processors_re_offer_keeps_the_rtx_of_the_line_it_names_its_own_way() 
     assert!(lines(line).contains(&"a=fmtp:99 apt=107"), "{line}");
     assert_eq!(camera(&b), Some(PT_RTX_OFFER));
 }
+
+/// A packet resent waits the round-trip time the peer's reports give
+/// before a NACK sends it again, within 10-200 ms; without one, the
+/// fixed gap.
+#[test]
+fn a_resent_packet_waits_the_reported_round_trip_within_bounds() {
+    let health = super::super::call_health::Stream::default();
+    assert_eq!(resend_gap(&health), super::super::rtx::RESEND_GAP);
+    for (us, ms) in [
+        (1, 10),
+        (9_999, 10),
+        (45_000, 45),
+        (200_000, 200),
+        (900_000, 200),
+    ] {
+        health.rtt_us.store(us, Ordering::Relaxed);
+        assert_eq!(resend_gap(&health), Duration::from_millis(ms), "{us} us");
+    }
+}
+
+/// The paced video loop's retransmission line: what NACKs asked for since
+/// the last line, once; nothing while none asked.
+#[test]
+fn the_retransmission_log_counts_from_the_last_line() {
+    const CAMERA: u32 = 0xF1DE;
+    let r = super::super::rtx::Resender::new(CAMERA);
+    r.set_payload_type(PT_H264_OFFER, Some(PT_RTX_OFFER));
+    let mut logged = super::super::rtx::Counts::default();
+    assert!(!log_resent(CAMERA, &r, &mut logged));
+    // Asked for two never sent.
+    r.ask(&[5, 6]);
+    assert!(
+        r.take(std::time::Instant::now(), super::super::rtx::RESEND_GAP)
+            .is_empty()
+    );
+    assert!(log_resent(CAMERA, &r, &mut logged));
+    assert_eq!((logged.asked, logged.missing), (2, 2));
+    assert!(!log_resent(CAMERA, &r, &mut logged));
+}
+
+/// The formats an m-line lists.
+fn formats(section: &str) -> Vec<&str> {
+    lines(section)[0].split(' ').skip(3).collect()
+}
+
+/// `ours` (H.264 `from`, its RTX) moved to the peer's `pt` and `rtx`.
+fn moved(ours: &str, from: u8, pt: u8, rtx: Option<u8>) -> String {
+    retarget_video_section(
+        ours,
+        from,
+        pt,
+        "42C02A",
+        "appsharing_3",
+        "recvonly",
+        "active",
+        rtx,
+    )
+}
+
+#[tokio::test]
+async fn the_peers_h264_on_our_rtx_number_keeps_both_apart() {
+    let la = local(35, true).await;
+    let o = la.offer_sdp_with_video();
+    // Sharing (102, RTX 98) and camera (107, RTX 99) lines, each moved
+    // to a peer whose H.264 is our RTX's number.
+    for (mid, from, ours) in [
+        (SHARE_MID, PT_H264_SHARE_OFFER, PT_RTX_SHARE_OFFER),
+        (VIDEO_MID, PT_H264_OFFER, PT_RTX_OFFER),
+    ] {
+        let line = section_with_mid(&o, mid).unwrap();
+        let pt = ours.to_string();
+        let with = moved(line, from, ours, Some(97));
+        let got = lines(&with);
+        assert_eq!(formats(&with), [pt.as_str(), "97"], "{with}");
+        for want in [
+            format!("a=rtpmap:{pt} H264/90000"),
+            "a=rtpmap:97 rtx/90000".to_string(),
+            format!("a=fmtp:97 apt={pt}"),
+            format!("a=rtcp-fb:{pt} nack"),
+        ] {
+            assert!(got.contains(&want.as_str()), "{want} in {with}");
+        }
+        assert!(!with.contains(&format!("apt={from}")), "{with}");
+        assert!(!got.contains(&format!("a=rtpmap:{pt} rtx/90000").as_str()));
+        let without = moved(line, from, ours, None);
+        let got = lines(&without);
+        assert_eq!(formats(&without), [pt.as_str()], "{without}");
+        assert!(got.contains(&format!("a=rtpmap:{pt} H264/90000").as_str()));
+        assert!(
+            !without.contains("rtx") && !without.contains("FID"),
+            "{without}"
+        );
+        // Their RTX on our H.264's number: the two swap.
+        let swapped = moved(line, from, 97, Some(from));
+        let got = lines(&swapped);
+        assert_eq!(formats(&swapped), ["97", from.to_string().as_str()]);
+        assert!(got.contains(&"a=rtpmap:97 H264/90000"), "{swapped}");
+        assert!(got.contains(&format!("a=fmtp:{from} apt=97").as_str()));
+    }
+}
+
+/// Teams' sharing line as a peer may add it: H.264 at 98, `rtx` its
+/// RTX (`m=video 9 RTP/SAVP 98 97`), bundled.
+fn share_at_98(offer: &str, rtx: Option<u8>) -> String {
+    let fmts = rtx.map_or("98".to_string(), |r| format!("98 {r}"));
+    let mut s = format!(
+        "m=video 9 RTP/SAVP {fmts}\r\nc=IN IP4 0.0.0.0\r\na=rtcp-mux\r\n\
+         a=mid:appsharing_3\r\na=sendonly\r\na=setup:actpass\r\n\
+         a=label:applicationsharing-video\r\na=x-ssrc-range:21026-21125\r\n\
+         a=rtpmap:98 H264/90000\r\n\
+         a=fmtp:98 packetization-mode=1;profile-level-id=42C02A\r\n\
+         a=rtcp-fb:98 nack pli\r\n"
+    );
+    if let Some(r) = rtx {
+        s.push_str(&format!(
+            "a=rtcp-fb:98 nack\r\na=rtpmap:{r} rtx/90000\r\na=fmtp:{r} apt=98\r\n"
+        ));
+    }
+    format!("{offer}{s}").replace("a=group:BUNDLE 0 1 3", "a=group:BUNDLE 0 1 3 appsharing_3")
+}
+
+#[tokio::test]
+async fn a_sharing_line_teams_adds_at_98_is_answered_at_98() {
+    for (seed, rtx) in [(36, Some(97)), (38, None)] {
+        let (la, lb) = (local(seed, true).await, local(seed + 1, true).await);
+        let full = la.offer_sdp_with_video();
+        let offer_sdp = {
+            let s = section_with_mid(&full, SHARE_MID).unwrap();
+            full.replace(s, "")
+                .replace("a=group:BUNDLE 0 1 2 3", "a=group:BUNDLE 0 1 3")
+        };
+        let parsed = WebRtcOffer::parse(&offer_sdp).unwrap();
+        let answer_sdp = lb.answer_sdp_with(&parsed, true);
+        let (_a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+        let reoffer = share_at_98(&offer_sdp, rtx);
+        let sharing = WebRtcOffer::parse(&reoffer).unwrap().sharing.unwrap();
+        assert_eq!((sharing.payload_type, sharing.rtx), (98, rtx));
+        let answer = b.answer_reoffer(&reoffer).unwrap();
+        let line = section_with_mid(&answer, "appsharing_3").unwrap();
+        let got = lines(line);
+        assert!(got.contains(&"a=rtpmap:98 H264/90000"), "{line}");
+        match rtx {
+            Some(_) => {
+                assert_eq!(formats(line), ["98", "97"], "{line}");
+                assert!(got.contains(&"a=rtpmap:97 rtx/90000"), "{line}");
+                assert!(got.contains(&"a=fmtp:97 apt=98"), "{line}");
+                assert!(!line.contains("apt=102"), "{line}");
+            }
+            None => {
+                assert_eq!(formats(line), ["98"], "{line}");
+                assert!(!line.contains("rtx") && !line.contains("FID"), "{line}");
+            }
+        }
+    }
+}
+
+/// An RTX the m-line no longer lists isn't offered (Codex): Codex's case
+/// word for word, `m=video 9 RTP/SAVP 107` with RTX 99's mappings left.
+#[tokio::test]
+async fn an_rtx_left_off_the_m_line_isnt_offered() {
+    let left = "m=video 9 RTP/SAVP 107\r\na=mid:video_1\r\na=sendrecv\r\n\
+        a=rtpmap:107 H264/90000\r\na=fmtp:107 packetization-mode=1;profile-level-id=42e01f\r\n\
+        a=rtpmap:99 rtx/90000\r\na=fmtp:99 apt=107\r\n";
+    assert_eq!(rtx_payload_type(left, 107), None);
+    let listed = left.replace("RTP/SAVP 107\r\n", "RTP/SAVP 107 99\r\n");
+    assert_eq!(rtx_payload_type(&listed, 107), Some(99));
+    // Teams' offer with RTX dropped from its m-line only: none answered,
+    // and a re-answer of our earlier section with RTX loses it.
+    let dropped = TEAMS_OFFER.replace(" 107 99 ", " 107 ");
+    let o = WebRtcOffer::parse(&dropped).unwrap();
+    assert_eq!(o.video.as_ref().unwrap().rtx, None);
+    let la = local(40, true).await;
+    let line = section_with_mid(&la.answer_sdp_with(&o, true), "video_1")
+        .unwrap()
+        .to_string();
+    assert_eq!(formats(&line), ["107"], "{line}");
+    assert!(!line.contains("rtx") && !line.contains("FID"), "{line}");
+    let first = la.answer_sdp_with(&WebRtcOffer::parse(TEAMS_OFFER).unwrap(), true);
+    assert!(formats(section_with_mid(&first, "video_1").unwrap()).contains(&"99"));
+    let re = reconcile_rtx(&first, &dropped);
+    let line = section_with_mid(&re, "video_1").unwrap();
+    assert_eq!(formats(line), ["107"], "{line}");
+    assert!(!line.contains("rtx/90000"), "{line}");
+}

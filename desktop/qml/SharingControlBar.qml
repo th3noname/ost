@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Teams' Sharing control bar (presenter toolbar window, module 827897;
 // measured on winpc 2026-11-16 sharing Notepad): a window of its own,
@@ -24,6 +26,8 @@ import QtQuick.Controls.Basic
 // its own windows there); dragging moves it within the screen.
 Window {
     id: bar
+    /// The window's theme, typed: read it as bar.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     /// The call window (its state and actions).
     property var call
     /// What we share: "screen" or "window".
@@ -65,7 +69,7 @@ Window {
     onExpandedChanged: place()
     function place() {
         if (!visible || !layered) return
-        callBackend.placeSharingBar(dragX >= 0 ? Math.round(dragX) : -1, Math.round(dragY >= 0 ? dragY : (expanded ? 8 : 5)))
+        Backends.call.placeSharingBar(dragX >= 0 ? Math.round(dragX) : -1, Math.round(dragY >= 0 ? dragY : (expanded ? 8 : 5)))
     }
     property bool layered: false
     onVisibleChanged: {
@@ -77,7 +81,7 @@ Window {
     }
     // Made a layer-shell surface before it first shows (Wayland), then
     // shown (Teams fades it in after 150 ms).
-    Component.onCompleted: { layered = callBackend.prepareSharingBar(); showTimer.start() }
+    Component.onCompleted: { layered = Backends.call.prepareSharingBar(); showTimer.start() }
     Timer { id: showTimer; interval: 150; onTriggered: bar.visible = true }
     // Teams' draggablePresenterToolbarTimeoutInMs.
     Timer {
@@ -101,23 +105,24 @@ Window {
         x: 10; y: 0
         width: row.x + row.width + pinButton.width + 3.3
         height: 45.33; radius: 8
-        color: theme.pick("#FAFAFA", "#292929", "#000000")
-        border.width: 0.67; border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
-        Dragger { x: 0.67; y: 0.67; width: 20; height: 44; leftRadius: true }
+        color: bar.th.pick("#FAFAFA", "#292929", "#000000")
+        border.width: 0.67; border.color: bar.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
+        Dragger { th: bar.th; host: bar; x: 0.67; y: 0.67; width: 20; height: 44; leftRadius: true }
         // The duration (Teams' indicators group).
         Text {
             x: 26.3; y: 14.1
             textFormat: Text.PlainText
             text: bar.call ? bar.call.clock(bar.call.seconds) : ""
-            font.family: theme.font; font.pixelSize: 12
-            color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+            font.family: bar.th.font; font.pixelSize: 12
+            color: bar.th.pick("#424242", "#D6D6D6", "#FFFFFF")
         }
         Row {
             id: row
             x: 68.6; y: 3
             spacing: 15.7
-            Item { width: 0.1; height: 1 }
+            Item { width: 0.1; height: 1 }  // hairline: a spacer that starts the row
             BarItem {
+                th: bar.th
                 // Teams' presenter toolbar: without audio it shows the
                 // speaker-mute glyph and turns audio on at once (no ask).
                 icon: bar.call && !bar.call.hasAudio ? "speaker-mute-20" : bar.call && bar.call.muted ? "nmc-mic-off" : "nmc-mic"
@@ -126,15 +131,17 @@ Window {
                 onClicked: bar.call.pressMic(true)
             }
             BarItem {
+                th: bar.th
                 icon: bar.call && bar.call.cameraOn ? "nmc-camera" : "nmc-camera-off"
                 label: qsTr("Camera")
                 tip: bar.call && bar.call.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on")
                 enabled: bar.call ? bar.call.canVideo : false
                 onClicked: bar.call.toggleCamera()
             }
-            Divider {}
+            Divider { th: bar.th }
             BarItem {
                 id: giveButton
+                th: bar.th
                 icon: "scb-give-control"
                 label: bar.someoneControls ? qsTr("Take back") : qsTr("Give control")
                 enabled: bar.someoneControls || bar.canGive
@@ -145,9 +152,10 @@ Window {
                     if (bar.someoneControls) bar.call.screenControl("takeBack", "")
                     else giveMenu.open()
                 }
-                GiveControlMenu { id: giveMenu; y: parent.height + 5 }
+                GiveControlMenu { id: giveMenu; th: bar.th; host: bar; y: parent.height + 5 }
             }
             BarItem {
+                th: bar.th
                 icon: "scb-share-sound"
                 label: qsTr("Share sound")
                 checked: bar.call ? bar.call.shareIncludeSound : false
@@ -155,6 +163,7 @@ Window {
                 onClicked: bar.call.shareIncludeSound = !bar.call.shareIncludeSound
             }
             BarItem {
+                th: bar.th
                 icon: "scb-optimize"
                 label: qsTr("Optimize")
                 checked: bar.call ? !!bar.call.presentingState.optimize : false
@@ -162,6 +171,7 @@ Window {
                 onClicked: bar.call.setShareOptimize(!checked)
             }
             BarItem {
+                th: bar.th
                 // Teams' apl-mode-switcher-button: the current mode's glyph.
                 icon: ({ ContentOnly: "scb-layout", Weatherperson: "share-layout-standout", SideBySide: "share-layout-sidebyside", NewsAnchor: "share-layout-reporter" })[bar.mode] || "scb-layout"
                 label: qsTr("Layout")
@@ -192,19 +202,19 @@ Window {
                                 id: lm
                                 required property var modelData
                                 width: 230; height: 32; radius: 4
-                                color: lmHover.hovered ? theme.menuHover : theme.surface
-                                FluentIcon { x: 6; y: 6; size: 20; name: lm.modelData.icon; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                                color: lmHover.hovered ? bar.th.menuHover : bar.th.surface
+                                FluentIcon { x: 6; y: 6; size: 20; name: lm.modelData.icon; color: bar.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
                                 Text {
                                     x: 30; y: 6; height: 20; verticalAlignment: Text.AlignVCenter
                                     textFormat: Text.PlainText
                                     text: lm.modelData.label
-                                    font.family: theme.font; font.pixelSize: 14
-                                    color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                                    font.family: bar.th.font; font.pixelSize: 14
+                                    color: bar.th.pick("#424242", "#D6D6D6", "#FFFFFF")
                                 }
                                 FluentIcon {
                                     visible: bar.mode === lm.modelData.key
                                     x: 208; y: 8; size: 16; name: "view-check-16"
-                                    color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                                    color: bar.th.pick("#424242", "#D6D6D6", "#FFFFFF")
                                 }
                                 HoverHandler { id: lmHover }
                                 TapHandler { onTapped: { bar.call.setPresenterMode(lm.modelData.key); layoutMenu.close() } }
@@ -217,6 +227,7 @@ Window {
                 }
             }
             BarItem {
+                th: bar.th
                 // Teams' Annotate (AnnotationPresenterButton): whole-screen
                 // shares only; a Microsoft Whiteboard annotation session
                 // over the shared screen (docs/spec/content-sharing.md §4).
@@ -230,8 +241,9 @@ Window {
                      : on ? qsTr("Stop annotation") : qsTr("Start annotation")
                 onClicked: bar.call.toggleAnnotation()
             }
-            Divider {}
+            Divider { th: bar.th }
             BarItem {
+                th: bar.th
                 icon: "scb-more"
                 label: qsTr("More")
                 onClicked: moreMenu.open()
@@ -242,11 +254,12 @@ Window {
                     onPicked: i => bar.call.showSidePane(i === 0 ? "chat" : "people")
                 }
             }
-            Divider {}
+            Divider { th: bar.th }
             BarItem {
+                th: bar.th
                 icon: "scb-stop-sharing"
-                iconColor: theme.pick("#B10E1C", "#DC626D", "#FFFFFF")
-                labelColor: theme.pick("#242424", "#FFFFFF", "#FFFFFF")
+                iconColor: bar.th.pick("#B10E1C", "#DC626D", "#FFFFFF")
+                labelColor: bar.th.pick("#242424", "#FFFFFF", "#FFFFFF")
                 label: qsTr("Stop sharing")
                 tip: qsTr("Stop sharing")
                 onClicked: bar.call.toggleShare()
@@ -256,8 +269,8 @@ Window {
             id: pinButton
             x: row.x + row.width + 1.4; y: 0.67
             width: 32; height: 44; radius: 4
-            color: pinHover.hovered ? theme.pick("#F0F0F0", "#3D3D3D", "#1AEBFF") : theme.pick("#FAFAFA", "#292929", "#000000")
-            FluentIcon { x: 5; y: 12.3; size: 20; name: bar.pinned ? "scb-pin" : "pin-20"; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
+            color: pinHover.hovered ? bar.th.pick("#F0F0F0", "#3D3D3D", "#1AEBFF") : bar.th.pick("#FAFAFA", "#292929", "#000000")
+            FluentIcon { x: 5; y: 12.3; size: 20; name: bar.pinned ? "scb-pin" : "pin-20"; color: bar.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
             HoverHandler { id: pinHover }
             TapHandler { onTapped: bar.pinned = !bar.pinned }
             Accessible.role: Accessible.Button
@@ -270,17 +283,17 @@ Window {
         visible: !bar.expanded
         x: 10; y: 0
         width: 278; height: 26; radius: 8
-        color: theme.pick("#FFFFFF", "#292929", "#000000")
-        border.width: 0.67; border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
-        Dragger { x: 0.67; y: 0.67; width: 23.67; height: 24.67; leftRadius: true }
+        color: bar.th.pick("#FFFFFF", "#292929", "#000000")
+        border.width: 0.67; border.color: bar.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
+        Dragger { th: bar.th; host: bar; x: 0.67; y: 0.67; width: 23.67; height: 24.67; leftRadius: true }
         Rectangle {
             x: 24.3; y: 0.67; width: 164; height: 24.67
-            color: theme.pick("#FAFAFA", "#292929", "#000000")
+            color: bar.th.pick("#FAFAFA", "#292929", "#000000")
             Text {
                 anchors.centerIn: parent
                 text: bar.kind === "screen" ? qsTr("You're sharing your screen") : qsTr("You're sharing a window")
-                font.family: theme.font; font.pixelSize: 12; font.weight: Font.Medium
-                color: theme.text
+                font.family: bar.th.font; font.pixelSize: 12; font.weight: Font.Medium
+                color: bar.th.text
             }
             HoverHandler { onHoveredChanged: if (hovered) bar.expanded = true }
             TapHandler { onTapped: bar.expanded = true }
@@ -290,13 +303,13 @@ Window {
         Rectangle {
             id: hcStop
             x: 189.3; y: 1.67; width: 87; height: 22.67; radius: 6
-            color: stopHover.hovered ? theme.pick("#BC2F32", "#BC2F32", "#1AEBFF") : theme.pick("#D13438", "#D13438", "#000000")
-            border.width: theme.highContrast ? 1 : 0; border.color: "#FFFFFF"
+            color: stopHover.hovered ? bar.th.pick("#BC2F32", "#BC2F32", "#1AEBFF") : bar.th.pick("#D13438", "#D13438", "#000000")
+            border.width: bar.th.highContrast ? 1 : 0; border.color: "#FFFFFF"
             Text {
                 anchors.centerIn: parent
                 text: qsTr("Stop sharing")
-                font.family: theme.font; font.pixelSize: 12
-                color: theme.onFill(hcStop, "#FFFFFF")
+                font.family: bar.th.font; font.pixelSize: 12
+                color: bar.th.onFill(hcStop, "#FFFFFF")
             }
             HoverHandler { id: stopHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: bar.call.toggleShare() }
@@ -318,29 +331,34 @@ Window {
     function goToToolbar() { expanded = true; minimizeTimer.restart(); raise() }
 
     component Divider: Item {
+        id: dv
+        required property Theme th
         width: 1; height: 39.33
-        Rectangle { y: 7.56; width: 1; height: 24.2; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { y: 7.56; width: 1; height: 24.2; color: dv.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
     }
     component Dragger: Rectangle {
         id: dr
+        required property Theme th
+        /// The bar window it drags.
+        required property var host
         property bool leftRadius: false
         radius: 8
-        color: theme.pick("#FAFAFA", "#292929", "#000000")
+        color: dr.th.pick("#FAFAFA", "#292929", "#000000")
         // Square on the right (Teams: radius 8px 0 0 8px).
         Rectangle { x: parent.width / 2; width: parent.width / 2; height: parent.height; color: parent.color }
-        FluentIcon { anchors.centerIn: parent; size: 12; name: "scb-dragger"; color: theme.text }
+        FluentIcon { anchors.centerIn: parent; size: 12; name: "scb-dragger"; color: dr.th.text }
         DragHandler {
             target: null
             property point start
             property point origin
-            onActiveChanged: if (active) { start = centroid.scenePosition; origin = Qt.point(bar.x - (bar.screen ? bar.screen.virtualX : 0), bar.y - (bar.screen ? bar.screen.virtualY : 0)) }
+            onActiveChanged: if (active) { start = centroid.scenePosition; origin = Qt.point(dr.host.x - (dr.host.screen ? dr.host.screen.virtualX : 0), dr.host.y - (dr.host.screen ? dr.host.screen.virtualY : 0)) }
             onCentroidChanged: {
                 if (!active) return
-                const sw = bar.screen ? bar.screen.width : 1920, sh = bar.screen ? bar.screen.height : 1080
+                const sw = dr.host.screen ? dr.host.screen.width : 1920, sh = dr.host.screen ? dr.host.screen.height : 1080
                 const dx = centroid.scenePosition.x - start.x, dy = centroid.scenePosition.y - start.y
-                bar.dragX = Math.max(0, Math.min(sw - bar.width, origin.x + dx))
-                bar.dragY = Math.max(0, Math.min(sh - bar.height, origin.y + dy))
-                bar.place()
+                dr.host.dragX = Math.max(0, Math.min(sw - dr.host.width, origin.x + dx))
+                dr.host.dragY = Math.max(0, Math.min(sh - dr.host.height, origin.y + dy))
+                dr.host.place()
             }
         }
         Accessible.role: Accessible.Button
@@ -348,16 +366,17 @@ Window {
     }
     component BarItem: Rectangle {
         id: bi
+        required property Theme th
         property string icon
         property string label
         property string tip
         property bool checked: false
-        property color iconColor: !enabled ? theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+        property color iconColor: !enabled ? bi.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : bi.th.pick("#424242", "#D6D6D6", "#FFFFFF")
         property color labelColor: iconColor
         signal clicked()
         width: Math.max(40, labelText.implicitWidth + 1.33)
         height: 39.33; radius: 4
-        color: !enabled ? "transparent" : (biHover.hovered || bi.checked) ? theme.pick("#F0F0F0", "#3D3D3D", "#1AEBFF") : "transparent"
+        color: !enabled ? "transparent" : (biHover.hovered || bi.checked) ? bi.th.pick("#F0F0F0", "#3D3D3D", "#1AEBFF") : "transparent"
         border.width: 0.67; border.color: "transparent"
         FluentIcon {
             x: (parent.width - 20) / 2; y: 0.67; size: 20
@@ -370,7 +389,7 @@ Window {
             verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: bi.label
-            font.family: theme.font; font.pixelSize: 10
+            font.family: bi.th.font; font.pixelSize: 10
             color: bi.labelColor
         }
         HoverHandler { id: biHover }
@@ -391,14 +410,17 @@ Window {
     // the name (14 px) at 50.
     component GiveControlMenu: Popup {
         id: gm
+        required property Theme th
+        /// The bar window (its call and control state).
+        required property var host
         // (Closed when a meeting's masking tightens: it lists the meeting's people who can take control. TASK-0642.)
         property bool keepOnMasking: false
         padding: 12.67
         width: 305.33
         background: FluentSurface { depth: 16; radius: 4 }
         readonly property var people: {
-            const ids = bar.control.controllable || []
-            const roster = bar.call ? bar.call.roster : []
+            const ids = gm.host.control.controllable || []
+            const roster = gm.host.call ? gm.host.call.roster : []
             return ids.map(id => roster.find(p => p.id === id) || { id: id, name: id }).filter(p => p.name.toLowerCase().indexOf(search.text.toLowerCase()) >= 0)
         }
         contentItem: Column {
@@ -406,17 +428,17 @@ Window {
             spacing: 8
             Rectangle {
                 x: 10; width: 256; height: 32; radius: 4
-                color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
+                color: gm.th.pick("#FAFAFA", "#1F1F1F", "#000000")
                 TextField {
                     id: search
                     x: 0.67; y: 0.67; width: 222.67; height: 30.67
                     placeholderText: qsTr("Give control of your screen to")
-                    font.family: theme.font; font.pixelSize: 14
-                    color: theme.text
+                    font.family: gm.th.font; font.pixelSize: 14
+                    color: gm.th.text
                     background: null
                     Accessible.name: qsTr("Give control of your screen to")
                 }
-                FluentIcon { x: 225.3; y: 6; size: 20; name: "search-20"; color: theme.textSecondary }
+                FluentIcon { x: 225.3; y: 6; size: 20; name: "search-20"; color: gm.th.textSecondary }
             }
             Repeater {
                 model: gm.people
@@ -424,18 +446,18 @@ Window {
                     id: pr
                     required property var modelData
                     x: 5; width: 270; height: 48; radius: 4
-                    color: prHover.hovered ? theme.menuHover : "transparent"
+                    color: prHover.hovered ? gm.th.menuHover : "transparent"
                     Avatar { x: 10; y: 8; size: 32; name: pr.modelData.name; photoId: pr.modelData.id || "" }
                     Text {
                         x: 50; anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - 60; elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: pr.modelData.name
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.text
+                        font.family: gm.th.font; font.pixelSize: 14
+                        color: gm.th.text
                     }
                     HoverHandler { id: prHover }
-                    TapHandler { onTapped: { bar.call.screenControl("give", pr.modelData.id); gm.close() } }
+                    TapHandler { onTapped: { gm.host.call.screenControl("give", pr.modelData.id); gm.close() } }
                     Accessible.role: Accessible.ListItem
                     Accessible.name: pr.modelData.name
                 }

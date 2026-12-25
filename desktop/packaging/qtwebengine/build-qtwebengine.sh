@@ -45,7 +45,7 @@ JOBS=${2:-6}
 mkdir -p "$W"
 W=$(cd "$W" && pwd)  # absolute: the build below runs from inside it
 ps -o pgid= -p $$ | tr -d ' ' > "$W/build.pgid"
-BUILD=2   # this recipe's build number for the same Qt WebEngine version (1: superseded, not reproducible)
+BUILD=1   # this recipe's build number for the same Qt WebEngine version (6.140.0 needed 2: its 1 wasn't reproducible)
 VERSION=$(sed -n 's/^QT_WEBENGINE_VERSION=//p' "$HERE/../fetch-qt.sh")
 SRC_URL=$(sed -n 's/^ *url: \(https:.*qtwebengine-everywhere-src-.*\.tar\.xz\)$/\1/p' "$HERE/qtwebengine-build.yml")
 [ -n "$VERSION" ] && [ -n "$SRC_URL" ] || { echo "error: no Qt WebEngine version or source URL" >&2; exit 1; }

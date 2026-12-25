@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 
 use super::calendar::{
     HOSTED_CALENDAR_APP, OWA_USER_AGENT, event_path_id, ews_id, mailbox_time_zone, owa_action,
+    owa_confirmed,
 };
 
 /// Outlook's own property set for Copilot's calendar properties
@@ -400,14 +401,7 @@ pub async fn save_now(id: &str, updates: Vec<Value>) -> Result<()> {
         }
     });
     let v = owa_action("UpdateCalendarEvent", &body).await?;
-    let code = v
-        .pointer("/Body/ResponseMessages/Items/0/ResponseCode")
-        .and_then(Value::as_str)
-        .unwrap_or("NoError");
-    if code != "NoError" {
-        bail!("Outlook didn't save the event: {code}");
-    }
-    Ok(())
+    owa_confirmed(&v, "save the event")
 }
 
 /// The email reminders as Outlook saves them (Reminder ▸ Add email
@@ -681,14 +675,7 @@ pub async fn attach_file(id: &str, path: &std::path::Path) -> Result<Value> {
         .or_else(|| v.pointer("/Body/ResponseMessages/Items/0/Attachments/0"))
         .cloned()
         .unwrap_or_default();
-    let code = v
-        .pointer("/ResponseMessages/Items/0/ResponseCode")
-        .or_else(|| v.pointer("/Body/ResponseMessages/Items/0/ResponseCode"))
-        .and_then(Value::as_str)
-        .unwrap_or("NoError");
-    if code != "NoError" {
-        bail!("Outlook didn't attach the file: {code}");
-    }
+    owa_confirmed(&v, "attach the file")?;
     Ok(json!({
         "id": a.pointer("/AttachmentId/Id").and_then(Value::as_str).unwrap_or_default(),
         "name": a.get("Name").and_then(Value::as_str).unwrap_or(&name),
@@ -716,14 +703,7 @@ pub async fn delete_attachment(event_id: &str, attachment_id: &str) -> Result<()
         }
     });
     let v = owa_action("DeleteAttachment", &body).await?;
-    let code = v
-        .pointer("/Body/ResponseMessages/Items/0/ResponseCode")
-        .and_then(Value::as_str)
-        .unwrap_or("NoError");
-    if code != "NoError" {
-        bail!("Outlook didn't remove the attachment: {code}");
-    }
-    Ok(())
+    owa_confirmed(&v, "remove the attachment")
 }
 
 /// An attachment's content (Preview, Download), through Graph.

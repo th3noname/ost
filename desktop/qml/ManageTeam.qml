@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Manage team (a team's menu ▸ Manage team), in the conversation's place as
@@ -32,7 +33,7 @@ Rectangle {
     property string teamId: ""
     property string tab: "channels"
     readonly property var team: {
-        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+        const teams = Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
         return teams.find(t => t.id === page.teamId) || ({ id: page.teamId, name: "", channels: [] })
     }
     readonly property var general: (team.channels || []).find(c => c.general) || null
@@ -110,7 +111,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More options")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: page.th.tableBorder; color: page.th.divider }
     }
     TeamMenu {
         id: teamMenu
@@ -288,7 +289,7 @@ Rectangle {
                 width: channelList.width; height: 60.7
                 color: rowHover.hovered ? page.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
                 readonly property bool menuOpen: rowMenu.menu.opened && rowMenu.channel.id === row.modelData.id
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.pick("#F0F0F0", "#333333", "#000000") }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: page.th.tableBorder; color: page.th.pick("#F0F0F0", "#333333", "#000000") }
                 HoverHandler { id: rowHover }
                 Row {
                     x: 20; y: 12; spacing: 14
@@ -347,7 +348,7 @@ Rectangle {
                     border.color: page.th.stroke; border.width: 0.67
                     Text { id: hideText; anchors.centerIn: parent; text: row.modelData.shown === false ? qsTr("Show") : qsTr("Hide"); font.family: page.th.font; font.pixelSize: 12; color: page.th.onFill(hcFill2, page.th.text) }
                     HoverHandler { id: hideHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: chatBackend.channelAction(row.modelData.shown === false ? "show" : "hide", page.teamId, row.modelData.id, "") }
+                    TapHandler { onTapped: Backends.chat.channelAction(row.modelData.shown === false ? "show" : "hide", page.teamId, row.modelData.id, "") }
                     Accessible.role: Accessible.Button
                     Accessible.name: hideText.text
                 }

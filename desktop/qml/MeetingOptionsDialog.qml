@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
+import com.ost.desktop
 
 // Teams' Meeting options dialog (Controls ▸ View more options; calling
 // meeting options form), measured on winpc 2026-11-10 (CSS px):
@@ -69,9 +70,9 @@ Popup {
     /// while some option needs Microsoft 365 (`isPremium`), the "Unlock all
     /// meeting options" banner over the sections and a diamond after each
     /// such option's label; those options are disabled (`isDisabled`).
-    readonly property bool freePlan: backend.personalAccount
+    readonly property bool freePlan: Backends.core.personalAccount
     /// A link from the dialog's notes and alerts, in the system browser.
-    function openLink(url) { backend.openExternal(url) }
+    function openLink(url) { Backends.core.openExternal(url) }
     readonly property bool premiumBanner: freePlan && Object.keys(options).some(k => !!options[k].isPremium && !!options[k].isDisabled)
     onAboutToShow: changes = ({})
     function isPeople(o) { return !!o && (o.type === "PeopleSelection" || o.type === "PresenterSelection") }
@@ -523,7 +524,7 @@ Popup {
                                 // (Under the label: a dropdown 8.7, Pattern's
                                 // cards 8, the Transparency level's slider row
                                 // at once; Teams 26334, s45.)
-                                Item { visible: !field.isSwitch; width: 1; height: field.modelData.kind === "pattern" ? 8 : field.modelData.kind === "range" ? 0.5 : 8.7 }
+                                Item { visible: !field.isSwitch; width: 1; height: field.modelData.kind === "pattern" ? 8 : field.modelData.kind === "range" ? 0.5 : 8.7 }  // hairline: a spacer: Teams' gap before the slider row
                                 Dropdown {
                                     visible: field.modelData.kind === "list"
                                     x: 0.67; width: 497.3

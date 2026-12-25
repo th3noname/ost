@@ -131,43 +131,38 @@ fn layouts_follow_sharing() {
 #[test]
 fn commands_find_their_session() {
     let (a, b) = ("rr-test-session-a", "rr-test-session-b");
-    {
-        let mut r = room();
-        r.sessions.insert(
-            a.into(),
-            RoomSession {
-                controller: "ep-a".into(),
-                ..Default::default()
-            },
-        );
-        r.sessions.insert(
-            b.into(),
-            RoomSession {
-                controller: "ep-b".into(),
-                ..Default::default()
-            },
-        );
-    }
+    let mut r = RoomSide::default();
+    r.sessions.insert(
+        a.into(),
+        RoomSession {
+            controller: "ep-a".into(),
+            ..Default::default()
+        },
+    );
+    r.sessions.insert(
+        b.into(),
+        RoomSession {
+            controller: "ep-b".into(),
+            ..Default::default()
+        },
+    );
     let from = |ep: &str| Message {
         registration_id: ep.into(),
         ..Default::default()
     };
     assert_eq!(
-        session_of(Some(a.into()), &from("ep-a")).as_deref(),
+        session_of(&r, Some(a.into()), &from("ep-a")).as_deref(),
         Some(a)
     );
     // Another controller's link: refused, not taken as theirs.
-    assert_eq!(session_of(Some(a.into()), &from("ep-b")), None);
-    assert_eq!(session_of(Some(a.into()), &from("ep-zzz")), None);
-    assert_eq!(session_of(None, &from("ep-b")).as_deref(), Some(b));
+    assert_eq!(session_of(&r, Some(a.into()), &from("ep-b")), None);
+    assert_eq!(session_of(&r, Some(a.into()), &from("ep-zzz")), None);
+    assert_eq!(session_of(&r, None, &from("ep-b")).as_deref(), Some(b));
     assert_eq!(
-        session_of(Some("unknown".into()), &from("ep-a")).as_deref(),
+        session_of(&r, Some("unknown".into()), &from("ep-a")).as_deref(),
         Some(a)
     );
-    assert_eq!(session_of(None, &from("ep-zzz")), None);
-    let mut r = room();
-    r.sessions.remove(a);
-    r.sessions.remove(b);
+    assert_eq!(session_of(&r, None, &from("ep-zzz")), None);
 }
 
 #[test]

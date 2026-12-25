@@ -153,10 +153,7 @@ struct Logs {
 
 impl Logs {
     fn push(&mut self, line: &str) {
-        let mut t: String = line.chars().take(300).collect();
-        if line.chars().count() > 300 {
-            t.push_str("...");
-        }
+        let t: String = line.chars().take(300).collect();
         self.count += 1;
         if self.head.len() < 3 {
             self.head.push(t);
@@ -394,8 +391,7 @@ pub fn child_main() -> ! {
     unsafe { libc::_exit(code) }
 }
 
-fn write_line(msg: &FromChild) -> std::io::Result<()> {
-    let mut out = std::io::stdout().lock();
+fn write_line(out: &mut impl Write, msg: &FromChild) -> std::io::Result<()> {
     let text = serde_json::to_string(msg).map_err(std::io::Error::other)?;
     out.write_all(PREFIX.as_bytes())?;
     out.write_all(text.as_bytes())?;
@@ -428,13 +424,25 @@ fn child_run() -> Result<(), String> {
     let mut input = stdin.lock();
     drop(std::io::stdout().lock());
     harden()?;
-    let Some(ToChild::Exec(plan)) = read_line(&mut input) else {
+    child_session(&rt, &ctx, &mut input, &mut std::io::stdout())
+}
+
+/// The hardened child's one plan: read it from `input`, run it with its
+/// calls going out on `out` and their answers coming back on `input`, then
+/// its result on `out`.
+fn child_session(
+    rt: &rquickjs::Runtime,
+    ctx: &rquickjs::Context,
+    input: &mut impl BufRead,
+    out: &mut impl Write,
+) -> Result<(), String> {
+    let Some(ToChild::Exec(plan)) = read_line(input) else {
         return Err("no plan".into());
     };
-    struct Pipes<'a, R: BufRead>(&'a mut R);
-    impl<R: BufRead> Host for Pipes<'_, R> {
+    struct Pipes<'a, R: BufRead, W: Write>(&'a mut R, &'a mut W);
+    impl<R: BufRead, W: Write> Host for Pipes<'_, R, W> {
         fn send(&mut self, calls: Vec<Call>) -> bool {
-            write_line(&FromChild::ToolCallBatch { calls }).is_ok()
+            write_line(self.1, &FromChild::ToolCallBatch { calls }).is_ok()
         }
         fn recv(&mut self) -> Option<Vec<CallResult>> {
             match read_line(self.0)? {
@@ -443,8 +451,8 @@ fn child_run() -> Result<(), String> {
             }
         }
     }
-    let finish = run_vm(&rt, &ctx, &plan, &mut Pipes(&mut input));
-    write_line(&FromChild::Result(finish)).map_err(|e| e.to_string())
+    let finish = run_vm(rt, ctx, &plan, &mut Pipes(input, out));
+    write_line(out, &FromChild::Result(finish)).map_err(|e| e.to_string())
 }
 
 unsafe extern "C" {
@@ -629,14 +637,9 @@ where
     F: Fn(Call) -> Fut,
     Fut: Future<Output = CallResult>,
 {
-    use futures::StreamExt;
-    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-
     let started = Instant::now();
-    let mut tool_calls = 0usize;
-    let mut budget_spent = false;
-    let total = Duration::from_millis(plan.timeout_ms) + Duration::from_secs(5);
-    let limit_secs = plan.timeout_ms / 1000;
+    let tool_calls = 0usize;
+    let budget_spent = false;
     let mut child = match cmd
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -657,7 +660,7 @@ where
             };
         }
     };
-    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+    let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         return Run {
             finish: fail("The sandbox could not start", "sandboxInitialization"),
             tool_calls,
@@ -665,6 +668,48 @@ where
             exec_ms: 0,
         };
     };
+    let (mut finish, tool_calls, budget_spent) =
+        converse(stdin, stdout, plan, bounds, allowed, call).await;
+    // A child that went away by itself: say how it ended (a crash, the
+    // filter, a limit), once it has (it closed its pipe, so it's going).
+    if finish.message.starts_with(STOPPED)
+        && let Ok(Ok(status)) = tokio::time::timeout(Duration::from_secs(1), child.wait()).await
+    {
+        finish.message = format!("{} ({})", finish.message, exit_text(status));
+    }
+    let _ = child.start_kill();
+    let _ = child.wait().await;
+    Run {
+        finish,
+        tool_calls,
+        budget_spent,
+        exec_ms: started.elapsed().as_millis() as i64,
+    }
+}
+
+/// The talk with a started sandbox over its pipes (`stdin`, `stdout`):
+/// the plan out, its calls checked and run, their answers back, until its
+/// result, a refusal or the time limit. With how many calls ran and
+/// whether the budget ran out.
+async fn converse<F, Fut>(
+    mut stdin: impl tokio::io::AsyncWrite + Unpin,
+    stdout: impl tokio::io::AsyncRead + Unpin + Send + 'static,
+    plan: Plan,
+    bounds: Bounds,
+    allowed: impl Fn(&str) -> bool,
+    call: F,
+) -> (Finish, usize, bool)
+where
+    F: Fn(Call) -> Fut,
+    Fut: Future<Output = CallResult>,
+{
+    use futures::StreamExt;
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+    let mut tool_calls = 0usize;
+    let mut budget_spent = false;
+    let total = Duration::from_millis(plan.timeout_ms) + Duration::from_secs(5);
+    let limit_secs = plan.timeout_ms / 1000;
     // Lines from the child, read in a task of their own (a read can't be
     // dropped halfway), each already checked for size and the prefix.
     let (tx, mut rx) = tokio::sync::mpsc::channel::<Result<FromChild, Finish>>(8);
@@ -814,7 +859,7 @@ where
             }
         }
     };
-    let mut finish = match tokio::time::timeout(total, work).await {
+    let finish = match tokio::time::timeout(total, work).await {
         Ok(Ok(f)) => f,
         Ok(Err(f)) => f,
         Err(_) => fail(
@@ -823,21 +868,7 @@ where
         ),
     };
     reader.abort();
-    // A child that went away by itself: say how it ended (a crash, the
-    // filter, a limit), once it has (it closed its pipe, so it's going).
-    if finish.message.starts_with(STOPPED)
-        && let Ok(Ok(status)) = tokio::time::timeout(Duration::from_secs(1), child.wait()).await
-    {
-        finish.message = format!("{} ({})", finish.message, exit_text(status));
-    }
-    let _ = child.start_kill();
-    let _ = child.wait().await;
-    Run {
-        finish,
-        tool_calls,
-        budget_spent,
-        exec_ms: started.elapsed().as_millis() as i64,
-    }
+    (finish, tool_calls, budget_spent)
 }
 
 /// The run as the knowledge agent's result takes it.
@@ -1532,3 +1563,7 @@ mod more_tests;
 #[cfg(test)]
 #[path = "ka_sandbox_vm_tests.rs"]
 mod vm_tests;
+
+#[cfg(test)]
+#[path = "ka_sandbox_pipe_tests.rs"]
+mod pipe_tests;

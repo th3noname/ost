@@ -7,7 +7,9 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde::de;
 
-fn string_or_u64<'de, D: de::Deserializer<'de>>(d: D) -> std::result::Result<u64, D::Error> {
+pub(crate) fn string_or_u64<'de, D: de::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<u64, D::Error> {
     struct Visitor;
     impl<'de> de::Visitor<'de> for Visitor {
         type Value = u64;

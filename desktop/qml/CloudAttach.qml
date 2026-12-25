@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
+import com.ost.desktop
 // Teams' Attach for a compose box: the Attach popover, the cloud file
 // picker, the files picked for the next message (each read for its card
 // first) and their cards' Link settings. Used by a conversation's compose
@@ -40,6 +41,51 @@ Item {
     function lines() { return pending.filter(c => !!c.file).map(c => "cloud:" + JSON.stringify(c.file)) }
     function clear() { pending = [] }
     function remove(key) { pending = pending.filter(c => c.key !== key) }
+    /// Each chat's cards while another chat is open here (TASK-0978): they
+    /// stay with the chat they were picked in, never go with the box into
+    /// the next one, and one still being read when you leave is finished
+    /// there (`failed` if its read failed meanwhile, `linkFailed` if its
+    /// link settings couldn't be changed).
+    property var kept: ({})
+    function leave(chat) {
+        const had = pending.length > 0
+        const k = Object.assign({}, kept)
+        if (had) k[chat] = pending; else delete k[chat]
+        kept = k
+        pending = []
+        return had
+    }
+    /// `chat`'s and its threads' kept cards gone ("" for all chats').
+    function forget(chat) {
+        const k = {}
+        for (const key in kept) if (chat && key !== chat && !key.startsWith(chat + ";messageid=")) k[key] = kept[key]
+        kept = k
+    }
+    /// Back in `chat`: its cards in the box again; one that couldn't be
+    /// read meanwhile is said, as it would have been there.
+    function arrive(chat) {
+        const mine = kept[chat] || []
+        if (!mine.length) return
+        const k = Object.assign({}, kept); delete k[chat]; kept = k
+        pending = pending.concat(mine.filter(c => !c.failed && !pending.some(x => x.key === c.key)).map(c => c.linkFailed ? Object.assign({}, c, { linkFailed: false }) : c))
+        if (mine.some(c => c.failed)) ca.failed(qsTr("Couldn't attach the file. Please try again."))
+        else if (mine.some(c => c.linkFailed)) ca.failed(qsTr("Couldn't update the link settings. Please try again."))
+    }
+    /// Where the card `key` (numbered `seq` in its `field`, "seq" or
+    /// "linkSeq", if given) is: "" in the box, else the chat it's kept for;
+    /// null when it's gone.
+    function placeOf(key, seq, field) {
+        const is = c => c.key === key && (seq === undefined || c[field || "seq"] === seq)
+        if (pending.some(is)) return ""
+        for (const chat in kept) if (kept[chat].some(is)) return chat
+        return null
+    }
+    function cardsIn(place) { return place === "" ? pending : kept[place] }
+    function changeIn(place, key, changes) {
+        const list = cardsIn(place).map(c => c.key === key ? Object.assign({}, c, changes) : c)
+        if (place === "") { pending = list; return }
+        const k = Object.assign({}, kept); k[place] = list; kept = k
+    }
     readonly property string tag: "cloud-attach-" + Math.floor(Math.random() * 1e9) + ":"
     property int seq: 0
 
@@ -53,7 +99,7 @@ Item {
             // file, say in another chat, is told apart.)
             const seq = ++ca.seq
             pending = pending.concat([{ key: key, name: f.name, kind: f.kind || "", loading: true, seq: seq }])
-            filesBackend.driveAction(tag + seq + "|" + encodeURIComponent(key) + ":attach_prepare",
+            Backends.files.driveAction(tag + seq + "|" + encodeURIComponent(key) + ":attach_prepare",
                 JSON.stringify({ name: f.name, web_url: f.web_url, drive_id: f.drive_id || "", id: f.id || "", kind: f.kind || "" }),
                 JSON.stringify({ check_chat: checkChat || "" }))
         }
@@ -73,35 +119,41 @@ Item {
     signal accessChecked(string key, bool noAccess, bool group)
     function update(key, changes) { pending = pending.map(c => c.key === key ? Object.assign({}, c, changes) : c) }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, error) {
             if (!op.startsWith(ca.tag)) return
             const rest = op.slice(ca.tag.length)
             const cut = rest.lastIndexOf(":")
             const kind = rest.slice(cut + 1)
             let head = rest.slice(0, cut)
-            const bar = kind === "attach_prepare" ? head.indexOf("|") : -1
+            const bar = kind === "attach_prepare" || kind === "attach_link" ? head.indexOf("|") : -1
             const seq = bar >= 0 ? Number(head.slice(0, bar)) : -1
             if (bar >= 0) head = head.slice(bar + 1)
             const key = decodeURIComponent(head)
             if (kind === "attach_prepare") {
                 // (The card was removed, or the box sent or cleared, or it's
                 // an earlier card's answer, meanwhile.)
-                const was = ca.pending.find(x => x.key === key)
-                if (!was || was.seq !== seq) return
+                // (Its chat's, kept while another is open: it's finished there.)
+                const place = ca.placeOf(key, seq)
+                if (place === null) return
+                const was = ca.cardsIn(place).find(x => x.key === key && x.seq === seq)
+                if (error && place !== "") { ca.changeIn(place, key, { loading: false, failed: true }); return }
                 if (error) { ca.remove(key); ca.failed(qsTr("Couldn't attach the file. Please try again.")); return }
                 const v = JSON.parse(result)
                 let file = v.file
                 if (was.linked && file) file = Object.assign({}, file, { share_url: file.object_url, share_id: "", scope: "existingAccess", link_description: ca.lineFor(3, false) })
-                ca.update(key, { loading: false, file: file, thumbnail: v.thumbnail, name: file && file.name ? file.name : was.name, kind: file && file.kind ? file.kind : was.kind,
+                ca.changeIn(place, key, { loading: false, file: file, thumbnail: v.thumbnail, name: file && file.name ? file.name : was.name, kind: file && file.kind ? file.kind : was.kind,
                                  link: was.linked ? { scope: 3, edit: !!file && file.role === "write" } : was.link })
-                if (v.access) ca.accessChecked(key, !!v.access.no_access, !!v.access.group)
+                if (v.access && place === "") ca.accessChecked(key, !!v.access.no_access, !!v.access.group)
             } else if (kind === "attach_link") {
-                const c = ca.pending.find(x => x.key === key)
-                if (!c) return
-                if (error) { ca.update(key, { linking: false }); ca.failed(qsTr("Couldn't update the link settings. Please try again.")); return }
+                // (Its own card's, by the number its request was given: the
+                // same file may be in another chat's box by now.)
+                const place = ca.placeOf(key, seq, "linkSeq")
+                if (place === null) return
+                const c = ca.cardsIn(place).find(x => x.key === key && x.linkSeq === seq)
+                if (error) { ca.changeIn(place, key, { linking: false, linkFailed: place !== "" }); if (place === "") ca.failed(qsTr("Couldn't update the link settings. Please try again.")); return }
                 const v = JSON.parse(result)
-                ca.update(key, { linking: false, file: Object.assign({}, c.file, { share_url: v.url, share_id: v.share_id, scope: v.scope, link_description: c.wantLine }) })
+                ca.changeIn(place, key, { linking: false, file: Object.assign({}, c.file, { share_url: v.url, share_id: v.share_id, scope: v.scope, link_description: c.wantLine }) })
             }
         }
     }
@@ -125,7 +177,7 @@ Item {
         id: attachMenuC
         AttachMenu {
             id: attachMenu
-            onAttachCloud: { if (backend.personalAccount) { ca.personalPickerNow().open(); return } ca.cloudPickerNow().entry = "home"; ca.cloudPickerNow().open() }
+            onAttachCloud: { if (Backends.core.personalAccount) { ca.personalPickerNow().open(); return } ca.cloudPickerNow().entry = "home"; ca.cloudPickerNow().open() }
             onBrowseChannels: { ca.cloudPickerNow().entry = { team: ca.teamName, team_id: ca.teamId, channel_id: ca.chatId }; ca.cloudPickerNow().open() }
             onUpload: ca.uploadRequested()
             onPicked: f => ca.attach([f])
@@ -202,20 +254,25 @@ Item {
                     box.applyLoopLink(scope, edit, expiration, password, ca.lineFor(scope, edit))
                     return
                 }
-                const key = ca.linkKey
-                const c = ca.pending.find(x => x.key === key)
-                if (!c || !c.file) return
-                const line = ca.lineFor(scope, edit)
-                if (scope === 3) {
-                    // Existing access: no link; the file's own address goes.
-                    ca.update(key, { link: { scope: scope, edit: edit }, file: Object.assign({}, c.file, { share_url: c.file.object_url, share_id: "", scope: "existingAccess", link_description: line }) })
-                    return
-                }
-                ca.update(key, { linking: true, wantLine: line, link: { scope: scope, edit: edit, expiration: expiration, password: password } })
-                filesBackend.driveAction(ca.tag + encodeURIComponent(key) + ":attach_link", "{}", JSON.stringify({ site: c.file.site_url, list: c.file.list_id, item: c.file.unique_id,
-                    scope: scope, edit: edit, expiration: expiration, password: password, chat_id: ca.chatId }))
+                ca.applyLink(ca.linkKey, scope, edit, expiration, password)
             }
         }
+    }
+    /// The Link settings chosen for the card `key` in the box.
+    function applyLink(key, scope, edit, expiration, password) {
+        const c = ca.pending.find(x => x.key === key)
+        if (!c || !c.file) return
+        const line = ca.lineFor(scope, edit)
+        if (scope === 3) {
+            // Existing access: no link; the file's own address goes.
+            ca.update(key, { link: { scope: scope, edit: edit }, file: Object.assign({}, c.file, { share_url: c.file.object_url, share_id: "", scope: "existingAccess", link_description: line }) })
+            return
+        }
+        // (Numbered as its read is, TASK-0978: its answer is this card's.)
+        const seq = ++ca.seq
+        ca.update(key, { linking: true, linkSeq: seq, wantLine: line, link: { scope: scope, edit: edit, expiration: expiration, password: password } })
+        Backends.files.driveAction(ca.tag + seq + "|" + encodeURIComponent(key) + ":attach_link", "{}", JSON.stringify({ site: c.file.site_url, list: c.file.list_id, item: c.file.unique_id,
+            scope: scope, edit: edit, expiration: expiration, password: password, chat_id: ca.chatId }))
     }
     property var linkDialogObj: null
     function linkDialogNow() { if (!linkDialogObj) linkDialogObj = linkDialogC.createObject(ca); return linkDialogObj }

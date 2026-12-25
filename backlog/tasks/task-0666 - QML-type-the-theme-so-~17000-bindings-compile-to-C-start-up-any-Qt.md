@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-10T14:45:00Z'
-updated_date: '2026-12-21T06:28:00Z'
+updated_date: '2026-12-22T01:25:00Z'
 labels:
   - performance
   - qml
@@ -120,5 +120,25 @@ Scheduling: the change touches nearly every QML file (327 read theme). Run it as
   - So batch 1 is speed-neutral: every difference is within the A/A spread. It is kept for the compiled bindings and the lint, with no speed claim. The earlier -81 ms was variance.
   - The A/A pair (the same two main binaries) differed by 54 ms cold at 03:13 and by 10 ms here. So that gap belonged to the session, not to the bytes, and the file-layout explanation doesn't hold. The method's answer is the same: take the A/A spread from the same session.
   - linuxlt: perf_event_paranoid back to 4, /home/randy/ci-0666 removed (checked after the slot).
-- Left: batches 2-4 (78 listed files), each measured this way, then AC #2-#5.
+- Built so far (step 2, batch 2, on main fda24ed00): the 30 smallest listed files typed by the generator, none by hand: ExternalBadge, StoreButton, UnverifiedBadge, MessageText, AttendanceCard, AboutBotDialog, ArrowTip, UndoDeleteButton, BarButton, QuantityBox, RoomNotice, SelectCheck, CallHandoffScreen, MessageStatusIcons, SharedDisplayWindow, AvatarCreate, CardResponseBar, TimerSpin, AvatarNotice, ClipDrawer, MobileAppDialog, MutedNotice, RadioMenu, CodeBoxes, Dropdown, AvailabilityBox, WorkflowsDialog, LoopAccessPopover, CopilotHistoryPane, ChatBubble.
+  - remap_rich_text_ids.mjs moved 2 allowlist ids (AvailabilityBox, MessageText).
+  - qmllint 6.10.2 on the 30 files: 0 above the baseline; the baseline lowered for 29 of them (196 fewer findings, all unqualified).
+  - theme-untyped.txt is now 48 files.
+
+- Batch 2 CI: a Rust test pinned MessageText.qml's stylesheet text (backend_identity_mask_tests.rs, text_styled_unseen_inside_a_name_is_drawn: `theme.link`, `theme.brandForeground1`, `theme.mentionMe`); it reads `root.th.<token>` now. Box test: ghbuild harness-tests identity_mask, 98 passed (run 50803349088). No other Rust test pins `theme.` in a QML file; batches 3-4 should still grep for it.
+
+- Batch 2 measured 2026-12-21 13:15-13:29 UTC, linuxlt QUIET, ost-test1 in spatest, the docs/perf/benchmarks.md method: two GitHub release harness builds per arm, main fda24ed00 (runs 50789848410, 50795650486; build ids cd3e149c, 69e105f4) and batch 2 7b82e6a9d (runs 50789848541, 50795649670; 0f192501, 3f7382a2), 6 rounds rotating, each launch's UTC time logged (the calls agent's slot ran on testpc1/2 at the same time).
+  - Medians, main -> batch 2 (A/A main, batch 2): warm to chat list 1421 -> 1423 ms (+4, -6); cold to chat list 1990 -> 1976 ms (-4, -4); cold qml_ready 992 -> 988 (-8, -4); instructions:u to the first frame 7937M -> 7940M (+9M, +26M); task-clock 1474 -> 1475 ms (-10, +9).
+  - Cold's -14 ms is beyond that row's A/A, so paired by round: -52 +16 -33 -8 -2 +2 ms (median -5, lower in 4/6; -5 ms mean without round 1, where both main launches were the run's highest). Warm by round: median +2. So batch 2 is speed-neutral, like batch 1; no speed claim.
+  - linuxlt after: perf_event_paranoid 4 (revert timer armed at 13:50 UTC as well), the copies removed, no ost-desktop.
+- Built so far (step 2, batch 3, on main d96e44fb4, rebased onto batch 2): the next 30 listed files typed by the generator, none by hand: EnrollmentDone, InviteDialog, AiPopover, AutoLocationDialog, NoiseSuppressionChoice, ImageLightbox, ChannelAgentToast, LiveStreamPlayer, RttBox, ListCard, UrlPreviewCard, HoverBar, EventStagePreview, CaptionStylesPane, ChildWindowTitleBar, TestCallReport, ChatNotesTab, CaptionsPopout, RoomAutoExit, RetryScreen, CallAlert, PptLiveStage, TeamActionDialog, CopilotPane, VideoTileMenu, VoiceCaptureDialog, PersonalPhotosTab, LoopPage, LoopCard, SuggestedActionsRow.
+  - remap_rich_text_ids.mjs moved 1 allowlist id (CallAlert).
+  - qmllint: CI's 6.10.2 (ghbuild qmllint, run 50817773387) 0 above the baseline over the tree; the baseline lowered for 28 of the files (26 from the local 6.10.2, 269 fewer findings; EventStagePreview and LoopPage from CI's counts, 12 fewer: the local Qt lacks QtWebChannel/QtWebEngine).
+  - No Rust, JS or QML test pins `theme.` text in these files.
+  - theme-untyped.txt is now 18 files.
+- Batch 3 measured 2026-12-22 01:10-01:25 UTC, linuxlt QUIET, ost-test1 in spatest, the docs/perf/benchmarks.md method: two GitHub release harness builds per arm, main d96e44fb4 (runs 50817805919, 50932370801) against batch 3 on it (50821155385, 50932370224), each binary's sha256 pinned before the slot and checked again on linuxlt; 6 rounds rotating. (The first slot, 12-21 16:22, stopped at its builds gate: two builds weren't made yet.)
+  - Medians, main -> batch 3 (A/A main, batch 3): warm to chat list 1408 -> 1412 ms (+7, -2); cold to chat list 1988 -> 1979 ms (-15, -7); cold qml_ready 999 -> 988 (-12, -15); instructions:u to the first frame 7952M -> 7951M (+23M, +25M); task-clock 1472 -> 1469 ms (-4, +10).
+  - Every difference is within the same session's A/A (cold paired by round: -19 -14 +9 -4 -35 0, median -9). Speed-neutral, like batches 1 and 2; no speed claim.
+  - linuxlt after: perf_event_paranoid 4, the copies removed.
+- Left: batch 4 (18 listed files), then AC #2-#5.
 <!-- SECTION:NOTES:END -->

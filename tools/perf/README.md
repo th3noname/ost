@@ -46,7 +46,7 @@ tools/perf/ost_bench.py target/debug/ost-desktop ost.jsonl --runs 1 --suite idle
 OST_PROFILE=spatest tools/perf/ost_bench.py target/release/ost-desktop ost.jsonl --runs 1 --suite receive \
   --timeout 400 -- --perf-receive-chat="OST~perf~chat~18" --perf-receive-secs=150
 # 2. Teams desktop (from the laptop, CDP tunnel up): the same chat, 150 s.
-tools/perf/teams_desktop.sh receive 150
+TDHOST=testpc1 tools/perf/teams_desktop.sh receive 150
 # 3. The sender (linuxlt), once both are watching: 6 pings, 15 s apart, to the id step 1 logged
 #    (receive_chat, with its members: all OST test accounts).
 OST_PROFILE=test2 tools/perf/ping.sh target/release/teams-cli '<receive_chat id>' 6 15
@@ -57,7 +57,7 @@ OST_PROFILE=test2 tools/perf/ping.sh target/release/teams-cli '<receive_chat id>
 - Teams' side (`teams_cdp.mjs receive`) times each ping to its message node in the open chat, plus one frame. The page's clock and the sender's are both put on the laptop's clock. Each offset is measured over 15 round trips before and after the batch, using the sample with the shortest round trip. Each result's note gives the offsets, their error bound and their drift.
 - The receive step logs the chat's id and member names (`receive_chat`) and, at the end, the ids of the pings it saw (`receive_ids`). Delete the pings as OST Test 2 with `--delete-test-messages=<ids>`.
 
-**switch_teams (TASK-0548).** Both clients show teams and channels inside Chat in this tenant (the unified view), so the metric is choosing a team in "Teams and channels" until its channels are shown. The team is `targets.json` `switch_team` (default: the channel's team). It is collapsed first and expanded again by the timed click, 5 times. OST: `--suite teams` (`--perf-switch-team=<name>`, `--perf-switch-runs=5`). Teams: `teams_desktop.sh metrics 5 switch_teams`.
+**switch_teams (TASK-0548).** Both clients show teams and channels inside Chat in this tenant (the unified view), so the metric is choosing a team in "Teams and channels" until its channels are shown. The team is `targets.json` `switch_team` (default: the channel's team). It is collapsed first and expanded again by the timed click, 5 times. OST: `--suite teams` (`--perf-switch-team=<name>`, `--perf-switch-runs=5`). Teams: `TDHOST=testpc1 teams_desktop.sh metrics 5 switch_teams`.
 
 **RAM after 20 chats (TASK-0549).** Both clients open the same 20 chats, the ids in `targets.json` `chats20`: chats with messages, opened only (nothing is sent). All were test accounts only until 2026-12-15, when `OST group test` got a real person in it. Pass them to OST with `--perf-chats20="$(jq -r '.chats20 | join("|")' $T)"`. Teams' `open20` finds each row by its id. They are the 1:1 with OST Test 2, `OST group test`, and 18 group chats with OST Test 2 and OST Test 3, `OST perf chat 1` to `18`, made for this with one message each. `--suite seedchats --perf-seed-chats=18 --perf-seed-oids=<OST Test 2's object id>,<OST Test 3's object id>` makes any that are missing. The 1:1 with OST Test 3 isn't one of them: it's Teams' neutral chat (`teams_cdp.mjs`), already open before the first.
 

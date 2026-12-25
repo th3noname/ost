@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Settings ▸ People ▸ Synced contacts ▸ From your mobile device (Teams for
@@ -42,12 +43,12 @@ Popup {
 
     function load() {
         seq++; rows = ""; link = ""; error = ""; copied = false; expired = false; loading = true
-        backend.eventsRequest("tflContactSyncQr", reqId, "{}")
+        Backends.core.eventsRequest("tflContactSyncQr", reqId, "{}")
     }
     onAboutToShow: load()
     onClosed: { expiry.stop(); loading = false }
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id !== root.reqId) return
             root.loading = false
@@ -113,7 +114,7 @@ Popup {
             Image {
                 visible: qrCanvas.visible
                 anchors.centerIn: parent; width: 32; height: 32; sourceSize: Qt.size(64, 64)
-                source: { backend.emoticonsVersion; return backend.picture("https://tflteams.public.onecdn.static.microsoft/evergreen-assets/tfl-onboarding/teams_icon.svg") }
+                source: { Backends.core.emoticonsVersion; return Backends.core.picture("https://tflteams.public.onecdn.static.microsoft/evergreen-assets/tfl-onboarding/teams_icon.svg") }
                 asynchronous: true
             }
             BusyIndicator { anchors.centerIn: parent; running: root.loading; visible: running }
@@ -155,7 +156,7 @@ Popup {
                 Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Copy Link"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(copyBtn, "white") }
             }
             HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { backend.copyHtml("", root.link); root.copied = true } }
+            TapHandler { onTapped: { Backends.core.copyHtml("", root.link); root.copied = true } }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Copy Link")
         }

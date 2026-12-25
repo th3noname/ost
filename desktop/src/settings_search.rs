@@ -103,7 +103,13 @@ static INDEX: &[Entry] = &[
     e("general", "auto-start-setting", "system-section", "", T("Auto-start OST"), N, A),
     e("general", "open-in-background-setting", "system-section", "", T("Open application in background"), N, A),
     e("general", "keep-app-running-on-close-setting", "system-section", "", T("On close, keep the application running"), N, A),
-    e("general", "window-mode-section", "window-mode-section", "", T("Opening content in OST windows"), T("Choose to open the following content in either the main window or a new window. This will only apply to this account."), A),
+    // The window cards ECS picks (window_cards.mjs; TASK-0675): the
+    // consolidated one, or a card each for the content, pages and new
+    // chats. Teams' index has the cards its General page renders.
+    e("general", "window-mode-section", "window-mode-section", "", T("Opening content in OST windows"), T("Choose to open the following content in either the main window or a new window. This will only apply to this account."), Flag("windowConsolidated")),
+    e("general", "new-window-section", "new-window-section", "", T("Opening content in OST windows"), I("Open incoming notifications and links in the main window or a new window. This will only apply to this account.", "framework:ka7c1h4gy"), Flag("windowContent")),
+    e("general", "new-fcm-window-section", "new-fcm-window-section", "", I("Open pages in OST window", "framework:k7y3zljnh"), I("Open in the main window or a new window. This will only apply to this account.", "framework:k5vizseqm"), Flag("windowPages")),
+    e("general", "new-chat-section", "new-chat-section", "", I("Starting chats", "framework:krw77gjc"), I("Create new chats in the main window or a new window. This will only apply to this account.", "framework:ka78dnu2"), Flag("windowChats")),
     e("general", "meeting-section", "meeting-section", "", T("Meeting"), N, A),
     e("general", "leave-confirmation-setting", "meeting-section", "", T("Ask me to confirm when I leave a meeting"), N, A),
     e("general", "language-settings", "language-settings", "", T("Language and regional formats"), T("Please restart OST to apply language settings. Date and time format settings are applied automatically."), A),
@@ -306,7 +312,9 @@ pub struct Context {
     /// The conditional settings OST shows right now: "copilot",
     /// "copilotHistory", "earlyAccess", "attendant", "callGroup",
     /// "delegates", "forwardAll", "alsoRing", "unanswered", "ringDelay",
-    /// "moreRingtones", "ownBanners" ("apps" follows from `apps`).
+    /// "moreRingtones", "ownBanners", and General's window cards:
+    /// "windowConsolidated", or "windowContent", "windowPages" and
+    /// "windowChats" for the separate cards ("apps" follows from `apps`).
     pub flags: Vec<String>,
     /// The download folder as Files and links shows it.
     pub download_dir: String,
@@ -651,6 +659,52 @@ mod tests {
             labels("position on the screen", &banners),
             ["Notifications and activity > Position on the screen"]
         );
+    }
+
+    // General's window cards are found as the page shows them: the card
+    // ECS picked (window_cards.mjs) and no other (Codex on #876: the
+    // consolidated card was found where Teams' defaults hide it).
+    const WINDOW_CARDS: [&str; 4] = [
+        "window-mode-section",
+        "new-window-section",
+        "new-fcm-window-section",
+        "new-chat-section",
+    ];
+
+    #[test]
+    fn window_cards_follow_their_flags() {
+        let with = |flags: &[&str]| {
+            let mut cx = work();
+            cx.flags.extend(flags.iter().map(|f| f.to_string()));
+            search("new window", &cx)
+                .into_iter()
+                .filter(|h| WINDOW_CARDS.contains(&h.id.as_str()))
+                .map(|h| (h.id, h.title, h.section_title))
+                .collect::<Vec<_>>()
+        };
+        let card = |id: &str, title: &str| (id.to_string(), title.to_string(), title.to_string());
+        let content = || card("new-window-section", "Opening content in OST windows");
+        let pages = || card("new-fcm-window-section", "Open pages in OST window");
+        let chats = || card("new-chat-section", "Starting chats");
+        let consolidated = || card("window-mode-section", "Opening content in OST windows");
+        assert!(with(&[]).is_empty());
+        assert_eq!(with(&["windowChats"]), [chats()]);
+        assert_eq!(
+            with(&["windowContent", "windowPages", "windowChats"]),
+            [content(), pages(), chats()]
+        );
+        assert_eq!(with(&["windowContent"]), [content()]);
+        assert_eq!(with(&["windowConsolidated"]), [consolidated()]);
+        // Each card's own subtitle finds it.
+        let mut cx = work();
+        cx.flags.push("windowChats".into());
+        assert_eq!(
+            labels("create new chats", &cx),
+            [
+                "General > Create new chats in the main window or a new window. This will only apply to this account."
+            ]
+        );
+        assert!(labels("choose to open the following", &cx).is_empty());
     }
 
     #[test]

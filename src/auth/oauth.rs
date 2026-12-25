@@ -265,8 +265,16 @@ pub fn browser_renewal_due() -> bool {
     let Ok(config) = Config::load() else {
         return false;
     };
+    renewal_due_in(&config, now_secs())
+}
+
+/// Whether `config`'s browser sign-in is due its renewal at `now`. Also
+/// once a refused refresh token signed it out (its sign-in method stays,
+/// its end goes): the desktop's ten-minute check then still tries a silent
+/// renewal, as after one whose page never answered (TASK-1123).
+pub(crate) fn renewal_due_in(config: &Config, now: u64) -> bool {
     super::is_browser_flow(config.auth_flow.as_deref())
-        && renewal_due(config.refresh_token_ends, now_secs())
+        && renewal_due(config.refresh_token_ends, now)
 }
 
 /// Whether the browser sign-in's renewal comes within `lead_secs` (it is
@@ -920,9 +928,14 @@ pub fn browser_sign_in() -> bool {
 /// account's (Teams on the web for personal use's). `Some(true)` for the
 /// personal one.
 pub fn browser_session() -> Option<bool> {
+    Config::load().ok().and_then(|c| browser_session_of(&c))
+}
+
+/// [`browser_session`] for `config`.
+pub(crate) fn browser_session_of(config: &Config) -> Option<bool> {
     // (a personal account's device-code sign-in renews from its own,
     // longer-lived refresh token: None)
-    match Config::load().ok().and_then(|c| c.auth_flow).as_deref() {
+    match config.auth_flow.as_deref() {
         Some(super::TEAMS_WEB_FLOW) => Some(false),
         Some(super::TEAMS_LIVE_FLOW) => Some(true),
         _ => None,
@@ -1391,6 +1404,9 @@ fn clear_stored_sign_in() -> Result<()> {
     }
     // (And whatever an earlier involuntary end set aside: TASK-0886.)
     super::kept_aside::sign_out();
+    // The account's kept Trouter endpoint: its ids and the chat socket's
+    // saved connection parameters (TASK-0823).
+    crate::trouter::registrar::forget_kept_endpoint();
     cleared
 }
 
@@ -1975,3 +1991,7 @@ pub(crate) mod net_tests;
 #[cfg(test)]
 #[path = "oauth_status_tests.rs"]
 mod status_tests;
+
+#[cfg(test)]
+#[path = "oauth_renew_net_tests.rs"]
+mod renew_net_tests;

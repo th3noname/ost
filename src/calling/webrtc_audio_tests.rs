@@ -76,6 +76,8 @@ pub(in crate::calling) async fn local(n: u32, receive_video: bool) -> LocalAudio
         answered_pts: None,
         start_muted: false,
         start_held: false,
+        start_no_audio: false,
+        mute: None,
         candidates: vec![ice::IceCandidate {
             foundation: "1".into(),
             component: 1,
@@ -399,6 +401,80 @@ async fn a_call_started_muted_or_held_is_so_from_the_first_frame() {
     hear_tone(&dc.mic, &dd.speaker).await;
 }
 
+/// A call without audio stays without audio after a hold: resuming the hold
+/// (a call waiting, a breakout room) leaves it so, unmuted or not. Only
+/// turning the audio on brings both ways back.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_call_without_audio_stays_without_audio_after_a_hold() {
+    let (da, db) = (give_devices(), give_devices());
+    let (la, lb) = (local(21, false).await, local(22, false).await);
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (a, _b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    hear_tone(&da.mic, &db.speaker).await;
+    hear_tone(&db.mic, &da.speaker).await;
+
+    // A without audio (not muted), then held and resumed.
+    a.set_no_audio(true);
+    a.set_held(true);
+    a.set_held(false);
+    assert!(a.is_no_audio() && !a.is_held() && !a.is_muted());
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    while db.speaker.try_recv().is_ok() {}
+    while da.speaker.try_recv().is_ok() {}
+    for n in 0..25 {
+        da.mic.send(tone(n)).unwrap();
+        db.mic.send(tone(n)).unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // B gets only quiet from A, and nothing of B plays at A.
+    let at_b: Vec<f64> = db.speaker.try_iter().map(|f| rms(&f)).collect();
+    assert!(at_b.iter().all(|&l| l < 500.0), "{at_b:?}");
+    assert!(
+        da.speaker.try_recv().is_err(),
+        "a call without audio played"
+    );
+
+    // The audio turned on: both ways again.
+    a.set_no_audio(false);
+    assert!(!a.is_no_audio());
+    hear_tone(&da.mic, &db.speaker).await;
+    hear_tone(&db.mic, &da.speaker).await;
+}
+
+/// A call joined without audio is so from its first frame (even of a tone
+/// waiting in its microphone), not held, and a resume leaves it so.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_call_started_without_audio_is_so_from_the_first_frame() {
+    let (dc, dd) = (give_devices(), give_devices());
+    let (mut lc, ld) = (local(23, false).await, local(24, false).await);
+    lc.start_no_audio = true;
+    let offer_sdp = lc.offer_sdp();
+    let answer_sdp = ld.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    for n in 0..5 {
+        dc.mic.send(tone(n)).unwrap();
+    }
+    let (c, _d) = call(lc, ld, &offer_sdp, &answer_sdp).await;
+    assert!(c.is_no_audio() && !c.is_held() && !c.is_muted());
+    c.set_held(false);
+    for n in 0..25 {
+        dc.mic.send(tone(n)).unwrap();
+        dd.mic.send(tone(n)).unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let at_d: Vec<f64> = dd.speaker.try_iter().map(|f| rms(&f)).collect();
+    assert!(at_d.iter().all(|&l| l < 500.0), "{at_d:?}");
+    assert!(
+        dc.speaker.try_recv().is_err(),
+        "a call without audio played"
+    );
+    c.set_no_audio(false);
+    hear_tone(&dc.mic, &dd.speaker).await;
+    hear_tone(&dd.mic, &dc.speaker).await;
+}
+
 #[tokio::test]
 async fn an_audio_only_call_refuses_video_changes_and_answers_reoffers() {
     let (la, lb) = (local(3, false).await, local(4, false).await);
@@ -563,9 +639,16 @@ async fn a_one_to_one_call_takes_its_data_line_in_its_dtls_session() {
     assert!(a_answer.contains("a=x-ssrc-range:9001-9001"), "{a_answer}");
     assert!(b.send_real_time_text("hi"));
     assert!(a.send_real_time_text("hello"));
-    // Held and resumed with the channel open.
+    // Without audio, the data line isn't held: its words and give / take
+    // control go on. A hold holds it.
+    a.set_no_audio(true);
+    assert_eq!(a.data_held(), Some(false));
     a.set_held(true);
+    assert_eq!(a.data_held(), Some(true));
+    a.set_no_audio(false);
+    // Held and resumed with the channel open.
     a.set_held(false);
+    assert_eq!(a.data_held(), Some(false));
     // Asked again: answered the same, without a second channel.
     let again = b
         .answer_reoffer(&with_data_offer(&offer_sdp, true, 4000))
@@ -611,7 +694,10 @@ async fn an_offer_with_a_two_byte_twcc_id_is_answered_without_it() {
 #[cfg(feature = "video")]
 #[tokio::test]
 async fn each_calls_senders_go_by_that_calls_own_estimate() {
-    use super::super::webrtc_video::sender_estimate;
+    // What a sender goes by: its own call's send side (RtpOut::bwe).
+    let sender_estimate = |bwe: Option<&super::super::send_bwe::Shared>| {
+        bwe.map_or(0, |b| b.lock().unwrap_or_else(|e| e.into_inner()).bps())
+    };
     let (la1, lb1) = (local(71, true).await, local(72, true).await);
     let offer1 = la1.offer_sdp_with_video();
     let answer1 = lb1.answer_sdp_with(&WebRtcOffer::parse(&offer1).unwrap(), true);
@@ -737,6 +823,155 @@ async fn a_video_call_negotiates_camera_and_share_changes_by_reoffer() {
     a.reoffer(Reoffer::Camera(false)).unwrap();
     a.cancel_reoffer();
     assert!(!a.reoffer_pending());
+}
+
+/// `answer` with its screen-sharing line turned down (inactive).
+#[cfg(feature = "video")]
+fn without_share(answer: &str) -> String {
+    answer
+        .split_inclusive("m=")
+        .map(|part| {
+            if part.contains("a=label:applicationsharing-video") {
+                part.replace("a=sendrecv", "a=inactive")
+                    .replace("a=recvonly", "a=inactive")
+                    .replace("a=sendonly", "a=inactive")
+            } else {
+                part.to_string()
+            }
+        })
+        .collect()
+}
+
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn an_answer_taking_the_camera_sets_the_peers_level_again() {
+    let (la, lb) = (local(11, true).await, local(12, true).await);
+    let offer_sdp = la.offer_sdp_with_video();
+    let answer_sdp = lb.answer_sdp_with(&WebRtcOffer::parse(&offer_sdp).unwrap(), true);
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    // Level 3.1: 720p30 fits, no ceiling.
+    assert_eq!(a.send_control.get(), None);
+
+    // Camera on, answered at Baseline 3.0: 1620 macroblocks at 25 fps
+    // from now on, not the 720p the first answer allowed.
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    assert!(answer.contains("profile-level-id=42e01f"), "{answer}");
+    let lower = answer.replace("profile-level-id=42e01f", "profile-level-id=42e01e");
+    assert_eq!(
+        a.take_reoffer_answer(&lower).unwrap(),
+        (Reoffer::Camera(true), true)
+    );
+    let got = a.send_control.get().expect("held to the peer's level");
+    assert_eq!((got.max_fs, got.max_fps), (1620, 25));
+
+    // An answer that doesn't take the camera leaves it as it was.
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let refused = b
+        .answer_reoffer(&reoffer)
+        .unwrap()
+        .replace("a=recvonly", "a=inactive")
+        .replace("a=sendrecv", "a=inactive");
+    assert_eq!(
+        a.take_reoffer_answer(&refused).unwrap(),
+        (Reoffer::Camera(true), false)
+    );
+    assert_eq!(a.send_control.get().map(|l| l.max_fs), Some(1620));
+
+    // Answered at 3.1 again: the ceiling is lifted.
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    a.take_reoffer_answer(&answer).unwrap();
+    assert_eq!(a.send_control.get(), None);
+
+    // Our screen refused, while the same answer's camera line is at 3.0:
+    // the camera is held to it all the same.
+    let reoffer = a.reoffer(Reoffer::Share(true)).unwrap();
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    let refused =
+        without_share(&answer).replace("profile-level-id=42e01f", "profile-level-id=42e01e");
+    assert_eq!(
+        a.take_reoffer_answer(&refused).unwrap(),
+        (Reoffer::Share(true), false)
+    );
+    assert_eq!(a.send_control.get().map(|l| l.max_fs), Some(1620));
+
+    // Answered at 3.1 again: the ceiling is lifted.
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let answer = b.answer_reoffer(&reoffer).unwrap();
+    a.take_reoffer_answer(&answer).unwrap();
+    assert_eq!(a.send_control.get(), None);
+
+    // The other side's re-offer at 3.0, receiving B's camera: B is held to
+    // it too.
+    assert_eq!(b.send_control.get(), None);
+    let reoffer = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let lower = reoffer.replace("profile-level-id=42e01f", "profile-level-id=42e01e");
+    b.answer_reoffer(&lower).unwrap();
+    let got = b.send_control.get().expect("held to the offer's level");
+    assert_eq!((got.max_fs, got.max_fps), (1620, 25));
+    a.cancel_reoffer();
+}
+
+/// Teams desktop's 1:1 offer says max-fps=1500 (15 fps); about 2 s after
+/// our camera starts it re-offers max-fps=3000 (26334, 2026-12-19). The
+/// re-offer lifts the 15 fps the first offer set, or every such call
+/// would stay at 15.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_re_offer_raising_max_fps_lifts_the_frame_rate_ceiling() {
+    let (la, lb) = (local(13, true).await, local(14, true).await);
+    let plain = la.offer_sdp_with_video();
+    let at_15 = plain.replace(
+        "profile-level-id=42e01f\r\n",
+        "profile-level-id=42e01f;max-fps=1500\r\n",
+    );
+    assert_ne!(at_15, plain);
+    let answer_sdp = lb.answer_sdp_with(&WebRtcOffer::parse(&at_15).unwrap(), true);
+    let (a, b) = call(la, lb, &at_15, &answer_sdp).await;
+    // B, answering, is held to the offer's 15 fps.
+    let got = b.send_control.get().expect("held to 15 fps");
+    assert_eq!(got.max_fps, 15);
+
+    // A's re-offer at 30 fps: B answers it and the ceiling is lifted.
+    let reoffer = a
+        .reoffer(Reoffer::Camera(true))
+        .unwrap()
+        .replace(";max-fps=1500", "");
+    let at_30 = reoffer.replace(
+        "profile-level-id=42e01f\r\n",
+        "profile-level-id=42e01f;max-fps=3000\r\n",
+    );
+    assert!(at_30.contains("max-fps=3000"), "{at_30}");
+    b.answer_reoffer(&at_30).unwrap();
+    assert_eq!(b.send_control.get(), None);
+    a.cancel_reoffer();
+}
+
+/// Teams' P2P video subscription fallback: a 1:1 peer's re-offer whose
+/// max-fs is below its level's (Teams web for a 960x540 tile) holds our
+/// camera to it, where the first offer's same fmtp held nothing.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_one_to_one_re_offers_max_fs_holds_the_camera_to_the_tile() {
+    let (la, lb) = (local(15, true).await, local(16, true).await);
+    let tile = "profile-level-id=42e01f;max-fs=2040;max-mbps=67500;max-fps=3000\r\n";
+    let plain = la.offer_sdp_with_video();
+    let first = plain.replace("profile-level-id=42e01f\r\n", tile);
+    assert_ne!(first, plain);
+    let answer_sdp = lb.answer_sdp_with(&WebRtcOffer::parse(&first).unwrap(), true);
+    let (a, b) = call(la, lb, &first, &answer_sdp).await;
+    // In the first offer the level's reading: 3.1 takes 720p30.
+    assert_eq!(b.send_control.get(), None);
+    let reoffer = a
+        .reoffer(Reoffer::Camera(true))
+        .unwrap()
+        .replace("profile-level-id=42e01f\r\n", tile);
+    assert!(reoffer.contains("max-fs=2040"), "{reoffer}");
+    b.answer_reoffer(&reoffer).unwrap();
+    let got = b.send_control.get().expect("held to the tile");
+    assert_eq!((got.max_fs, got.max_fps), (2040, 30));
+    a.cancel_reoffer();
 }
 
 /// The session version on an SDP's `o=` line.
@@ -869,6 +1104,56 @@ async fn glare_resends_are_bounded_and_an_answer_starts_them_over() {
     }
 }
 
+/// `sdp` again with its o= version `n` higher: Teams desktop's storm
+/// re-offer, the same offer under a new version (TASK-1007).
+#[cfg(feature = "video")]
+fn version_plus(sdp: &str, n: u64) -> String {
+    sdp.lines()
+        .map(|l| match l.strip_prefix("o=") {
+            Some(o) => {
+                let mut f: Vec<String> = o.split(' ').map(String::from).collect();
+                f[2] = (f[2].parse::<u64>().unwrap() + n).to_string();
+                format!("o={}\r\n", f.join(" "))
+            }
+            None => format!("{l}\r\n"),
+        })
+        .collect()
+}
+
+/// TASK-1007 with TASK-0906's glare: in a storm of limits-only re-offers,
+/// whose answers are held back, a re-offer of theirs that crosses one of
+/// ours is answered at once, and ours goes again straight after it: no
+/// held answer's wait in between.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn glare_in_a_reoffer_storm_answers_theirs_at_once_and_ours_goes_again() {
+    let (a, b) = video_pair().await;
+    let storm = b.reoffer(Reoffer::Camera(true)).unwrap();
+    b.take_reoffer_answer(&a.answer_reoffer(&storm).unwrap())
+        .unwrap();
+    let (paced_from, _) = super::super::reoffer_pace::PACE[0];
+    for n in 1..=u64::from(paced_from) {
+        a.answer_reoffer(&version_plus(&storm, n)).unwrap();
+    }
+    // The storm's next answer would be held back.
+    assert!(!a.reoffer_hold(&version_plus(&storm, 100)).is_zero());
+    // Ours goes out, and their next storm re-offer crosses it.
+    a.reoffer(Reoffer::Camera(true)).unwrap();
+    let theirs = version_plus(&storm, 101);
+    assert!(a.reoffer_hold(&theirs).is_zero());
+    a.answer_reoffer(&theirs).unwrap();
+    // Ours goes again at once, and is answered.
+    assert_eq!(a.take_glare_resend(), Some((Reoffer::Camera(true), true)));
+    let again = a.reoffer(Reoffer::Camera(true)).unwrap();
+    let answered = b.answer_reoffer(&again).unwrap();
+    assert_eq!(
+        a.take_reoffer_answer(&answered).unwrap(),
+        (Reoffer::Camera(true), true)
+    );
+    // With ours answered, the storm's answers are held back again.
+    assert!(!a.reoffer_hold(&version_plus(&storm, 102)).is_zero());
+}
+
 fn material(seed: u8) -> srtp::SrtpKeyingMaterial {
     srtp::SrtpKeyingMaterial {
         master_key: std::array::from_fn(|i| seed.wrapping_add(i as u8)),
@@ -888,6 +1173,7 @@ struct Rx {
     stats: Arc<Mutex<WebRtcStats>>,
     speaker: std_mpsc::Receiver<Vec<[i16; 2]>>,
     held: Arc<AtomicBool>,
+    no_audio: Arc<AtomicBool>,
     pending: ice::PendingChecks,
     /// The loop's ICE passwords (ours, the peer's), made up at run time.
     local_pwd: String,
@@ -934,6 +1220,7 @@ async fn start_rx_with(twcc_id: u8) -> Rx {
     let (spk_tx, speaker) = std_mpsc::sync_channel(64);
     let stats = Arc::new(Mutex::new(WebRtcStats::default()));
     let held = Arc::new(AtomicBool::new(false));
+    let no_audio = Arc::new(AtomicBool::new(false));
     let pending = ice::PendingChecks::default();
     let twcc = (
         Arc::new(std::sync::Mutex::new(super::super::twcc::Recorder::new())),
@@ -973,6 +1260,7 @@ async fn start_rx_with(twcc_id: u8) -> Rx {
         audio_ssrc: OUR_AUDIO,
         audio_clock: 8_000,
         held: held.clone(),
+        no_audio: no_audio.clone(),
         twcc: Some(twcc.clone()),
         twcc_id,
         bwe: Some(super::super::send_bwe::shared(twcc_id)),
@@ -993,6 +1281,7 @@ async fn start_rx_with(twcc_id: u8) -> Rx {
         stats,
         speaker,
         held,
+        no_audio,
         pending,
         local_pwd,
         remote_pwd,
@@ -1200,6 +1489,38 @@ async fn the_receive_loop_demultiplexes_stun_dtls_rtcp_and_rtp() {
     rx.task.abort();
 }
 
+/// Without audio the peer's audio isn't played but its video goes on
+/// (camera and screen); a hold stops both, as before.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn without_audio_the_video_goes_on_and_a_hold_stops_it() {
+    let mut rx = start_rx().await;
+    rx.no_audio.store(true, Ordering::Relaxed);
+    rx.rtp(0, 1, &[0x80; 160]).await;
+    rx.stats_when(|s| s.packets_received == 1).await;
+    assert!(rx.speaker.try_recv().is_err(), "played without audio");
+    rx.rtp(PT_H264_OFFER, 2, &[0x65, 0x88, 0x84]).await;
+    rx.stats_when(|s| s.packets_received == 2).await;
+    assert_eq!(
+        rx.video.ssrc.load(Ordering::Relaxed),
+        PEER_SSRC,
+        "no video without audio"
+    );
+
+    // On hold: its video goes nowhere.
+    rx.video.ssrc.store(0, Ordering::Relaxed);
+    rx.no_audio.store(false, Ordering::Relaxed);
+    rx.held.store(true, Ordering::Relaxed);
+    rx.rtp(PT_H264_OFFER, 3, &[0x65, 0x88, 0x84]).await;
+    rx.stats_when(|s| s.packets_received == 3).await;
+    assert_eq!(
+        rx.video.ssrc.load(Ordering::Relaxed),
+        0,
+        "a held call's video passed on"
+    );
+    rx.task.abort();
+}
+
 #[tokio::test]
 async fn the_receive_loop_records_meeting_arrivals_and_speakers() {
     let mut rx = start_rx().await;
@@ -1326,6 +1647,7 @@ struct Tx {
     dtmf: mpsc::UnboundedSender<u8>,
     muted: Arc<AtomicBool>,
     held: Arc<AtomicBool>,
+    no_audio: Arc<AtomicBool>,
     stats: Arc<Mutex<WebRtcStats>>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -1338,6 +1660,7 @@ async fn start_tx(bwe: bool) -> Tx {
     let (dtmf, dtmf_rx) = mpsc::unbounded_channel();
     let muted = Arc::new(AtomicBool::new(false));
     let held = Arc::new(AtomicBool::new(false));
+    let no_audio = Arc::new(AtomicBool::new(false));
     let stats = Arc::new(Mutex::new(WebRtcStats::default()));
     let task = tokio::spawn(send_loop(SendCtx {
         socket: Arc::new(MediaSocket::from(socket)),
@@ -1350,6 +1673,7 @@ async fn start_tx(bwe: bool) -> Tx {
         mic_rx: Some(mic_rx),
         muted: muted.clone(),
         held: held.clone(),
+        no_audio: no_audio.clone(),
         dtmf: Some((101, dtmf_rx)),
         encoder: super::super::audio_codec::Encoder::new(super::super::audio_codec::Codec::Pcmu),
         bwe: bwe.then(|| super::super::send_bwe::shared(super::super::twcc::EXTENSION_ID)),
@@ -1361,6 +1685,7 @@ async fn start_tx(bwe: bool) -> Tx {
         dtmf,
         muted,
         held,
+        no_audio,
         stats,
         task,
     }
@@ -1436,7 +1761,7 @@ async fn the_send_loop_sends_pcmu_and_dial_pad_tones_by_rfc4733() {
     );
 
     // A microphone frame goes out as PCMU (downsampled from the call
-    // rate); muted or held, silence goes out instead.
+    // rate); muted, held or without audio, silence goes out instead.
     let loud = vec![6000i16; super::super::audio_codec::FRAME];
     let mut voiced = false;
     for _ in 0..50 {
@@ -1448,7 +1773,7 @@ async fn the_send_loop_sends_pcmu_and_dial_pad_tones_by_rfc4733() {
         }
     }
     assert!(voiced, "the microphone never went out");
-    for flag in [tx.muted.clone(), tx.held.clone()] {
+    for flag in [tx.muted.clone(), tx.held.clone(), tx.no_audio.clone()] {
         flag.store(true, Ordering::Relaxed);
         // Packets already on their way may still carry the tone.
         let mut silent = 0;
@@ -1520,6 +1845,27 @@ fn report_blocks_are_found_in_compound_rtcp() {
     // A block cut short ends the search.
     assert_eq!(report_block(&compound[..compound.len() - 4], 60), None);
     assert_eq!(report_timings(&[0x81, 201, 0, 7, 0, 0, 0, 1]), vec![]);
+}
+
+#[test]
+fn a_report_reads_its_blocks_only_within_itself() {
+    // 60 receiver reports of 8 bytes, each claiming 31 blocks: the blocks
+    // it claims are the reports after it, not its own.
+    let one = [0x9f, 201, 0, 1, 0, 0, 0, 1];
+    let packet: Vec<u8> = one.repeat(60);
+    assert_eq!(report_timings(&packet), vec![]);
+    assert_eq!(report_block(&packet, 0x9fc9_0001), None);
+    // A real report after them is read, once.
+    let mut real = receiver_report(1, 50, 10, 2, 99);
+    let compound: Vec<u8> = [packet.clone(), real.clone()].concat();
+    assert_eq!(report_timings(&compound).len(), 1);
+    assert_eq!(report_block(&compound, 50), Some((10, 2, 1234, 99)));
+    // However many blocks the reports claim, no more are read than the
+    // packet has room for, each once.
+    real[0] = 0x9f;
+    let claimed: Vec<u8> = [real.clone(), one.repeat(40), real].concat();
+    assert!(report_timings(&claimed).len() <= claimed.len() / 24);
+    assert_eq!(report_timings(&claimed).len(), 2);
 }
 
 #[test]
@@ -1699,6 +2045,83 @@ async fn the_camera_line_sends_a_padding_probe_after_the_first_frame() {
         .map(|i| next.wrapping_add(i))
         .collect();
     assert_eq!(seqs, want, "numbered on after the frame");
+    drop(tx);
+    tokio::time::timeout(Duration::from_secs(5), fwd)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+/// On a line that resends (RTX negotiated), a probe's padding goes on the
+/// RTX stream, not numbered as media: the media numbering stays without
+/// gaps, so a receiver has nothing to ask for that was never kept. A media
+/// processor asked for such numbers about 290 times a second after a 1:1
+/// moved to it, none of which could be resent (cb860 K4, 2026-12-22).
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_resending_lines_probe_pads_on_the_rtx_stream() {
+    let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let (ours, theirs) = (material(21), material(22));
+    let srtp = Arc::new(Mutex::new(Some(
+        srtp::SrtpStreams::new(&ours, &theirs).unwrap(),
+    )));
+    let mut peer_srtp = srtp::SrtpStreams::new(&theirs, &ours).unwrap();
+    let line = super::super::webrtc_video::RtpLine::new(OUR_VIDEO);
+    let resend = super::super::rtx::Resender::new(OUR_VIDEO);
+    resend.set_payload_type(PT_H264_OFFER, Some(PT_RTX_OFFER));
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let fwd = tokio::spawn(forward_video(
+        rx,
+        Arc::new(MediaSocket::from(socket)),
+        peer.local_addr().unwrap().into(),
+        srtp,
+        super::super::call_health::Kind::VideoSend,
+        OUR_VIDEO,
+        Some(super::super::send_bwe::shared(
+            super::super::twcc::EXTENSION_ID,
+        )),
+        Some(line.clone()),
+        Some(resend.clone()),
+    ));
+    // A one-packet frame: the probe follows it.
+    let first = line.take_seq();
+    let mut frame = rtp::encode(PT_H264_OFFER, first, 90_000, OUR_VIDEO, &[0x7c; 50]);
+    frame[1] |= 0x80;
+    tx.send(frame).unwrap();
+    let mut buf = [0u8; 1500];
+    let (mut media, mut padding) = (Vec::new(), Vec::new());
+    while let Ok(Ok((n, _))) =
+        tokio::time::timeout(Duration::from_millis(400), peer.recv_from(&mut buf)).await
+    {
+        let data = &buf[..n];
+        if data[1] == 200 {
+            continue;
+        }
+        let p = rtp::decode(&peer_srtp.unprotect(data).unwrap()).unwrap();
+        assert!(p.extension, "stamped for feedback");
+        if p.padding {
+            assert!(p.payload.is_empty(), "padding only");
+            padding.push((p.ssrc, p.payload_type, p.sequence_number));
+        } else {
+            media.push((p.ssrc, p.sequence_number));
+        }
+    }
+    assert_eq!(media, vec![(OUR_VIDEO, first)]);
+    assert!(padding.len() >= 5, "probe packets {}", padding.len());
+    assert!(
+        padding
+            .iter()
+            .all(|&(ssrc, pt, _)| (ssrc, pt) == (resend.ssrc(), PT_RTX_OFFER)),
+        "on the RTX stream: {padding:?}"
+    );
+    let seqs: Vec<u16> = padding.iter().map(|p| p.2).collect();
+    let want: Vec<u16> = (0..seqs.len() as u16)
+        .map(|i| seqs[0].wrapping_add(i))
+        .collect();
+    assert_eq!(seqs, want, "numbered on the RTX stream");
+    // The camera's next packet follows its last with no number between.
+    assert_eq!(line.take_seq(), first.wrapping_add(1));
     drop(tx);
     tokio::time::timeout(Duration::from_secs(5), fwd)
         .await
@@ -1919,4 +2342,181 @@ async fn a_nacked_packet_goes_again_on_the_rtx_stream() {
         .await
         .unwrap()
         .unwrap();
+}
+
+/// TASK-1007: a new offer that moves a 1:1 call to a new session carries
+/// the re-offers paced so far, as Teams counts its storm per call leg:
+/// the new session holds the storm's next answer back as the old one did.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_new_session_takes_the_reoffer_pace_of_the_one_it_replaces() {
+    let (a, b) = video_pair().await;
+    let storm = b.reoffer(Reoffer::Camera(true)).unwrap();
+    b.take_reoffer_answer(&a.answer_reoffer(&storm).unwrap())
+        .unwrap();
+    let (paced_from, _) = super::super::reoffer_pace::PACE[0];
+    for n in 1..=u64::from(paced_from) {
+        a.answer_reoffer(&version_plus(&storm, n)).unwrap();
+    }
+    let next = version_plus(&storm, 100);
+    assert!(!a.reoffer_hold(&next).is_zero());
+    let (mut fresh, _other) = video_pair().await;
+    assert!(fresh.reoffer_hold(&next).is_zero());
+    fresh.take_reoffer_pace(&a);
+    assert_eq!(fresh.reoffer_hold(&next), a.reoffer_hold(&next));
+}
+
+/// Our 1:1 offer with a data line: an answer that takes it bundled opens
+/// the channel in the call's DTLS session; an answer turning it down, or
+/// an offer of ours without one, opens nothing.
+#[tokio::test]
+async fn our_offers_data_line_opens_when_the_answer_takes_it() {
+    let (la, lb) = (local(15, false).await, local(16, false).await);
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    let ours = with_data_offer(&offer_sdp, true, 4000);
+    // Turned down (outside BUNDLE, so answered with port 0).
+    let refused = b
+        .answer_reoffer(&with_data_offer(&offer_sdp, false, 4000))
+        .unwrap();
+    a.open_answered_data_line(&ours, &refused);
+    assert!(!a.send_real_time_text("hi"));
+    // Taken, but for a data line we never offered.
+    let taken = b.answer_reoffer(&ours).unwrap();
+    a.open_answered_data_line(&offer_sdp, &taken);
+    assert!(!a.send_real_time_text("hi"));
+    // Taken: both ends of the channel are open.
+    a.open_answered_data_line(&ours, &taken);
+    assert!(a.send_real_time_text("hello"));
+    assert!(b.send_real_time_text("hi"));
+}
+
+/// TASK-1131: the call's mute handed in by whoever starts it is what the
+/// media prepared for it in that task takes (none handed in: its own).
+#[tokio::test]
+async fn the_media_prepared_for_a_call_takes_the_mute_handed_in() {
+    let m = Arc::new(AtomicBool::new(false));
+    let local = with_call_mute(m.clone(), LocalAudio::prepare())
+        .await
+        .unwrap();
+    assert!(
+        local.mute.as_ref().is_some_and(|l| Arc::ptr_eq(l, &m)),
+        "the media didn't take the call's mute"
+    );
+    assert!(LocalAudio::prepare().await.unwrap().mute.is_none());
+}
+
+/// A call (A offered: placed, joined, moved, transferred, a consult; B
+/// answered) whose `talker` side uses `mute` (set to `click` once both
+/// sides are prepared, before they connect: a click while it rings or
+/// connects), with a tone waiting in that side's mic before it connects.
+/// The talker's devices and session, then the listener's.
+#[cfg(feature = "audio")]
+async fn call_with_mute(
+    talker_answers: bool,
+    mute: Arc<AtomicBool>,
+    click: Option<bool>,
+    n: u32,
+) -> (WebRtcAudioSession, Devices, WebRtcAudioSession, Devices) {
+    let (da, db) = (give_devices(), give_devices());
+    let (mut la, mut lb) = (local(n, false).await, local(n + 1, false).await);
+    if talker_answers {
+        lb.mute = Some(mute.clone());
+    } else {
+        la.mute = Some(mute.clone());
+    }
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    if let Some(c) = click {
+        mute.store(c, Ordering::SeqCst);
+    }
+    let talker_mic = if talker_answers { &db.mic } else { &da.mic };
+    for i in 0..5 {
+        talker_mic.send(tone(i)).unwrap();
+    }
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    if talker_answers {
+        (b, db, a, da)
+    } else {
+        (a, da, b, db)
+    }
+}
+
+/// What the listener heard of the talker from the call's first packet on,
+/// over 25 more frames of tone (none drained before).
+#[cfg(feature = "audio")]
+async fn heard_from_the_start(talker: &Devices, listener: &Devices) -> Vec<f64> {
+    for i in 0..25 {
+        talker.mic.send(tone(i)).unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    listener.speaker.try_iter().map(|f| rms(&f)).collect()
+}
+
+/// TASK-1131: muted while the call starts (a 1:1 call muted while it
+/// rings, an answer muted while it connects), or started muted (a
+/// transfer from a muted call, a join with the pre-join's mic off, a move
+/// while muted): from its first packet on, nothing of the mic reaches the
+/// other side, and the call says muted as the window does.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_call_muted_as_it_starts_sends_nothing_from_its_first_packet() {
+    let mut n = 51;
+    for talker_answers in [false, true] {
+        for (start, click) in [(false, Some(true)), (true, None)] {
+            let mute = Arc::new(AtomicBool::new(start));
+            let (s, dt, _l, dl) = call_with_mute(talker_answers, mute, click, n).await;
+            n += 2;
+            assert!(
+                s.is_muted(),
+                "the call isn't muted (answers: {talker_answers}, start {start})"
+            );
+            let levels = heard_from_the_start(&dt, &dl).await;
+            assert!(
+                levels.iter().all(|&l| l < 500.0),
+                "heard while muted (answers: {talker_answers}, start {start}): {levels:?}"
+            );
+        }
+    }
+}
+
+/// TASK-1131: a click between the media coming up and the call reaching
+/// the window's slot (its acknowledgement still on its way) goes through
+/// the call's own mute: silent at once.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_click_after_the_media_is_up_silences_it_at_once() {
+    let mute = Arc::new(AtomicBool::new(false));
+    let (_s, dt, _l, dl) = call_with_mute(false, mute.clone(), None, 61).await;
+    hear_tone(&dt.mic, &dl.speaker).await;
+    mute.store(true, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    while dl.speaker.try_recv().is_ok() {}
+    let levels = heard_from_the_start(&dt, &dl).await;
+    assert!(
+        levels.iter().all(|&l| l < 500.0),
+        "heard after the click: {levels:?}"
+    );
+}
+
+/// TASK-1131: unmuted all along, the call is heard from its first packet
+/// (the tone waiting before it connected included): the fix silences no
+/// one who isn't muted.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_call_unmuted_as_it_starts_is_heard_from_its_first_packet() {
+    let mut n = 63;
+    for talker_answers in [false, true] {
+        let mute = Arc::new(AtomicBool::new(false));
+        let (s, dt, _l, dl) = call_with_mute(talker_answers, mute, None, n).await;
+        n += 2;
+        assert!(!s.is_muted());
+        let levels = heard_from_the_start(&dt, &dl).await;
+        let first = levels.iter().position(|&l| l > 1000.0);
+        assert!(
+            first.is_some_and(|i| i < 10),
+            "not heard from the start (answers: {talker_answers}): {levels:?}"
+        );
+    }
 }

@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // A channel's Page tab as Teams shows it (measured in Teams on the web,
@@ -42,7 +43,7 @@ Rectangle {
     function createdForTest() { const p = page.item as LoopPage; return p ? p.createdInfo : null }
 
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onLoopHostReply(id, json) {
             if (id === root.hostId + ":name") {
                 let r = {}
@@ -58,7 +59,7 @@ Rectangle {
     }
     Component.onCompleted: {
         if (create) pageName = "Loop paragraph"
-        else if (link) appHostBackend.loopHostRequest("pageName", hostId + ":name", JSON.stringify({ url: link }))
+        else if (link) Backends.appHost.loopHostRequest("pageName", hostId + ":name", JSON.stringify({ url: link }))
     }
 
     // Teams' header.
@@ -83,7 +84,7 @@ Rectangle {
                 }
             }
             HoverHandler { id: titleHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: if (root.link) backend.openExternal(root.link) }
+            TapHandler { onTapped: if (root.link) Backends.core.openExternal(root.link) }
             Accessible.role: Accessible.Button
             Accessible.name: root.pageName
         }
@@ -121,8 +122,8 @@ Rectangle {
             componentUrl: root.create ? "" : root.link
             onCreated: url => {
                 root.createdUrl = url
-                appHostBackend.loopHostRequest("saveComponentUrl", root.hostId + ":save", JSON.stringify({ channel: root.channel, tab: root.tab ? root.tab.id : "", url: url, lie: !!(root.tab && root.tab.lie) }))
-                appHostBackend.loopHostRequest("pageName", root.hostId + ":name", JSON.stringify({ url: url }))
+                Backends.appHost.loopHostRequest("saveComponentUrl", root.hostId + ":save", JSON.stringify({ channel: root.channel, tab: root.tab ? root.tab.id : "", url: url, lie: !!(root.tab && root.tab.lie) }))
+                Backends.appHost.loopHostRequest("pageName", root.hostId + ":name", JSON.stringify({ url: url }))
             }
         }
     }

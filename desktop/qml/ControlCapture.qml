@@ -3,6 +3,7 @@
 
 import QtQuick
 
+import com.ost.desktop
 // In control of a presenter's screen: our mouse and keys go to it (Teams'
 // control capturer: positions over the picture from 0 to 65535, moves at
 // most every 30–50 ms). Laid over `frame`, the VideoFrame showing their
@@ -10,7 +11,7 @@ import QtQuick
 MouseArea {
     id: area
     /// The VideoFrame with the shared screen.
-    property Item frame
+    property VideoFrame frame
     property bool active: false
     enabled: active
     visible: active
@@ -42,7 +43,7 @@ MouseArea {
         const now = Date.now()
         if (now - lastMove < (pressed ? 30 : 50)) return
         lastMove = now
-        callBackend.controlMouse(0, 0, false, nx(mouse.x), ny(mouse.y), 0)
+        Backends.call.controlMouse(0, 0, false, nx(mouse.x), ny(mouse.y), 0)
     }
     // Buttons pressed on the picture: their release goes too, even off the
     // picture (at its edge), so nothing stays held down on the presenter's
@@ -52,12 +53,12 @@ MouseArea {
         forceActiveFocus()
         if (!inside(mouse.x, mouse.y)) return
         downButtons |= mouse.button
-        callBackend.controlMouse(2, button(mouse.button), true, nx(mouse.x), ny(mouse.y), 0)
+        Backends.call.controlMouse(2, button(mouse.button), true, nx(mouse.x), ny(mouse.y), 0)
     }
     onReleased: mouse => {
         if (!(downButtons & mouse.button)) return
         downButtons &= ~mouse.button
-        callBackend.controlMouse(2, button(mouse.button), false, nx(mouse.x), ny(mouse.y), 0)
+        Backends.call.controlMouse(2, button(mouse.button), false, nx(mouse.x), ny(mouse.y), 0)
     }
     // Teams' capturer sends a notch (±120) per wheel event, whatever its
     // size: a wheel click is a notch here too (WSLg and some mice report
@@ -72,21 +73,21 @@ MouseArea {
         const at = [nx(wheel.x), ny(wheel.y)]
         if (Math.abs(dy) >= 60) {
             wheelRest = 0
-            callBackend.controlMouse(1, 0, false, at[0], at[1], dy > 0 ? 120 : -120)
+            Backends.call.controlMouse(1, 0, false, at[0], at[1], dy > 0 ? 120 : -120)
             return
         }
         wheelRest = (Math.sign(dy) === Math.sign(wheelRest) ? wheelRest : 0) + dy
         if (Math.abs(wheelRest) >= 120) {
-            callBackend.controlMouse(1, 0, false, at[0], at[1], wheelRest > 0 ? 120 : -120)
+            Backends.call.controlMouse(1, 0, false, at[0], at[1], wheelRest > 0 ? 120 : -120)
             wheelRest = 0
         }
     }
     // While the picture has the keyboard, every key is the presenter's
     // (Teams stops its own shortcuts there too).
     Keys.onShortcutOverride: event => { event.accepted = true }
-    Keys.onPressed: event => { callBackend.controlKey(event.key, event.nativeScanCode, false, event.isAutoRepeat); event.accepted = true }
-    Keys.onReleased: event => { if (!event.isAutoRepeat) callBackend.controlKey(event.key, event.nativeScanCode, true, false); event.accepted = true }
+    Keys.onPressed: event => { Backends.call.controlKey(event.key, event.nativeScanCode, false, event.isAutoRepeat); event.accepted = true }
+    Keys.onReleased: event => { if (!event.isAutoRepeat) Backends.call.controlKey(event.key, event.nativeScanCode, true, false); event.accepted = true }
     // Losing the focus lets go of held keys (Teams' blur).
-    onActiveFocusChanged: if (!activeFocus && active) callBackend.controlReleaseKeys()
+    onActiveFocusChanged: if (!activeFocus && active) Backends.call.controlReleaseKeys()
     onActiveChanged: { downButtons = 0; wheelRest = 0 }
 }

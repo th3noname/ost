@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 import QtQuick.Controls.Basic
 
@@ -47,8 +48,12 @@ Popup {
     property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
-    /// The ComposeBox and its box.
-    property Item compose: null
+    /// The ComposeBox and its box. (`compose` is untyped: typed as
+    /// ComposeBox, which holds this popup, the module has a cyclic
+    /// dependency and Main.qml can't load; ci_guard.test.mjs. Its members
+    /// used here: plainText(), editor, focusEditor(), escapeHtml(),
+    /// formattedText().)
+    property var compose: null
     property Item box: null
     property Item toolbar: null
     property bool postMode: false
@@ -115,8 +120,8 @@ Popup {
         const id = tag + seq
         answers = answers.concat([{ id: id, label: label, html: "", text: "", done: false, error: "" }])
         index = answers.length - 1
-        chatBackend.composeCopilotRewrite(id, JSON.stringify({ user_text: draft, tone: tone, length: length,
-            thread_id: threadId || chatBackend.currentChatId, context_type: contextType }))
+        Backends.chat.composeCopilotRewrite(id, JSON.stringify({ user_text: draft, tone: tone, length: length,
+            thread_id: threadId || Backends.chat.currentChatId, context_type: contextType }))
     }
     function adjust(key) {
         const m = ({ concise: [qsTr("Make it concise"), "default", "short"], longer: [qsTr("Make it longer"), "default", "long"],
@@ -138,7 +143,7 @@ Popup {
         replaced(html)
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onComposeCopilotUpdate(request, html, text, done, error) {
             if (request.indexOf(pop.tag) !== 0) return
             pop.answers = pop.answers.map(a => a.id === request ? Object.assign({}, a, { html: html || a.html, text: text || a.text, done: done, error: error }) : a)
@@ -175,7 +180,7 @@ Popup {
                         border.width: 0.67; border.color: customField.activeFocus ? pop.th.pick("#B3B3B3", "#757575", "#FFFFFF") : pop.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                         Rectangle {
                             anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33
-                            height: customField.activeFocus ? 2 : 0.67; radius: 1
+                            height: customField.activeFocus ? 2 : pop.th.tableBorder; radius: 1
                             color: customField.activeFocus ? pop.th.brand : pop.th.pick("#616161", "#ADADAD", "#FFFFFF")
                         }
                         TextInput {

@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Add members to {team} (a team's menu ▸ Add member; Teams' dialog,
@@ -74,7 +75,7 @@ Popup {
         picker.text = ""
         open()
         picker.forceActiveFocus()
-        chatBackend.channelAction("team-members-load", teamId, teamThread, "")
+        Backends.chat.channelAction("team-members-load", teamId, teamThread, "")
     }
     function excluded(c) {
         if (c.mri && members.indexOf(c.mri.toLowerCase()) >= 0) return true
@@ -83,7 +84,7 @@ Popup {
     function pick(c) {
         const item = Object.assign({ key: c.group ? "g:" + c.object_id : c.mri, owner: false, people: null, guest: false }, c)
         staged = staged.concat([item])
-        if (c.group) chatBackend.channelAction("group-people", teamId, teamThread, c.object_id)
+        if (c.group) Backends.chat.channelAction("group-people", teamId, teamThread, c.object_id)
         clearSearch()
     }
     function pickGuest(email) {
@@ -118,8 +119,8 @@ Popup {
         })
         const guests = staged.filter(s => s.guest).map(s => ({ email: s.email, name: s.name }))
         adding = true
-        if (channelMode) chatBackend.channelAction("channel-add-members", teamId, teamThread, JSON.stringify({ channel: channelId, users: users }))
-        else chatBackend.channelAction("add-members", teamId, teamThread, JSON.stringify({ users: users, guests: guests }))
+        if (channelMode) Backends.chat.channelAction("channel-add-members", teamId, teamThread, JSON.stringify({ channel: channelId, users: users }))
+        else Backends.chat.channelAction("add-members", teamId, teamThread, JSON.stringify({ users: users, guests: guests }))
     }
 
     Timer {
@@ -127,14 +128,14 @@ Popup {
         interval: 300
         onTriggered: {
             if (!dlg.query) return
-            chatBackend.channelAction(dlg.channelMode && !dlg.shareMode ? "tag-member-search" : "add-member-search", dlg.teamId, dlg.teamThread, dlg.query)
+            Backends.chat.channelAction(dlg.channelMode && !dlg.shareMode ? "tag-member-search" : "add-member-search", dlg.teamId, dlg.teamThread, dlg.query)
         }
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
             if (!dlg.opened) return
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.channel !== dlg.teamThread) return
             if (r.op === "team-members-load" && r.ok) dlg.members = r.data.members || []
             else if ((r.op === "add-member-search" || (r.op === "tag-member-search" && dlg.channelMode)) && r.ok && r.data.query.trim() === dlg.query) {
@@ -192,7 +193,7 @@ Popup {
             font.family: dlg.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: dlg.th.text
-            onLinkActivated: link => backend.openExternal(link)
+            onLinkActivated: link => Backends.core.openExternal(link)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
 
@@ -544,7 +545,7 @@ Popup {
             x: 501.6; icon: "dismiss-20"; label: qsTr("Remove %1").arg(row.item.name || row.item.email || "")
             onClicked: dlg.staged = dlg.staged.filter(s => s.key !== row.item.key)
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: dlg.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: dlg.th.tableBorder; color: dlg.th.divider }
     }
     component IconButton: Rectangle {
         id: ib

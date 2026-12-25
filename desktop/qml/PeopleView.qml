@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // The People app, laid out as Teams' (measured on winpc 2026-11-26,
@@ -53,7 +54,7 @@ Item {
     readonly property var dateFields: ["RECENTLY_ADDED"]
     function setSort(field, direction) {
         sortField = field; sortDirection = direction
-        settingsBackend.setSetting("peopleSort", JSON.stringify({ field: field, direction: direction }))
+        Backends.settings.setSetting("peopleSort", JSON.stringify({ field: field, direction: direction }))
     }
     // The menu's field: a date field and the other kind keep the order's
     // place (A to Z ↔ New to Old).
@@ -111,11 +112,11 @@ Item {
     property bool showCategories: false
     property bool showCompany: true
     property bool showOffice: true
-    function saveColumns() { settingsBackend.setSetting("peopleColumns", JSON.stringify({ categories: showCategories, company: showCompany, office: showOffice })) }
+    function saveColumns() { Backends.settings.setSetting("peopleColumns", JSON.stringify({ categories: showCategories, company: showCompany, office: showOffice })) }
     Component.onCompleted: {
         load()
-        try { const s = JSON.parse(settingsBackend.setting("peopleSort") || "{}"); if (s.field) { sortField = s.field; sortDirection = s.direction || "ASCENDING" } } catch (e) {}
-        try { const c = JSON.parse(settingsBackend.setting("peopleColumns") || "{}"); if (c.company !== undefined) { showCategories = !!c.categories; showCompany = !!c.company; showOffice = !!c.office } } catch (e) {}
+        try { const s = JSON.parse(Backends.settings.setting("peopleSort") || "{}"); if (s.field) { sortField = s.field; sortDirection = s.direction || "ASCENDING" } } catch (e) {}
+        try { const c = JSON.parse(Backends.settings.setting("peopleColumns") || "{}"); if (c.company !== undefined) { showCategories = !!c.categories; showCompany = !!c.company; showOffice = !!c.office } } catch (e) {}
     }
     // Teams' columns: Name at least 260, the rest share what is left
     // (all equal when Name gets 260 or more), 2 px apart, from 52 to 44
@@ -303,11 +304,11 @@ Item {
             anchors { fill: parent; topMargin: 107 }
             readonly property color rule: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
             readonly property color link: root.th.pick("#4F52B2", "#7F85F5", "#FFFF00")
-            Rectangle { width: parent.width; height: 0.67; color: table.rule }
+            Rectangle { width: parent.width; height: root.th.tableBorder; color: table.rule }
             Item {
                 id: head
                 y: 1; width: parent.width; height: 44.67
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: table.rule }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: table.rule }
                 Repeater {
                     model: root.columns
                     Rectangle {
@@ -401,7 +402,7 @@ Item {
                     readonly property var nameCol: root.columns[0]
                     width: ListView.view.width - 20; height: 69
                     color: crow.hot ? root.th.rowHover : "transparent"
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: table.rule }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: table.rule }
                     // Favorite: the star at 16 (on hover; always when it is one).
                     Rectangle {
                         id: starButton
@@ -462,7 +463,7 @@ Item {
                                     else if (k === "speed") root.op("speedDial", c, { on: !c.speed_dial })
                                     else if (k === "chat") root.chatWith(c.mri, c.name)
                                     else if (k === "call") root.callPerson(c.mri, c.name)
-                                    else if (k === "mail") backend.openExternal("mailto:" + encodeURIComponent(c.email))
+                                    else if (k === "mail") Backends.core.openExternal("mailto:" + encodeURIComponent(c.email))
                                     else if (k === "delete") { deleteDialog.contact = c; deleteDialog.open() }
                                 }
                                 onClosed: catFlyout.close()
@@ -485,7 +486,7 @@ Item {
                                 textFormat: Text.PlainText
                                 text: modelData; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(crow, table.link)
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: backend.openExternal((contactLine.modelData.indexOf("@") > 0 ? "mailto:" : "tel:") + encodeURIComponent(contactLine.modelData)) }
+                                TapHandler { onTapped: Backends.core.openExternal((contactLine.modelData.indexOf("@") > 0 ? "mailto:" : "tel:") + encodeURIComponent(contactLine.modelData)) }
                             }
                         }
                     }
@@ -650,9 +651,9 @@ Item {
         readonly property string tag: "peoplepick" + Math.floor(Math.random() * 1e9).toString(36)
         function start() { picked = null; results = []; number = null; pickInput.text = ""; open(); pickInput.forceActiveFocus() }
         readonly property var options: (number ? [{ phone: number }] : []).concat(results)
-        Timer { id: pickDebounce; interval: 300; onTriggered: backend.eventsRequest("contactsSearch", addDialog.tag, JSON.stringify({ q: pickInput.text })) }
+        Timer { id: pickDebounce; interval: 300; onTriggered: Backends.core.eventsRequest("contactsSearch", addDialog.tag, JSON.stringify({ q: pickInput.text })) }
         Connections {
-            target: backend
+            target: Backends.core
             function onEventsReply(id, json) {
                 if (id !== addDialog.tag) return
                 let v = {}
@@ -675,7 +676,7 @@ Item {
                     visible: !addDialog.picked
                     width: 431; height: 33; radius: 4
                     color: root.th.pick("#F0F0F0", "#1F1F1F", "#000000")
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: pickInput.activeFocus ? 2 : 0.67; color: pickInput.activeFocus ? root.th.brand : root.th.textSecondary }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: pickInput.activeFocus ? 2 : root.th.tableBorder; color: pickInput.activeFocus ? root.th.brand : root.th.textSecondary }
                     TextInput {
                         id: pickInput
                         x: 12; width: parent.width - 44; anchors.verticalCenter: parent.verticalCenter
@@ -998,7 +999,7 @@ Item {
             color: ff.fixed ? "transparent" : root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
             border.width: ff.fixed || !fin.activeFocus ? 0.67 : 0
             border.color: ff.fixed ? root.th.pick("#D1D1D1", "#666666", "#FFFFFF") : fin.activeFocus ? "transparent" : root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
-            Rectangle { visible: !ff.fixed; anchors.bottom: parent.bottom; width: parent.width; height: fin.activeFocus ? 2 : 0.67; color: fin.activeFocus ? root.th.brand : root.th.pick("#616161", "#ADADAD", "#FFFFFF") }
+            Rectangle { visible: !ff.fixed; anchors.bottom: parent.bottom; width: parent.width; height: fin.activeFocus ? 2 : root.th.tableBorder; color: fin.activeFocus ? root.th.brand : root.th.pick("#616161", "#ADADAD", "#FFFFFF") }
             TextInput {
                 id: fin
                 x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
@@ -1023,10 +1024,10 @@ Item {
     function addPhoneContact(number) { formDialog.start({ phone: number }) }
     function addContactFor(p) {
         pendingAdd = p
-        backend.eventsRequest("contactsSearch", pendingTag, JSON.stringify({ q: p.name || "" }))
+        Backends.core.eventsRequest("contactsSearch", pendingTag, JSON.stringify({ q: p.name || "" }))
     }
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id !== root.pendingTag || !root.pendingAdd) return
             const p = root.pendingAdd

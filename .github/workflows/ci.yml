@@ -40,6 +40,9 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   QMAKE: /usr/lib/qt6/bin/qmake6
+  # A QML file whose qmlcachegen needs more than 2 GB fails the build here
+  # (vendor/qt-build-utils; only a warning outside CI). TASK-1017.
+  OST_QMLCACHEGEN_LIMIT_FAIL: "1"
 
 jobs:
   # A push to a PR that only touches the backlog, docs or Markdown (an agent
@@ -63,6 +66,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
       tidy: ${{ steps.tidy.outputs.files }}
+      tls: ${{ steps.tls.outputs.tls }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,6 +125,25 @@ jobs:
             fi
           fi
           echo "files=$files" | tee -a "$GITHUB_OUTPUT"
+      # Whether the Ubuntu 26.10 job also runs calls' DTLS-SRTP tests against
+      # OpenSSL 4 (tools/ci/dtls-openssl4.sh, TASK-0989; several minutes, so
+      # only when what they test changes): a pull request or push that
+      # changes Cargo.lock, src/tls.rs, src/calling/, the script or this
+      # workflow. A run with nothing to compare (a new branch, a dispatch)
+      # runs them. The release workflow runs them every time.
+      - id: tls
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          tls=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(git rev-list --no-walk --parents HEAD | wc -w)" = 3 ]; then
+            changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
+          elif [ "$GITHUB_EVENT_NAME" = push ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            changed=$(git diff --no-renames --name-only "$BEFORE" HEAD)
+          else changed=Cargo.lock
+          fi
+          printf '%s\n' "$changed" | grep -qE '^(Cargo\.lock|src/tls\.rs|src/calling/.*|tools/ci/dtls-openssl4\.sh|\.github/workflows/ci\.yml)$' || tls=false
+          echo "tls=$tls" | tee -a "$GITHUB_OUTPUT"
       # AGENTS.md: "Never reference future tasks (only tasks with id < current
       # task id)": an added task-file line naming a higher-numbered task fails
       # (tools/lint/task_refs.py, TASK-0810; Done tasks' older mentions are
@@ -130,6 +153,12 @@ jobs:
       # build dependencies).
       - name: Task files name no later task
         run: sh tools/lint/lint.sh tasks
+      # Rust and node tests read QML files as text: a string one reads that a
+      # QML file it names had at the base and no longer has fails it, late
+      # (#929, lint round 3c; TASK-1106; tools/lint/qml_text_strings.py). Here for the
+      # base's history, as the task files' check.
+      - name: QML strings the tests read
+        run: sh tools/lint/lint.sh qmltext
       # Changelog entries are fragments (changelog.d/README.md): a pull
       # request into main that adds an entry to CHANGELOG.md's Unreleased
       # section, which every pull request used to edit at the same spot,
@@ -140,6 +169,11 @@ jobs:
       - name: Changelog entries are fragments in changelog.d
         if: github.event_name == 'pull_request' && github.base_ref == 'main'
         run: sh tools/lint/lint.sh changelog
+      # CI installs packages only through tools/ci/apt-install.sh (a time
+      # limit per try, three tries, a report of what hung): here, as this
+      # job runs for a workflow-only change too.
+      - name: Every apt install goes through tools/ci/apt-install.sh
+        run: sh tools/lint/lint.sh apt
   audit:
     # The dependency policy (SECURITY.md, "Dependency policy";
     # tools/ci/dependency-audit.sh): every crate in Cargo.lock against the
@@ -225,11 +259,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Install cargo and rustfmt
+        # (A small install: two minutes a try, so three tries that all hang
+        # fail in 17 of this job's 20 minutes, with apt-install.sh's report.)
+        env:
+          OST_APT_TRY_LIMIT: "120"
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
-          apt-get update -q
-          if [ -f tools/ci/apt-prefetch.sh ]; then sh tools/ci/apt-prefetch.sh install -y -q --no-install-recommends cargo rustfmt; fi
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends cargo rustfmt
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends cargo rustfmt
       - run: cargo fmt --all --check
 
   # The desktop app's own scripts that run in its web pages (desktop/src/*.js),
@@ -249,9 +285,11 @@ jobs:
       # install-user.sh's menu entry is checked with desktop-file-validate
       # and GIO's app list (desktop/tests/install_user.test.mjs).
       - name: Install desktop-file-utils and GIO's Python bindings
+        # (Small: two minutes a try, as in Format.)
+        env:
+          OST_APT_TRY_LIMIT: "120"
         run: |
-          sudo apt-get update -q
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends \
             desktop-file-utils python3-gi gir1.2-glib-2.0
       - run: node --test desktop/tests/*.test.mjs
         env:
@@ -289,7 +327,11 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     container: ubuntu:26.04
-    timeout-minutes: 30
+    # It normally takes about 8 minutes, but its first install is
+    # build-deb.sh's 455 MB of build dependencies: up to 40 minutes when
+    # every try hangs (tools/ci/apt-install.sh), and the job must outlast
+    # that to show the wrapper's report.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -302,10 +344,9 @@ jobs:
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           linters="clang-format clang-tidy shellcheck nodejs npm python3-venv python3-pil qml6-module-qttest"
+          # (Small: two minutes a try, as in Format.)
           # shellcheck disable=SC2086  # one package per word
-          if [ -f tools/ci/apt-prefetch.sh ]; then sh tools/ci/apt-prefetch.sh install -y -q --no-install-recommends $linters; fi
-          # shellcheck disable=SC2086  # one package per word
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends $linters
+          OST_APT_TRY_LIMIT=120 sh tools/ci/apt-install.sh install -y -q --no-install-recommends $linters
           npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund
           python3 -m venv "$RUNNER_TEMP/lint-venv"
           # No pip cache: it would live in the container's HOME, which isn't
@@ -342,8 +383,29 @@ jobs:
       # Coverage workflow leaves out by name (docs/testing/coverage.md).
       - name: The release check finds test-support code (tools/ci/no-test-support.sh)
         run: sh tools/ci/test_no_test_support.sh
+      - name: The fuzz runner leaves out video-only targets without video (fuzz/run.sh)
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/test_fuzz_run.sh
+      - name: Agent builds' test count names a test binary that never ran (tools/ci/test-binaries.sh)
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/test_test_binaries.sh
       - name: The release check finds processes left after the Flatpak's quit (tools/ci/flatpak-quit-check.sh)
         run: sh tools/ci/test_flatpak_quit_check.sh
+      - name: The no-account harness modes' runner fails on load errors, a missing pass line, a crash or a hang (tools/ci/no-account-modes.sh)
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/test_no_account_modes.sh
+      - name: teams_desktop.sh needs its Teams PC named, and its cdp-off read-back never takes a failed read for off (tools/perf/teams_desktop.sh)
+        if: ${{ !cancelled() }}
+        run: bash tools/perf/test_teams_desktop.sh
+      # Box runs and agent builds read Build and test's steps out of this
+      # file (tools/ci/app-steps.sh): a step it can't run there (an action,
+      # a GitHub expression, a condition) fails here, with its tests.
+      - name: Every Build and test step can run outside GitHub (tools/ci/app-steps.sh)
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/test_app_steps.sh
+      - name: A hung apt install is stopped, reported and tried again (tools/ci/apt-install.sh)
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/test_apt_install.sh
       - name: Rust test code is left out of coverage
         if: ${{ !cancelled() }}
         run: sh tools/lint/lint.sh cov
@@ -371,7 +433,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rust-clippy ccache
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends rust-clippy ccache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -438,7 +500,7 @@ jobs:
             | sed -n '/^Depends:/,/^[A-Z][A-Za-z-]*:/p' | sed '1s/^Depends://; $d' \
             | tr ',' '\n' | sed 's/(.*)//; s/|.*//; s/[[:space:]]//g' | grep -v '^\${' | grep .)
           # shellcheck disable=SC2086  # one package per word
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache $run
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends ccache $run
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -502,6 +564,14 @@ jobs:
             QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 120 target/debug/ost-desktop --harness-modes-check 2>&1) || rc=$?
           echo "$out" | grep -E "HARNESS-MODES|HarnessMode_" || true
           echo "$out" | grep -q "HARNESS-MODES ok " && [ "$rc" = 0 ] || { echo "::error::a harness mode file didn't load (exit $rc; above)"; exit 1; }
+      # The harness modes that need no account (TASK-0942): each mode
+      # file with a "// harness-no-account:" line runs as it says, offscreen
+      # in a never-signed-in home of its own, against this build, and fails
+      # on an "is not a type" or "Cannot " line, a missing pass line, a
+      # crash or its time limit: what the app's own module can't resolve,
+      # which qmllint and the QML tests (desktop/qml read directly) can't see.
+      - name: The harness modes that need no account pass (offscreen)
+        run: sh tools/ci/no-account-modes.sh target/debug/ost-desktop
       # The sign-in page waits for the identity broker's look (TASK-0773):
       # with the real WebSso and the look pending, the page must still show
       # (qml/HarnessMode_sso_wait_test.qml). Its own profile. The whole
@@ -552,8 +622,12 @@ jobs:
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           out=$(target/debug/teams-cli --version)
           [ "$out" = "teams-cli $v" ] || { echo "::error::teams-cli --version printed '$out', expected 'teams-cli $v'"; exit 1; }
+      # --no-fail-fast: every test binary runs and every failure is listed,
+      # also after a binary with a failed test (without it cargo stopped
+      # there, and a later binary's tests never ran). A red run takes at
+      # most the other binaries' time longer, about 3 minutes.
       - name: Engine, desktop and video effects tests
-        run: cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "$TEST_FEATURES" --lib --bins
+        run: cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "$TEST_FEATURES" --lib --bins --no-fail-fast
       # The harness flows (tools/coverage/flows; docs/testing/coverage.md,
       # "Integration coverage") on this build, before a change merges: the
       # app offscreen against ost-mock-services only (the flows' fake
@@ -622,7 +696,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends ccache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -674,6 +748,11 @@ jobs:
           if grep -qa -e 'webauthn-auto-pin-test' -e 'WEBAUTHN-AUTO' target/release/ost-desktop; then
             echo "::error::the release binary holds the harness's WebAuthn PIN auto-answer"; exit 1
           fi
+          # The harness's request that Trouter's chat socket forget its saved
+          # connection details (src/trouter/v4c.rs, dev-hooks only).
+          if grep -qa 'OST_TROUTER_FORGET_SAVED' target/release/ost-desktop; then
+            echo "::error::the release binary holds the harness's Trouter forget request"; exit 1
+          fi
           echo "no harness QML in the release build"
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}
@@ -707,7 +786,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends ccache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -729,11 +808,28 @@ jobs:
           sh desktop/packaging/build-deb.sh "$v-ci" out
       - name: Install them and start the app headless
         run: sh desktop/packaging/test-deb-install.sh out
+      # Their programs link Ubuntu 26.10's OpenSSL 4, not another TLS
+      # library (desktop/packaging/check-tls-library.sh, TASK-1006; the
+      # release and its dry runs check every package the same way).
+      - name: The packages link OpenSSL 4
+        run: |
+          for f in out/ost-desktop_*.deb out/teams-cli_*.deb; do
+            d=$(mktemp -d)
+            dpkg-deb -x "$f" "$d"
+            sh desktop/packaging/check-tls-library.sh "$(basename "$f")" "$d"
+            rm -rf "$d"
+          done
       # The integration flows' mock-services route (teams-cli's test-support
       # feature) is never in a release: unpacked, no file in the packages
       # has its names (tools/ci/no-test-support.sh).
       - name: No test-support code in the packages
         run: sh tools/ci/no-test-support.sh out/*.deb
+      # Ubuntu 26.10 has OpenSSL 4, which its .deb (and Fedora 45's .rpm)
+      # links: calls' DTLS-SRTP tests against it (TASK-0989), when the
+      # changes job says what they test changed.
+      - name: Calls' DTLS-SRTP on OpenSSL 4
+        if: needs.changes.outputs.tls == 'true'
+        run: sh tools/ci/dtls-openssl4.sh
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}
         run: sh tools/ci/ccache.sh finish

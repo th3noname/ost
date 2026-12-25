@@ -224,6 +224,23 @@ impl Media {
             .clone()
     }
 
+    /// Forget the receiving streams with SSRC `ssrc` (its SRTP stream was
+    /// evicted, so the peer's SSRCs counted here stay as few as those):
+    /// ours, sending, stay.
+    pub fn forget_recv(&self, ssrc: u32) {
+        let mut s = self.streams.lock().unwrap_or_else(|e| e.into_inner());
+        for kind in [Kind::AudioRecv, Kind::VideoRecv, Kind::ShareRecv] {
+            s.remove(&(kind, ssrc));
+        }
+    }
+
+    /// How many streams are counted, of every kind.
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub fn stream_count(&self) -> usize {
+        self.streams.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
     /// Our sending stream with this SSRC, if one is known.
     pub fn sending(&self, ssrc: u32) -> Option<Arc<Stream>> {
         let s = self.streams.lock().unwrap_or_else(|e| e.into_inner());

@@ -693,6 +693,9 @@ pub async fn send_html_with_files_as(
     importance: &str,
     mentions: &str,
 ) -> Result<()> {
+    // (Teams' answer to a send in a meeting chat: its time taken now, its
+    // writes once the message has gone, never in its way; TASK-0894.)
+    let wake = super::meeting_wake::SendWake::before(chat_id);
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages",
         client.chat_service_url(),
@@ -729,7 +732,11 @@ pub async fn send_html_with_files_as(
     if !refs.is_empty() {
         body["amsreferences"] = serde_json::json!(refs);
     }
-    client.chat_post(&url, &body).await?;
+    let sent = client.chat_post(&url, &body).await;
+    if let Some(w) = wake {
+        w.start(client);
+    }
+    sent?;
     Ok(())
 }
 

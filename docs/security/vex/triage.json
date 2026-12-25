@@ -829,7 +829,8 @@
       "6.11.1": "148.0.7778.96",
       "6.11.2": "151.0.7922.71",
       "6.11.3": "155.0.8059.85",
-      "6.140.0": "157.0.8103.50"
+      "6.140.0": "157.0.8103.50",
+      "6.140.1": "158.0.8127.89"
     },
     "notBuilt": [
       "Chromoting",
@@ -3029,57 +3030,65 @@
         "CVE-2017-20162": {
           "reason": "qtwebengine-build-tool",
           "versions": [
-            "6.140.0"
+            "6.140.0",
+            "6.140.1"
           ]
         },
         "CVE-2020-36632": {
           "reason": "qtwebengine-build-tool",
           "versions": [
-            "6.140.0"
+            "6.140.0",
+            "6.140.1"
           ]
         },
         "CVE-2022-25858": {
           "reason": "qtwebengine-build-tool",
           "versions": [
-            "6.140.0"
+            "6.140.0",
+            "6.140.1"
           ]
         },
         "CVE-2022-34300": {
           "reason": "qtwebengine-no-tinyexr",
           "versions": [
-            "6.140.0"
+            "6.140.0",
+            "6.140.1"
           ]
         },
         "CVE-2022-46456": {
           "reason": "qtwebengine-build-tool",
           "versions": [
-            "6.140.0"
+            "6.140.0",
+            "6.140.1"
           ]
         },
         "CVE-2022-46457": {
           "reason": "qtwebengine-build-tool",
           "versions": [
-            "6.140.0"
+            "6.140.0",
+            "6.140.1"
           ]
         },
         "CVE-2023-39616": {
           "reason": "qtwebengine-libaom-newer",
           "versions": [
-            "6.140.0"
+            "6.140.0",
+            "6.140.1"
           ]
         },
         "CVE-2023-43646": {
           "reason": "qtwebengine-build-tool",
           "versions": [
-            "6.140.0"
+            "6.140.0",
+            "6.140.1"
           ]
         },
         "CVE-2026-124750": {
-          "reason": "qt-upstream-affected",
+          "reason": "qt-upstream-fixed",
           "versions": [
-            "6.140.0"
+            "6.140.1"
           ],
-          "notes": "Certificates Chromium's verifier must refuse (blocked intermediates and root store changes), backported for QtWebEngine 6.140 after its release (download.qt.io/official_releases/qtwebengine/6.140/CVE-2026-124750-qtwebengine-chromium-140based.zip). OST's web views verify servers' certificates with it."
+          "notes": "Certificates Chromium's verifier must refuse (blocked intermediates and root store changes; Qt's patch download.qt.io/official_releases/qtwebengine/6.140/CVE-2026-124750-qtwebengine-chromium-140based.zip). QtWebEngine 6.140.1's source carries all three of its changes: BoringSSL's check_blocklist in x509_vfy.cc, the new hashes in net/cert/cert_verify_proc_blocklist.inc and root store version 43 (checked in qtwebengine-everywhere-src-6.140.1.tar.xz, 2026-12-22). qtwebengine-chromium's history has them before 6.140.0's pointer too (b7849cb0, dfe972d1, 40de8dd9), so 6.140.0's 'affected' was a conservative call."
         }
       }
     },

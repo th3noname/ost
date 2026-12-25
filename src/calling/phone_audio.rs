@@ -413,7 +413,7 @@ impl DialPlan {
 }
 
 /// How Teams shows a phone number it holds in international form (a call
-/// history row's or Details' name for a `4:` person): "+1 805-697-1662"
+/// history row's or Details' name for a `4:` person): "+1 805-555-0100"
 /// for a North American number, the number as it is otherwise.
 pub fn phone_display(number: &str) -> String {
     nanp_display(number).unwrap_or_else(|| number.to_string())
@@ -491,13 +491,13 @@ impl DialPlan {
     /// normalizer and libphonenumber, read in Teams 26304 and checked
     /// against Teams on the web and Teams desktop 26334 as ost-test1,
     /// 2026-12-06): letters become their keypad digits ("OST Test 2" is
-    /// +167883782); the dial plan normalizes the rest ("8056971662" is
-    /// +18056971662); the id is `4:` and that number, kept as typed when
+    /// +167883782); the dial plan normalizes the rest ("8055550100" is
+    /// +18055550100); the id is `4:` and that number, kept as typed when
     /// it isn't one ("john.doe" is `4:5646.363`); the row shows it as
     /// libphonenumber formats a North American number where a pattern
-    /// fits it ("+1 805-697-1662", "564-6363"), else as it is.
+    /// fits it ("+1 805-555-0100", "564-6363"), else as it is.
     /// An extension ("x5", " ext 5", ";ext=5") is kept apart and isn't
-    /// normalized (`4:8056971662;ext=5`, "(805) 697-1662 ext. 5").
+    /// normalized (`4:8055550100;ext=5`, "(805) 555-0100 ext. 5").
     pub fn picker_number(&self, input: &str) -> PickerNumber {
         let input = input.trim();
         if let Some((phone, ext)) = split_extension(input) {
@@ -548,9 +548,9 @@ impl DialPlan {
 }
 
 /// A North American number's picker text (libphonenumber's US patterns:
-/// ten digits "805-697-1662", seven "697-1662", each starting 2 to 9; the
-/// seven-digit one has no international form, so "+1 6971662"): with the
-/// country code (`intl`) or nationally ("(805) 697-1662"). None when no
+/// ten digits "805-555-0100", seven "555-0100", each starting 2 to 9; the
+/// seven-digit one has no international form, so "+1 5550100"): with the
+/// country code (`intl`) or nationally ("(805) 555-0100"). None when no
 /// pattern fits.
 fn nanp_picker(national: &str, intl: bool) -> Option<String> {
     if !national.bytes().all(|b| b.is_ascii_digit())
@@ -599,8 +599,8 @@ pub fn keypad_digits(s: &str) -> String {
 /// An extension at the end of typed text (libphonenumber's extension
 /// patterns: ";ext=5", "ext 5", "ext. 5", "extension 5", "x5", "#5"): the
 /// number before it and the extension's digits. None without one (a
-/// trailing "x" with no digits is a letter: "8056971662x" is
-/// +180569716629).
+/// trailing "x" with no digits is a letter: "8055550100x" is
+/// +180555501009).
 pub fn split_extension(s: &str) -> Option<(&str, &str)> {
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = RE.get_or_init(|| {
@@ -1080,7 +1080,7 @@ mod tests {
     #[test]
     fn shows_a_held_number_as_teams() {
         // Teams' Calls history (26304, ost-test1's calls to a phone).
-        assert_eq!(phone_display("+18056971662"), "+1 805-697-1662");
+        assert_eq!(phone_display("+18055550100"), "+1 805-555-0100");
         assert_eq!(phone_display("+15550100"), "+1 5550100");
         assert_eq!(phone_display("+442079460000"), "+442079460000");
         assert_eq!(phone_display("anonymous"), "anonymous");
@@ -1121,11 +1121,11 @@ mod tests {
         // data-tid id and its text.
         let p = us_plan();
         let cases = [
-            ("8056971662", "4:+18056971662", "+1 805-697-1662"),
-            ("(805) 697-1662", "4:+18056971662", "+1 805-697-1662"),
-            ("805 697 1662", "4:+18056971662", "+1 805-697-1662"),
-            ("+1 (805) 697-1662", "4:+18056971662", "+1 805-697-1662"),
-            ("18056971662", "4:+18056971662", "+1 805-697-1662"),
+            ("8055550100", "4:+18055550100", "+1 805-555-0100"),
+            ("(805) 555-0100", "4:+18055550100", "+1 805-555-0100"),
+            ("805 555 0100", "4:+18055550100", "+1 805-555-0100"),
+            ("+1 (805) 555-0100", "4:+18055550100", "+1 805-555-0100"),
+            ("18055550100", "4:+18055550100", "+1 805-555-0100"),
             ("2125551234", "4:+12125551234", "+1 212-555-1234"),
             ("167883782", "4:+167883782", "+167883782"),
             ("OST Test 2", "4:+167883782", "+167883782"),
@@ -1135,8 +1135,8 @@ mod tests {
             ("805-OST-TEST", "4:+18056788378", "+1 805-678-8378"),
             ("1-800-FLOWERS", "4:+18003569377", "+1 800-356-9377"),
             ("123abc", "4:+123222", "+123222"),
-            ("6971662", "4:+16971662", "+1 6971662"),
-            ("697-1662", "4:+16971662", "+1 6971662"),
+            ("5550100", "4:+15550100", "+1 5550100"),
+            ("555-0100", "4:+15550100", "+1 5550100"),
             ("1234", "4:+1234", "+1234"),
             ("12", "4:+12", "+12"),
             ("1", "4:+11", "+11"),
@@ -1144,30 +1144,30 @@ mod tests {
             ("x", "4:+19", "+19"),
             ("0", "4:+10", "+10"),
             ("00", "4:+100", "+100"),
-            ("8056971662x", "4:+180569716629", "+180569716629"),
-            ("+1805697166", "4:+1805697166", "+1805697166"),
+            ("8055550100x", "4:+180555501009", "+180555501009"),
+            ("+1805555010", "4:+1805555010", "+1805555010"),
             ("011441234567", "4:+441234567", "+441234567"),
             ("+999 123", "4:+999123", "+999123"),
             ("john.doe", "4:5646.363", "564-6363"),
-            ("805.697.1662", "4:805.697.1662", "(805) 697-1662"),
+            ("805.555.0100", "4:805.555.0100", "(805) 555-0100"),
             ("a@b.com", "4:2@2.266", "2@2.266"),
             ("*123#", "4:*123#", "*123#"),
             ("#31#", "4:#31#", "#31#"),
-            ("*67 805 697 1662", "4:*678056971662", "*678056971662"),
+            ("*67 805 555 0100", "4:*678055550100", "*678055550100"),
             (
-                "8056971662 ext 5",
-                "4:8056971662;ext=5",
-                "(805) 697-1662 ext. 5",
+                "8055550100 ext 5",
+                "4:8055550100;ext=5",
+                "(805) 555-0100 ext. 5",
             ),
             (
-                "8056971662;ext=5",
-                "4:8056971662;ext=5",
-                "(805) 697-1662 ext. 5",
+                "8055550100;ext=5",
+                "4:8055550100;ext=5",
+                "(805) 555-0100 ext. 5",
             ),
             (
-                "8056971662x5",
-                "4:8056971662;ext=5",
-                "(805) 697-1662 ext. 5",
+                "8055550100x5",
+                "4:8055550100;ext=5",
+                "(805) 555-0100 ext. 5",
             ),
             (".", "4:.", "."),
             ("@@", "4:@@", "@@"),

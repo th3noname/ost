@@ -4,9 +4,10 @@ title: >-
   New event as Teams 26334: Outlook's New event window with Series, the time
   panel, time zones and Discard event
 status: In Progress
-assignee: []
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-12T07:09:00Z'
-updated_date: '2026-12-17T02:08:00Z'
+updated_date: '2026-12-24T09:06:00Z'
 labels:
   - calendar
   - event-form
@@ -24,10 +25,11 @@ Teams 26334's New (and New ▾ ▸ Event) opens "New event" in the same 1122 x 7
 <!-- AC:BEGIN -->
 - [x] #1 New and New ▸ Event open Teams' New event window with its toolbar, fields and day calendar
 - [ ] #2 Series, the time panel (repeat, days, until, Time suggestions) and the time zone pickers work as in Teams and save the same event
-- [ ] #3 Close asks Discard event as Teams when something changed
+- [x] #3 Close asks Discard event as Teams when something changed
 - [ ] #4 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 - [x] #5 A slot's double click opens the New event window at that slot's time, as Teams 26334's (Mon 12/14/2026 10:00 AM - 10:30 AM from a 10 AM slot)
 - [ ] #6 Close with nothing changed closes at once, as Teams
+- [ ] #7 A list of everything Teams 26334 shows on New event (toolbar, fields, panels, menus), and for each of OST's entry points to New event (toolbar New, New ▸ Event, More options' New, a slot's double click or Enter, the event page's Copy, any other) where it lands today and where it should land, in the notes
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -38,4 +40,22 @@ Built (d0a92fd43, 92ae16866): the toolbar's New and New ▸ Event open Outlook's
 Teams' New event, observed (2026-12-15 23:2x UTC, Teams desktop 26304.1215.5447.8183 on testpc2, OST Test 2): New opens the form inside the calendar's own frame (a dialog: 'New event', Event | Series, Busy, Save, the time 4:00 PM - 4:30 PM, Scheduler, Microsoft Teams meeting, Add an agenda), not a page of its own; the harness's Close lookup found no Close there, so what Close asks with and without a change (AC #3, #6) is still to be read. Also checked live (2026-12-15 23:26-23:28 UTC, this branch's build cal34 at 1008 x 712): More options' Channel meeting opens its own window (formPopout 'New meeting') and clears it when the window closes.
 
 Built so far: the toolbar's New and New ▸ Event (and More options' New) open Outlook's New event (the hosted calendar's compose page) in the event page's window; a slot's double click opens it at that slot's time (checked live 2026-12-15 14:52 UTC); a harness run's hosted save with a test-only attendee works (2026-12-15 23:43 UTC). Open: AC #2 (Series, the time panel and the time zone pickers saving the same event), #3 and #6 (what Close asks with and without a change: Teams' New event is a dialog in the calendar's own frame, still to be read), #4 (Light, Dark and High contrast beside Teams').
+
+Close (AC #3, #6), read in Teams desktop 26334.1708.5530.6563 on testpc2 as OST Test 2 (cal53, 2026-12-23 ~02:1x UTC): New event opens in the hosted calendar's frame. Close on an untouched form closes with no dialog. With a title typed, Close asks "Discard event" / "Are you sure you want to discard this event?" with OK and Cancel. Cancel keeps the form and its title; OK discards it and nothing is saved.
+Built (64a38b62b, local): the New event bar's Close asks the hosted page as a closing tab does (RequestClose, its beforeunload). It closes when the page may go, shows Outlook's Discard event when the page asks, and closes after 5 s if the page doesn't answer. tst_page_close_guard.qml: 8 tests pass; the red drill fails 5. Still to read live: that Outlook's compose page asks in its beforeunload once it holds changes.
+
+Taken over by the calendar agent (2026-12-23, after cal56). Next: the New event list (AC #7), from cal54/cal56/cal57's dumps of Teams 26334's form and from OST's entry points in the code; then #3 and #6 after cal58's legs B and C (OST's Close, 2026-12-24 03:00 UTC).
+
+cal58 (2026-12-24 03:00 UTC, OST cal55 build sha256 8975d0b89054, test2 on testpc2): legs B and C INVALID, nothing typed. Two causes, both ours: a second, older typer() further down the runner replaced the new one, and OST's New event compose frame isn't listed in /json/list, so a target id can't reach it. The second is now handled by cdpframe.mjs, which goes through the page's own session to in-process and out-of-process frames alike.
+
+cal58b (03:13-03:18 UTC, same build), evidence for B, not yet the criterion:
+- cdpframe reached Outlook's compose frame (fields: Add title; Invite required attendees; Add a room or location; Event body; ...).
+- It typed 'OST TEST cal58b proof' into Add title, and the type call's own read-back held that text. OST's picture shows the title.
+- cv.closeCompose() then gave open=true, asking=true, phase=question, pageAsked=true, with Outlook's 'Discard event: Are you sure you want to discard this event? OK / Cancel'.
+- OK closed it (open=false), and nothing was saved.
+- The runner's verdict line reads NOT PROVEN only because its separate read-back looked at aria-label alone, while the title field carries 'Add title' as its placeholder.
+
+#3 and #6 are ticked only after cal60 (08:20 UTC), which runs the whole flow with a proper read-back as its first, stopping leg.
+
+2026-12-24 cal60 (testpc2, OST as test2, the build of PR B's code before the rebase; Teams' side is cal58b's: a typed title asks Discard event). Three legs, each typing into the hosted New event form and reading the text back before Close: G (the typing check), B (a title, 'OST TEST cal60 title') and C (the description, 'OST TEST cal60 body'). Each leg went the same way. Close asked Discard event (asking=true, the guard in phase question, the page's own leave question taken). Cancel kept the form open. Close asked again, and OK closed it (open=false). #6 (Close with nothing changed closes at once) wasn't in cal60 and stays open.
 <!-- SECTION:NOTES:END -->

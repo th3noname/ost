@@ -1711,8 +1711,10 @@ fn site_logo_name(web: &str) -> String {
     format!("{name}-{}.img", super::disk_cache::tag(web))
 }
 
-/// Open in app: a copy of the file in OST's cache (replaced each time), for
-/// the desktop's own app to open.
+/// Open in app: a copy of the file in this profile's own folder, for the
+/// desktop's own app to open. A copy OST wrote and nobody changed since is
+/// replaced the next time; one changed since (saved from its app) is
+/// never overwritten: the new copy gets a name of its own beside it.
 pub async fn local_copy(client: &TeamsClient, item: &DriveItem) -> Result<PathBuf> {
     local_copy_if(client, item, |_| true).await
 }
@@ -1737,27 +1739,213 @@ pub async fn local_copy_if(
     if !kind_ok(name) {
         bail!("{name} isn't a kind of file OST opens in an app");
     }
-    let dir = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
-        .context("No cache folder")?
-        .join("ost/open")
-        .join(check_id(&item.id)?);
-    crate::private_fs::create_private_dir(&dir)?;
+    // (This profile's own folder, owner-only, never through a link; it
+    // goes at sign-out: TASK-0996.)
+    let id = check_id(&item.id)?;
+    let open = crate::private_fs::account_dir("open").context("No cache folder")?;
+    let dir = crate::private_fs::private_dirs_below(&open, &[id])?;
     let mut resp = client
         .graph_get(&format!("{}/content", item_path(&item.drive_id, &item.id)?))
         .await?;
-    let path = dir.join(name);
-    super::disk_cache::stream_to_private(&mut resp, &path)
+    save_copy(&mut resp, &dir, name).await
+}
+
+/// Download a copy of `name` into `dir` and name it only once it's all
+/// there ([`copy_target`]): a copy saved from its app while a large file
+/// was downloading is never replaced. Recorded as OST wrote it.
+async fn save_copy<S: super::disk_cache::ChunkSource>(
+    src: &mut S,
+    dir: &Path,
+    name: &str,
+) -> Result<PathBuf> {
+    let part = super::disk_cache::stream_to_private_part(src, dir)
         .await
         .context("Download")?;
+    let path = copy_target(dir, name);
+    if let Err(e) = std::fs::rename(&part, &path) {
+        let _ = std::fs::remove_file(&part);
+        return Err(e).context("Download");
+    }
+    if let Some(n) = path.file_name().and_then(|n| n.to_str()) {
+        record_copy(dir, n);
+    }
     Ok(path)
+}
+
+/// The file in a copy's folder that says what OST wrote there: each
+/// copy's name, size and modification time as written.
+const COPIES_RECORD: &str = ".ost-copies.json";
+
+/// What OST wrote in `dir` (name: [size, modified ns]).
+fn copies_record(dir: &Path) -> serde_json::Map<String, serde_json::Value> {
+    std::fs::read(dir.join(COPIES_RECORD))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// A file's size and modification time (ns), as a copy's record keeps
+/// them; None for a link, a folder or a file that's gone.
+fn copy_stamp(path: &Path) -> Option<(u64, u128)> {
+    let m = std::fs::symlink_metadata(path).ok()?;
+    if !m.file_type().is_file() {
+        return None;
+    }
+    let ns = m
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    Some((m.len(), ns))
+}
+
+/// Remember `dir/name` as OST wrote it (a copy handed to an app: a
+/// document opened in it, a calendar attachment).
+pub fn record_copy(dir: &Path, name: &str) {
+    let Some((len, ns)) = copy_stamp(&dir.join(name)) else {
+        return;
+    };
+    let mut record = copies_record(dir);
+    record.insert(name.to_string(), serde_json::json!([len, ns.to_string()]));
+    let bytes = serde_json::to_vec(&record).unwrap_or_default();
+    if let Err(e) = crate::private_fs::write_private(&dir.join(COPIES_RECORD), &bytes) {
+        tracing::warn!("open in app: the copy isn't recorded: {e}");
+    }
+}
+
+/// `dir/name` is a copy as OST wrote it, changed by nobody since. A copy
+/// with no record (or an unreadable one) counts as changed: it's kept.
+pub fn copy_is_unchanged(dir: &Path, name: &str) -> bool {
+    let Some((len, ns)) = copy_stamp(&dir.join(name)) else {
+        return false;
+    };
+    copies_record(dir).get(name).is_some_and(|v| {
+        v[0].as_u64() == Some(len) && v[1].as_str() == Some(ns.to_string().as_str())
+    })
+}
+
+/// Whether `name` in a copy's folder is OST's own record, not a copy.
+pub fn is_copies_record(name: &str) -> bool {
+    name == COPIES_RECORD
+}
+
+/// Where a new copy of `name` goes in `dir`: its own name when nothing is
+/// there or OST's unchanged copy is (replaced), else the first free
+/// `name (2).ext`, `name (3).ext`... (an edited copy is never written
+/// over).
+fn copy_target(dir: &Path, name: &str) -> PathBuf {
+    let free = |n: &str| {
+        let p = dir.join(n);
+        std::fs::symlink_metadata(&p).is_err() || copy_is_unchanged(dir, n)
+    };
+    if free(name) {
+        return dir.join(name);
+    }
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s, format!(".{e}")),
+        _ => (name, String::new()),
+    };
+    (2..)
+        .map(|i| format!("{stem} ({i}){ext}"))
+        .find(|n| free(n))
+        .map(|n| dir.join(n))
+        .unwrap_or_else(|| dir.join(name))
 }
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// Open in app: a copy changed since OST wrote it (saved from its app)
+    /// is never written over; OST's unchanged one is replaced (TASK-0995).
+    #[test]
+    fn an_edited_copy_is_never_written_over() {
+        let dir =
+            std::env::temp_dir().join(format!("ost-copies-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Nothing there: its own name.
+        assert_eq!(copy_target(&dir, "Report.docx"), dir.join("Report.docx"));
+        std::fs::write(dir.join("Report.docx"), b"as fetched").unwrap();
+        record_copy(&dir, "Report.docx");
+        assert!(copy_is_unchanged(&dir, "Report.docx"));
+        // Unchanged: replaced next time.
+        assert_eq!(copy_target(&dir, "Report.docx"), dir.join("Report.docx"));
+        // Saved from its app: kept, the new copy beside it.
+        std::fs::write(dir.join("Report.docx"), b"my edits, longer").unwrap();
+        assert!(!copy_is_unchanged(&dir, "Report.docx"));
+        assert_eq!(
+            copy_target(&dir, "Report.docx"),
+            dir.join("Report (2).docx")
+        );
+        std::fs::write(dir.join("Report (2).docx"), b"x").unwrap();
+        // (No record for it: counts as changed too.)
+        assert!(!copy_is_unchanged(&dir, "Report (2).docx"));
+        assert_eq!(
+            copy_target(&dir, "Report.docx"),
+            dir.join("Report (3).docx")
+        );
+        // Same size, saved later: changed.
+        std::fs::write(dir.join("a.txt"), b"one").unwrap();
+        record_copy(&dir, "a.txt");
+        let f = std::fs::File::options()
+            .write(true)
+            .open(dir.join("a.txt"))
+            .unwrap();
+        f.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5))
+            .unwrap();
+        drop(f);
+        assert!(!copy_is_unchanged(&dir, "a.txt"));
+        // A link in a copy's place is never a copy of OST's.
+        std::os::unix::fs::symlink(dir.join("a.txt"), dir.join("l.txt")).unwrap();
+        assert!(!copy_is_unchanged(&dir, "l.txt"));
+        assert_eq!(copy_target(&dir, "l.txt"), dir.join("l (2).txt"));
+        assert_eq!(copy_target(&dir, "noext"), dir.join("noext"));
+        assert!(is_copies_record(".ost-copies.json"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A download whose first chunk comes once the copy already there has
+    /// been saved from its app (a large file still coming in).
+    struct SavedMeanwhile(Option<PathBuf>);
+
+    impl super::super::disk_cache::ChunkSource for SavedMeanwhile {
+        async fn next_chunk(&mut self) -> Result<Option<bytes::Bytes>> {
+            Ok(self.0.take().map(|copy| {
+                std::fs::write(copy, b"saved during the download").unwrap();
+                bytes::Bytes::from_static(b"as fetched again")
+            }))
+        }
+    }
+
+    /// Open in app again while the first copy is open: a save made while
+    /// the new copy downloads is never replaced by it (TASK-0998).
+    #[tokio::test]
+    async fn a_copy_saved_during_the_download_is_kept() {
+        let dir =
+            std::env::temp_dir().join(format!("ost-copies-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = save_copy(&mut SavedMeanwhile(None), &dir, "Plan.docx").await;
+        assert_eq!(first.unwrap(), dir.join("Plan.docx"));
+        assert!(copy_is_unchanged(&dir, "Plan.docx"));
+        let copy = dir.join("Plan.docx");
+        let again = save_copy(&mut SavedMeanwhile(Some(copy.clone())), &dir, "Plan.docx")
+            .await
+            .unwrap();
+        assert_eq!(again, dir.join("Plan (2).docx"));
+        assert_eq!(std::fs::read(&copy).unwrap(), b"saved during the download");
+        assert_eq!(std::fs::read(&again).unwrap(), b"as fetched again");
+        assert!(copy_is_unchanged(&dir, "Plan (2).docx"));
+        // No part file left behind.
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".part"))
+            .collect();
+        assert!(left.is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn libraries_come_from_one_batch_in_the_teams_order() {

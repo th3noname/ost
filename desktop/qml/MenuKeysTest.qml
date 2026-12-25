@@ -1,7 +1,9 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtTest
 
 // --menu-keys-test (TASK-0362): MenuPopup's keyboard, as Teams' Fluent
@@ -320,12 +322,12 @@ Item {
                 // --open-chat=<id>, or a one-on-one chat (has messages).
                 const one = root.refs.kChatList.chats.find(c => !!c.peerMri && !c.isSelf)
                 const want = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12) || (one ? one.id : root.rowId)
-                if (chatBackend.currentChatId !== want) chatBackend.selectChat(want, (root.refs.kChatList.chats.find(c => c.id === want) || { name: "" }).name)
+                if (Backends.chat.currentChatId !== want) Backends.chat.selectChat(want, (root.refs.kChatList.chats.find(c => c.id === want) || { name: "" }).name)
                 root.waits = 0
             }
             // A chat message's right-click menu: its reactions in the loop.
             else if (s === 91) {
-                const msgs = JSON.parse(chatBackend.messagesJson || "[]").filter(m => m.kind === "message" && !m.deleted && !m.send_state && !m.scheduled_at)
+                const msgs = JSON.parse(Backends.chat.messagesJson || "[]").filter(m => m.kind === "message" && !m.deleted && !m.send_state && !m.scheduled_at)
                 const m = msgs.pop()
                 if (!m || !root.refs.kConversation.hoverBarForTest(m.id)) {
                     if (++root.waits < 80) { root.step--; return }

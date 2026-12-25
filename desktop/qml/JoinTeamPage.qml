@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' Join a team page (Create team ▸ Join Team; measured on winpc
@@ -46,26 +47,26 @@ Rectangle {
 
     function load() {
         view = "suggested"; search.text = ""; searched = ""; results = []; joinState = ({})
-        chatBackend.channelAction("teams-suggested", "", "", "")
+        Backends.chat.channelAction("teams-suggested", "", "", "")
     }
     function runSearch() {
         const q = search.text.trim()
         if (!q) return
         searching = true; view = "results"
-        chatBackend.channelAction("teams-find", "", "", JSON.stringify({ q: q }))
+        Backends.chat.channelAction("teams-find", "", "", JSON.stringify({ q: q }))
     }
     function join(team) {
         const s = Object.assign({}, joinState); s[team.group_id] = "Joining"; joinState = s
-        chatBackend.channelAction("team-join", "", "", JSON.stringify({ groupId: team.group_id }))
+        Backends.chat.channelAction("team-join", "", "", JSON.stringify({ groupId: team.group_id }))
     }
     function joinByCode(code) {
         codeBusy = true
-        chatBackend.channelAction("team-join-code", "", "", JSON.stringify({ code: code }))
+        Backends.chat.channelAction("team-join-code", "", "", JSON.stringify({ code: code }))
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op === "teams-suggested") { page.suggestedLoaded = true; page.suggested = r.ok ? r.data || [] : [] }
             else if (r.op === "teams-find" && r.ok && r.data.q === search.text.trim()) { page.searching = false; page.searched = r.data.q; page.results = r.data.teams || [] }
             else if (r.op === "teams-find" && !r.ok) page.searching = false
@@ -122,7 +123,7 @@ Rectangle {
             id: hcFill3
             x: 4; y: 59.3; width: 368; height: 32; radius: 4
             color: search.activeFocus ? page.th.surface : page.th.pick("#F5F5F5", "#333333", "#000000")
-            Rectangle { visible: !search.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.divider }
+            Rectangle { visible: !search.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: page.th.tableBorder; color: page.th.divider }
             TextInput {
                 id: search
                 x: 12; width: parent.width - 52; anchors.verticalCenter: parent.verticalCenter
@@ -190,7 +191,7 @@ Rectangle {
             x: 25; y: 144.7; width: 188; height: 32; radius: 4
             color: page.th.surface
             border.color: page.th.stroke; border.width: 0.67
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: codeField.activeFocus ? 2 : 0.67; color: codeField.activeFocus ? page.th.brand : page.th.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: codeField.activeFocus ? 2 : page.th.tableBorder; color: codeField.activeFocus ? page.th.brand : page.th.textSecondary }
             TextInput {
                 id: codeField
                 x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
@@ -279,7 +280,7 @@ Rectangle {
                 Text {
                     text: qsTr(" Watch this"); font.family: page.th.font; font.pixelSize: 14; font.underline: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.brandForeground1
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.openExternal("https://aka.ms/microsoftteams") }
+                    TapHandler { onTapped: Backends.core.openExternal("https://aka.ms/microsoftteams") }
                     Accessible.role: Accessible.Link; Accessible.name: qsTr(" Watch this").trim()
                 }
             }
@@ -302,7 +303,7 @@ Rectangle {
                 Text {
                     text: qsTr(" Watch this"); font.family: page.th.font; font.pixelSize: 14; font.underline: true; color: page.th.brandForeground1
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.openExternal("https://aka.ms/microsoftteams") }
+                    TapHandler { onTapped: Backends.core.openExternal("https://aka.ms/microsoftteams") }
                     Accessible.role: Accessible.Link; Accessible.name: qsTr(" Watch this").trim()
                 }
             }

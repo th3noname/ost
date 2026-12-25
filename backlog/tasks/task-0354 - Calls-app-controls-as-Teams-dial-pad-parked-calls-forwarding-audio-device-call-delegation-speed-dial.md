@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-task-0354'
 created_date: '2026-11-27T17:31:00Z'
-updated_date: '2026-12-14T06:56:00Z'
+updated_date: '2026-12-24T06:25:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -49,13 +49,14 @@ Built so far: B-02..B-05 and B-10 are done and checked live. For B-01, the dial 
 
 - Live on linuxlt (ost-test1, profile t354, build 92b294c0, rebased on a later task), --calls-app-test captures: policy pstn/park/forwarding/ev true (matches Teams showing the dial pad and Parked calls); keypad typed "425" into "Type a name or number" and Call enabled; Parked calls opened Pick up a parked call; forwarding menu Forwarding / Don't forward (checked) / Forward to voicemail / More Settings; device menu Audio Devices / PC Mic and Speakers / Custom Setup (checked, the virtual test mic is on another card) / Device settings; banner "Intelligent call delegation · Requires setup" (eligible: ECS, Copilot licence, policy EnabledUserOverride) toggles the pane: splash, Voice, Exemptions, Review settings (nothing saved: no Continue/Enable pressed); speed dial empty state with Teams' avatar-add-multiple illustration. Microphone: every OST stream on ost_t354_mic, watcher saw no alsa_input stream.
 - Teams side: dial pane, banner and badge measured read-only over CDP on winpc (Calls page, 1x CSS px); menus from the audit screenshots and bundle code (winpc/testpc Teams were in use by other agents, so no clicks there).
-- Dial-out: Call with "8056971662" (the coordinator-approved test number) placed a 1:1 call to 4:+18056971662, shown as "+1 805-697-1662"; Microsoft answered "Get Outbound routing - No viable path (403)" because ost-test1 has no phone number yet (KYC pending). A connected PSTN call is unverified.
+- Dial-out: Call with "8055550100" (the coordinator-approved test number) placed a 1:1 call to 4:+18055550100, shown as "+1 805-555-0100"; Microsoft answered "Get Outbound routing - No viable path (403)" because ost-test1 has no phone number yet (KYC pending). A connected PSTN call is unverified.
 - Fixed during live checks: a menu heading rendered "true"; the delegation banner binding stopped at an ECS lookup and never re-evaluated; a fractional font size broke the pane.
 - Not changed on the account: forwarding, delegation and the delegation settings were only read (menus opened, nothing picked).
 
 - Codex fixes (PR #104, 2026-11-29): (1) dial pad without PSTN: Teams 26304 (287061 bundle) enables Call on picked || typed whatever the policy (zl) and sends the typed text to startPstnCall as a 4: id (Fl/Ll) with no policy check, so OST keeps that and says so in CallsDialPane. (2) Exemptions' Continue saves every VIP add/remove first (button 'Saving your settings'), keeps the edits, goes to Review only when all succeeded, else shows pa_onboarding_save_error and stays, as Teams' bypass step does; list edit results now carry list, mri and a count. (3) The Calls pop-out forwards openSettings through openInMain('settings') to the main window's Settings. Live on linuxlt (ost-test1, profile t354, GitHub build e6b0cf1e): --calls-app-test VIP save failure kept the VIP and showed the error, a later success went to Review (results handed in, nothing saved to the account); the pop-out's Device settings opened Settings > Devices in the main window.
 
 - 2026-12-05 (@limits0550): Known limit, blocked outside our control: AC #1's connected PSTN call waits on ost-test1's phone number, which is pending Microsoft's identity (KYC) check; the dial-out reaches Microsoft and gets 403 "No viable path". Documented in CHANGELOG [Unreleased] Known limits and docs/help/calls-and-devices/make-a-call.md.
+- (Here the test line's number is written as the reserved example 805-555-0100, digit for digit in each form; the real number stays out of the repository.)
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

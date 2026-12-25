@@ -5586,26 +5586,54 @@ pub async fn reaction_users_page(
     Ok(page)
 }
 
+/// Who reacted with one key ([`reaction_users`]).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Reactors {
+    /// The people, named, in the service's order.
+    pub people: Vec<Reactor>,
+    /// Whether that is everyone: false when a later page couldn't be had
+    /// (throttled, offline, refused) or the service said there was more and
+    /// gave no way to it, so the list is shown as not complete rather than
+    /// as if fewer people had reacted.
+    pub complete: bool,
+}
+
 /// Everyone who reacted with `key` (a pill's common key), page after page
 /// as Teams' list fetches them while it's open, named, in the service's
-/// order.
+/// order. Fails only when the first page does: a later page that fails
+/// keeps the people already had, marked not complete.
 pub async fn reaction_users(
     client: &TeamsClient,
     chat_id: &str,
     message_id: &str,
     key: &str,
     me: &str,
-) -> Result<Vec<Reactor>> {
+) -> Result<Reactors> {
     let mut mris: Vec<String> = Vec::new();
     let mut cursor = String::new();
+    let mut complete = false;
     for _ in 0..REACTION_USERS_PAGES {
-        let page = reaction_users_page(client, chat_id, message_id, key, &cursor).await?;
+        let page = match reaction_users_page(client, chat_id, message_id, key, &cursor).await {
+            Ok(page) => page,
+            Err(e) if !mris.is_empty() => {
+                tracing::warn!(
+                    "who reacted: a later page failed, {} people kept: {e:#}",
+                    mris.len()
+                );
+                break;
+            }
+            Err(e) => return Err(e),
+        };
         for m in page.mris {
             if !mris.contains(&m) {
                 mris.push(m);
             }
         }
-        if !page.has_next || page.cursor.is_empty() || page.cursor == cursor {
+        if !page.has_next {
+            complete = true;
+            break;
+        }
+        if page.cursor.is_empty() || page.cursor == cursor {
             break;
         }
         cursor = page.cursor;
@@ -5623,7 +5651,7 @@ pub async fn reaction_users(
             }
         }
     }
-    Ok(mris
+    let people = mris
         .into_iter()
         .map(|mri| Reactor {
             name: cached_name(&mri)
@@ -5633,7 +5661,8 @@ pub async fn reaction_users(
             time: 0,
             mri,
         })
-        .collect())
+        .collect();
+    Ok(Reactors { people, complete })
 }
 
 /// Add (`on`) or remove our reaction `key` on a message.
@@ -6926,17 +6955,17 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
     match m.kind.as_str() {
         "emoji" => format!(
             "<span title=\"{t}\" type=\"({id})\" class=\"animated-emoticon-20-{id}\" itemscope=\"\"><img itemscope=\"\" itemtype=\"http://schema.skype.com/Emoji\" itemid=\"{id}\" src=\"https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/{id}/default/20_f.png\" title=\"{t}\" alt=\"{u}\" style=\"width:20px; height:20px\"></span>",
-            t = escape(&m.title),
-            id = escape(&m.id),
-            u = escape(&m.unicode),
+            t = attr_escaped(&m.title),
+            id = attr_escaped(&m.id),
+            u = attr_escaped(&m.unicode),
         ),
         "gif" => {
             // Teams fits a GIF into 444 x 250 (480 x 270 went out as 444 x 250).
             let (w, h) = fit(m.width, m.height, 444, 250);
             format!(
                 "</p><p>&nbsp;</p>\n<img src=\"{}\" width=\"{w}\" height=\"{h}\" alt=\"{} (GIF Image)\" style=\"height:auto; margin-top:4px; max-width:100%\">\n<p>&nbsp;</p><p>",
-                escape(&m.url),
-                escape(&m.title)
+                attr_escaped(&m.url),
+                attr_escaped(&m.title)
             )
         }
         // A picture uploaded to AMS (a captioned sticker): `url` is the
@@ -6946,9 +6975,9 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
             let (w, h) = fit(m.width, m.height, 240, 180);
             format!(
                 "</p><p>&nbsp;</p>\n<img src=\"{u}\" width=\"{w}\" height=\"{h}\" itemscope=\"image/png\" itemtype=\"http://schema.skype.com/AMSImage\" alt=\"{t}\" id=\"{id}\" itemid=\"{id}\">\n<p>&nbsp;</p><p>",
-                u = escape(&m.url),
-                t = escape(&m.title),
-                id = escape(&m.id),
+                u = attr_escaped(&m.url),
+                t = attr_escaped(&m.title),
+                id = attr_escaped(&m.id),
             )
         }
         // A picture pasted into the box (measured on winpc 2026-11-20, "OST
@@ -6957,8 +6986,8 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
         // Teams' inline-image attributes and the file's size.
         "pasted" => format!(
             "</p><p><img src=\"{u}\" itemtype=\"http://schema.skype.com/AMSImage\" itemscope=\"png\" data-loading-state=\"success\" data-inline-image=\"true\" data-file-size=\"{size}\" width=\"{w}\" height=\"{h}\" alt=\"image\" aria-description=\"has context menu\" id=\"{id}\" itemid=\"{id}\" href=\"{u}\" target-src=\"{u}\"></p><p>",
-            u = escape(&m.url),
-            id = escape(&m.id),
+            u = attr_escaped(&m.url),
+            id = attr_escaped(&m.id),
             size = m.file_size,
             w = m.width,
             h = m.height,
@@ -6967,14 +6996,14 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
         // `url` its imgt2_anim view, `title` its name.
         "custom" => format!(
             "<span contenteditable=\"false\"><img alt=\"{n}\" itemid=\"{id}\" itemtype=\"http://schema.skype.com/CustomEmoji\" src=\"{u}\" style=\"width:20px;height:20px;\"></span>",
-            n = escape(&m.title),
-            id = escape(&m.id),
-            u = escape(&m.url),
+            n = attr_escaped(&m.title),
+            id = attr_escaped(&m.id),
+            u = attr_escaped(&m.url),
         ),
         "sticker" => format!(
             "</p><p>&nbsp;</p>\n<img src=\"{}\" height=\"180\" alt=\"{}\" width=\"180\" itemtype=\"http://schema.skype.com/Sticker\">\n<p>&nbsp;</p><p>",
-            escape(&m.url),
-            escape(&m.title)
+            attr_escaped(&m.url),
+            attr_escaped(&m.title)
         ),
         _ => String::new(),
     }
@@ -7362,7 +7391,7 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
             }
             ("img", false) => {
                 if let Some(src) = editor_attr(tag, "src")
-                    && let Some(m) = media.iter().find(|m| m.src == src)
+                    && let Some(m) = named_media(&src, media)
                 {
                     out.push_str(&compose_media_html(m));
                 }
@@ -7520,6 +7549,91 @@ mod compose_media_tests {
             "<p>a</p>"
         );
     }
+}
+
+/// The picked or pasted item (`media`) an `<img>`'s `src` (as the box's
+/// HTML has it, escaped: `&amp;`) names; its own `src` is unescaped.
+fn named_media<'a>(src: &str, media: &'a [ComposeMedia]) -> Option<&'a ComposeMedia> {
+    let plain = attr_unescaped(src);
+    media.iter().find(|m| m.src == src || m.src == plain)
+}
+
+/// A value written into an attribute of Teams' HTML as a browser writes it
+/// (`&`, `<`, `>` and `"` escaped; Teams' own GIF addresses carry `&amp;`),
+/// decoded once first so a value already escaped (`&amp;`) isn't escaped
+/// twice. (0.6.4 and 0.6.5's first commits sent a bare `&`.)
+fn attr_escaped(v: &str) -> String {
+    escape(&attr_unescaped(v).replace('&', "&amp;"))
+}
+
+/// An attribute's value as it was before the export escaped it (`&amp;`,
+/// `&lt;`, `&gt;`, `&quot;`, `&#39;`), in one pass.
+fn attr_unescaped(v: &str) -> String {
+    let mut out = String::with_capacity(v.len());
+    let mut rest = v;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let (c, n) = [
+            ("&amp;", '&'),
+            ("&lt;", '<'),
+            ("&gt;", '>'),
+            ("&quot;", '"'),
+            ("&#39;", '\''),
+        ]
+        .iter()
+        .find(|(e, _)| rest.starts_with(e))
+        .map_or(('&', 1), |(e, c)| (*c, e.len()));
+        out.push(c);
+        rest = &rest[n..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// OST's own icons in a box that carry no picture of their own: a shared
+/// contact's card icon (ComposeBox's contact-card-inline file, or the
+/// message view's [`CONTACT_CARD_SRC`] in an edit), sent as the contact's
+/// mention. By its exact file, never by its kind.
+fn ost_own_icon(src: &str) -> bool {
+    src == CONTACT_CARD_SRC
+        || [
+            "contact-card-inline-dark.svg",
+            "contact-card-inline-light.svg",
+        ]
+        .iter()
+        .any(|f| {
+            src.strip_suffix(f).is_some_and(|dir| {
+                dir.ends_with("/assets/icons/")
+                    && (dir.starts_with("qrc:/") || dir.starts_with("file:///"))
+            })
+        })
+}
+
+/// The pictures a compose box's HTML (`qt`: RichText's export or Qt's)
+/// shows that wouldn't go with it: an `<img>` that no picked or pasted
+/// item of `media` names (teams_html_with_media leaves it out), but OST's
+/// own icons ([`ost_own_icon`]). Every send refuses a message with any: it
+/// would go without them and say nothing (0.6.5's live check,
+/// 2026-12-24). (A picture's place left as text, U+FFFC, is the box's to
+/// judge: only it knows its pictures no longer in use, ComposeBox's
+/// picturesLost.)
+pub fn lost_pictures(qt: &str, media: &[ComposeMedia]) -> usize {
+    let lower = qt.to_ascii_lowercase();
+    let mut lost = 0;
+    let mut at = 0;
+    while let Some(i) = lower[at..].find("<img").map(|i| at + i) {
+        let end = lower[i..].find('>').map_or(qt.len(), |e| i + e);
+        let tag = &qt[i + 1..end];
+        let kept = editor_attr(tag, "src").is_some_and(|src| {
+            named_media(&src, media).is_some() || ost_own_icon(&attr_unescaped(&src))
+        });
+        if !kept {
+            lost += 1;
+        }
+        at = end.max(i + 4);
+    }
+    lost
 }
 
 /// An attribute's value from a tag's text (`name="value"`).
@@ -7688,8 +7802,7 @@ async fn chat_unread_pages(
                     .to_string()
             };
             tracing::info!(
-                "UNREAD-SERVICE {id} unread={unread} topic={:?} last.id={} type={} from={} horizon={:?} bookmark={:?}",
-                s("/threadProperties/topic"),
+                "UNREAD-SERVICE {id} unread={unread} last.id={} type={} from={} horizon={:?} bookmark={:?}",
                 s("/lastMessage/id"),
                 s("/lastMessage/messagetype"),
                 s("/lastMessage/from")
@@ -11195,6 +11308,14 @@ mod compose_media_kinds_tests;
 #[cfg(test)]
 #[path = "messages_edit_form_tests.rs"]
 mod edit_form_tests;
+
+#[cfg(test)]
+#[path = "messages_sanitize_tests.rs"]
+mod sanitize_tests;
+
+#[cfg(test)]
+#[path = "messages_reactors_net_tests.rs"]
+mod reactors_net_tests;
 
 /// A chat's newest messages as the chat service gives them (its first
 /// page, newest first): what Teams reads for a chat it was told of while

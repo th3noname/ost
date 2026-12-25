@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import "request_ids.mjs" as RequestIds
 
@@ -57,7 +58,7 @@ Popup {
         if (!command) return
         root.loading = true; root.error = ""
         const param = ((command.parameters || [])[0] || {}).name || "query"
-        appHostBackend.composeAppRequest("invoke", nextReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "query", command: command.id,
+        Backends.appHost.composeAppRequest("invoke", nextReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "query", command: command.id,
             args: { text: text || "", parameter: param }, conversation: conversation }))
     }
     function openFor(a, cmd, anchor) {
@@ -67,11 +68,11 @@ Popup {
         if (cmd && (cmd.initialRun || true)) ask("")
         else if (!cmd && (a.commands || []).length === 0) {
             root.loading = true
-            appHostBackend.composeAppRequest("invoke", nextReq(), JSON.stringify({ bot: a.botId, appId: a.id, kind: "fetchCommands", command: "", args: {}, conversation: conversation }))
+            Backends.appHost.composeAppRequest("invoke", nextReq(), JSON.stringify({ bot: a.botId, appId: a.id, kind: "fetchCommands", command: "", args: {}, conversation: conversation }))
         }
     }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onComposeAppReply(id, json) {
             if (!RequestIds.isAnswerTo(id, root.reqId) || !root.opened) return
             root.loading = false
@@ -105,7 +106,7 @@ Popup {
                 Rectangle {
                     x: 16; y: 17; width: 32; height: 32; radius: 16
                     color: root.th.pick("#FAFAFA", "#292929", "#000000")
-                    Image { anchors.centerIn: parent; width: 24; height: 24; sourceSize: Qt.size(48, 48); source: { backend.emoticonsVersion; return backend.appPicture(root.app.icon || "") }
+                    Image { anchors.centerIn: parent; width: 24; height: 24; sourceSize: Qt.size(48, 48); source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(root.app.icon || "") }
                         asynchronous: true; fillMode: Image.PreserveAspectFit }
                 }
                 Text {
@@ -123,7 +124,7 @@ Popup {
                     x: 16; y: 60; width: 308; height: 32
                     topLeftRadius: 4; topRightRadius: 4; bottomLeftRadius: 2; bottomRightRadius: 2
                     color: root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: query.activeFocus ? 2 : 0.67; color: query.activeFocus ? root.th.brand : root.th.textSecondary }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: query.activeFocus ? 2 : root.th.tableBorder; color: query.activeFocus ? root.th.brand : root.th.textSecondary }
                     TextInput {
                         id: query
                         x: 12; width: parent.width - 48; anchors.verticalCenter: parent.verticalCenter
@@ -188,7 +189,7 @@ Popup {
                                     id: resImg
                                     visible: !!resRow.modelData.image
                                     x: 8; y: 8; width: 40; height: 40; sourceSize: Qt.size(80, 80)
-                                    source: { backend.emoticonsVersion; return backend.picture(resRow.modelData.image) }
+                                    source: { Backends.core.emoticonsVersion; return Backends.core.picture(resRow.modelData.image) }
                                     asynchronous: true; fillMode: Image.PreserveAspectCrop
                                 }
                                 Column {

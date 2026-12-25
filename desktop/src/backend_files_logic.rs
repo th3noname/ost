@@ -63,6 +63,16 @@ pub(crate) fn upload_bytes(path: &std::path::Path) -> u64 {
     walk(path, 0)
 }
 
+/// Whether Share this file's picks can't be shared to together: Teams'
+/// share dialog (chat-app, the quick share's submit) sends to one
+/// conversation, and a chat or channel is a pick of its own there (more
+/// people go together, to their group chat). The dialog lets nothing else
+/// be picked with a chat; this keeps a chat with more from going only to
+/// the chat while the rest get nothing.
+pub(crate) fn share_targets_refused(targets: &[Value]) -> bool {
+    targets.len() > 1 && targets.iter().any(|t| t["kind"] == "chat")
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
@@ -109,5 +119,29 @@ mod tests {
         assert_eq!(super::upload_bytes(&dir), 8);
         assert_eq!(super::upload_bytes(&dir.join("missing")), 0);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_chat_is_shared_to_by_itself() {
+        let chat = json!({ "kind": "chat", "id": "19:a@thread.v2" });
+        let channel =
+            json!({ "kind": "chat", "id": "19:b@thread.tacv2", "thread_type": "channel" });
+        let ann = json!({ "kind": "person", "oid": "a" });
+        let ben = json!({ "kind": "person", "oid": "b" });
+        let phone = json!({ "kind": "phone", "mri": "4:+15550100" });
+        assert!(!share_targets_refused(std::slice::from_ref(&chat)));
+        assert!(!share_targets_refused(std::slice::from_ref(&channel)));
+        assert!(
+            !share_targets_refused(&[ann.clone(), ben.clone(), phone]),
+            "people go together"
+        );
+        assert!(!share_targets_refused(&[]));
+        for picks in [
+            vec![chat.clone(), channel],
+            vec![chat.clone(), ann.clone()],
+            vec![ben, chat],
+        ] {
+            assert!(share_targets_refused(&picks), "{picks:?}");
+        }
     }
 }

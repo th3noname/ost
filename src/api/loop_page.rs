@@ -41,6 +41,9 @@ pub enum Kind {
     ChannelPage,
     /// A meeting's notes in the call window's Notes panel.
     MeetingNotes,
+    /// A meeting's notes on its invitation's page (Teams' calendar card,
+    /// TASK-0936).
+    CalendarNotes,
     /// A Loop component in the compose box (Teams' "Loop components").
     Compose,
     /// A Loop component in a message (Teams' FluidEmbedCard).
@@ -52,6 +55,7 @@ impl Kind {
         match s {
             "channelPages" => Kind::ChannelPage,
             "meetingNotes" => Kind::MeetingNotes,
+            "calendarNotes" => Kind::CalendarNotes,
             "compose" => Kind::Compose,
             "message" => Kind::Message,
             _ => Kind::ChatNotes,
@@ -62,6 +66,7 @@ impl Kind {
             Kind::ChatNotes => "fluidThread",
             Kind::ChannelPage => "channelPages",
             Kind::MeetingNotes => "meetingNotes",
+            Kind::CalendarNotes => "calendarNotes",
             Kind::Compose => "compose",
             Kind::Message => "message",
         }
@@ -72,6 +77,9 @@ impl Kind {
         match self {
             Kind::ChatNotes | Kind::MeetingNotes => "fluidThread",
             Kind::ChannelPage => "channelPages",
+            // Teams' calendar card's settingsCategoryOverride (its
+            // fluid-calendar-meeting-notes bundle, Teams 26334).
+            Kind::CalendarNotes => "calendar",
             // Loop components in compose and messages take messaging's
             // own fluid settings (view properties growHeight, maxHeight
             // 20rem, viewType Large).
@@ -262,7 +270,14 @@ fn category_defaults(kind: Kind) -> Value {
             d["viewProperties"] = vp("Large");
         }
         // Messaging's settings are ECS's `messaging.fluid` as they are.
-        Kind::Compose | Kind::Message => return json!({}),
+        // Teams' calendar card takes messaging's with the calendar
+        // category's over them (its useFluidSettings: `{...messaging.fluid,
+        // ...calendar.fluid}`, key by key). The calendar's own view
+        // properties replace messaging's whole: `{compactMargins: true,
+        // viewType: "Medium", maxHeight: ""}` in Teams' built-in config and
+        // in ECS alike (logged in cal48), so no medium spacing reaches Loop
+        // in Teams either.
+        Kind::Compose | Kind::Message | Kind::CalendarNotes => return json!({}),
     }
     d
 }
@@ -1285,6 +1300,19 @@ mod tests {
             fluid_settings_from(None, None, Kind::ChannelPage)["viewProperties"]["layoutMode"],
             "fixedByHost"
         );
+        // An invitation's notes (Teams' calendar card): messaging's view
+        // properties as they are when the calendar category has none, the
+        // category's keys over them when it has some.
+        let cal = fluid_settings_from(Some(&messaging), None, Kind::CalendarNotes);
+        assert_eq!(cal["viewProperties"], messaging["viewProperties"]);
+        assert_eq!(cal.get("sizeLimitValueBytes"), None);
+        let cal = fluid_settings_from(
+            Some(&messaging),
+            Some(&json!({ "viewProperties": { "layoutMode": "grow" } })),
+            Kind::CalendarNotes,
+        );
+        assert_eq!(cal["viewProperties"], json!({ "layoutMode": "grow" }));
+        assert_eq!(cal["ipEnabled"], true);
     }
 
     #[test]

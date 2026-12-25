@@ -190,6 +190,7 @@ async fn save_now_sends_one_update_without_telling_attendees() {
                 200,
                 json!({ "Body": { "ResponseMessages": { "Items": [{ "ResponseCode": "ErrorIrresolvableConflict" }] } } }),
             ),
+            Reply::text(200, ""),
         ],
     );
     let e = save_now("EV1", Vec::new()).await.unwrap_err();
@@ -210,8 +211,15 @@ async fn save_now_sends_one_update_without_telling_attendees() {
     assert_eq!(b["Body"]["EventScope"], 0);
     assert_eq!(b["Body"]["ShouldSendUpdateToAttendees"], false);
 
-    let e = save_now("EV1", vec![update]).await.unwrap_err();
+    let e = save_now("EV1", vec![update.clone()]).await.unwrap_err();
     assert!(e.to_string().contains("ErrorIrresolvableConflict"));
+    // An empty answer isn't a save (TASK-0836).
+    let e = save_now("EV1", vec![update]).await.unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("Outlook didn't confirm that it could save the event"),
+        "{e}"
+    );
 }
 
 #[tokio::test]
@@ -359,6 +367,7 @@ async fn a_file_is_attached_with_outlooks_upload() {
                 json!({ "ResponseMessages": { "Items": [{ "ResponseCode": "ErrorAttachmentSizeLimitExceeded" }] } }),
             ),
             Reply::text(413, "too large"),
+            Reply::json(200, json!({ "ResponseMessages": { "Items": [{}] } })),
         ],
     );
     let got = attach_file("EV1", &file.path).await.unwrap();
@@ -407,6 +416,19 @@ async fn a_file_is_attached_with_outlooks_upload() {
             .len(),
         3
     );
+    // An answer without a code isn't an attached file (TASK-0836).
+    let e = attach_file("EV1", &file.path).await.unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("Outlook didn't confirm that it could attach the file"),
+        "{e}"
+    );
+    assert_eq!(
+        server
+            .requests_to(&format!("{OWA}/CreateAttachmentFromLocalFile"))
+            .len(),
+        4
+    );
 }
 
 #[tokio::test]
@@ -421,6 +443,7 @@ async fn an_attachment_is_removed_and_read() {
                 200,
                 json!({ "Body": { "ResponseMessages": { "Items": [{ "ResponseCode": "ErrorItemNotFound" }] } } }),
             ),
+            Reply::bytes(200, "text/html", b"<html></html>".to_vec()),
         ],
     );
     assert!(delete_attachment("EV1", "").await.is_err());
@@ -434,6 +457,13 @@ async fn an_attachment_is_removed_and_read() {
     );
     let e = delete_attachment("EV1", "AAMk").await.unwrap_err();
     assert!(e.to_string().contains("ErrorItemNotFound"));
+    // A page instead of an answer isn't a removed attachment (TASK-0836).
+    let e = delete_attachment("EV1", "AAMk").await.unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("Outlook didn't confirm that it could remove the attachment"),
+        "{e}"
+    );
 
     let client = server.sign_in_with(signed_in_web_config());
     server.on(

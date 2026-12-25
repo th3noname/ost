@@ -14,6 +14,11 @@ test("untyped reads a typed theme back as the window's", () => {
   assert.equal(untyped("a.b.th.fg"), "a.b.th.fg");
 });
 
+test("untyped reads the Backends registry back as Main.qml's backend names", () => {
+  assert.equal(untyped("Backends.core.userMail + Backends.chat.x(Backends.appHost)"), "backend.userMail + chatBackend.x(appHostBackend)");
+  assert.equal(untyped("MyBackends.core.a + o.Backends.core.b + Backends.coreX"), "MyBackends.core.a + o.Backends.core.b + Backends.coreX");
+});
+
 test("pair moves an entry only to the same binding apart from the typed theme", () => {
   const stale = ["A.qml#old1", "A.qml#old2"];
   const oldTexts = new Map([["A.qml#old1", "theme.link + x"], ["A.qml#old2", "theme.fg + y"]]);

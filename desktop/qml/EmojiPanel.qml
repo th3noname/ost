@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' emoji panel, shared by the reaction picker (reaction-picker-root,
@@ -37,7 +38,7 @@ Item {
     readonly property var toneNames: [qsTr("no", "messaging:kau178ztw"), qsTr("light", "messaging:kdditzq3h"), qsTr("medium light", "messaging:k1ay2emet"), qsTr("medium", "messaging:kcv8hdqb2"), qsTr("medium dark", "messaging:kbkrx29m7"), qsTr("dark", "messaging:k2kcmet5z")]
     function commonKey(id) { const m = /^(.{1,40})-tone\d$/.exec(id); return m ? m[1] : id }
     function toneOf(id) { const m = /-tone(\d)$/.exec(id); return m ? Number(m[1]) : 0 }
-    function shown(e) { backend.skinTone; return e.diverse ? backend.emoticonToned(e.id) : e.id }
+    function shown(e) { Backends.core.skinTone; return e.diverse ? Backends.core.emoticonToned(e.id) : e.id }
     function label(e, id) { return e.diverse ? qsTr("%1 with %2 skin tone").arg(e.description).arg(toneNames[toneOf(id)]) : e.description }
     function myReaction(id) { return root.customizing || root.iconPick ? undefined : root.mine.find(r => r.key === root.commonKey(id)) }
     // Test hook: the tones of an emoticon, as if its cell in Recent's first
@@ -66,8 +67,8 @@ Item {
     width: 317; height: 372
 
     readonly property var catalog: {
-        backend.emoticonsVersion
-        const t = root.active ? backend.emoticonCatalogJson() : ""
+        Backends.core.emoticonsVersion
+        const t = root.active ? Backends.core.emoticonCatalogJson() : ""
         return t ? JSON.parse(t) : []
     }
     readonly property var byId: {
@@ -78,8 +79,8 @@ Item {
     readonly property var recent: {
         // (Nothing is made until the host opens: TASK-0484.)
         if (!root.active) return []
-        const ids = backend.recentReactionsJson ? JSON.parse(backend.recentReactionsJson) : []
-        return ids.map(id => root.byId[id] || { id: id, description: backend.emoticonName(id), diverse: false })
+        const ids = Backends.core.recentReactionsJson ? JSON.parse(Backends.core.recentReactionsJson) : []
+        return ids.map(id => root.byId[id] || { id: id, description: Backends.core.emoticonName(id), diverse: false })
     }
     property string query: ""
     readonly property var sections: {
@@ -99,10 +100,10 @@ Item {
         // Teams' "Your org's emoji" tab (customEmoji), headed "Custom": the
         // add button first, then the org's emoji, newest first.
         if (!root.customSection) return all
-        const org = (chatBackend.customEmojiJson ? JSON.parse(chatBackend.customEmojiJson) : []).map(e => ({ id: e.id, description: e.shortcut, diverse: false, custom: true, creator_name: e.creator_name, created_on: e.created_on }))
-        return all.concat([{ id: "customEmoji", title: qsTr("Custom"), tip: qsTr("Your org's emoji"), custom: true, org: org, emoticons: org.length ? (chatBackend.customEmojiCanAdd ? [{ id: "", addCell: true }] : []).concat(org) : [] }])
+        const org = (Backends.chat.customEmojiJson ? JSON.parse(Backends.chat.customEmojiJson) : []).map(e => ({ id: e.id, description: e.shortcut, diverse: false, custom: true, creator_name: e.creator_name, created_on: e.created_on }))
+        return all.concat([{ id: "customEmoji", title: qsTr("Custom"), tip: qsTr("Your org's emoji"), custom: true, org: org, emoticons: org.length ? (Backends.chat.customEmojiCanAdd ? [{ id: "", addCell: true }] : []).concat(org) : [] }])
     }
-    onActiveChanged: if (active && customSection) chatBackend.loadCustomEmoji()
+    onActiveChanged: if (active && customSection) Backends.chat.loadCustomEmoji()
     function reset() { query = ""; search.text = ""; list.positionViewAtBeginning(); search.forceActiveFocus() }
 
     // Search (256.7 wide without the customize button; across for an icon).
@@ -175,12 +176,12 @@ Item {
                     horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
                     // Without creation rights Teams says it found nothing.
-                    text: chatBackend.customEmojiCanAdd ? qsTr("Add your own emoji that everyone in your org can use.") : qsTr("We didn't find any matches.")
+                    text: Backends.chat.customEmojiCanAdd ? qsTr("Add your own emoji that everyone in your org can use.") : qsTr("We didn't find any matches.")
                     font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
                 }
                 Rectangle {
                     id: hcFill1
-                    visible: chatBackend.customEmojiCanAdd
+                    visible: Backends.chat.customEmojiCanAdd
                     x: 33.5; y: 110; width: 220; height: 32; radius: 4
                     color: addHover.hovered ? root.th.brandHover : root.th.brandFill
                     Text { anchors.centerIn: parent; text: qsTr("Add emoji"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.onFill(hcFill1, "white") }
@@ -253,7 +254,7 @@ Item {
         const who = e.creator_name || ""
         const when = e.created_on > 0 ? root.th.date(new Date(e.created_on)) : ""
         // Delete only where the policy allows it (Teams also for tenant admins).
-        const del = chatBackend.customEmojiCanDelete ? [{ key: "delete", label: qsTr("Delete emoji for org."), icon: "delete-20" }] : []
+        const del = Backends.chat.customEmojiCanDelete ? [{ key: "delete", label: qsTr("Delete emoji for org."), icon: "delete-20" }] : []
         const info = who && when ? [{ label: qsTr("Created by %1 on %2").arg(who).arg(when), enabled: false }] : []
         customMenu.items = del.concat(del.length && info.length ? [{ separator: true }] : []).concat(info)
         if (customMenu.items.length === 0) return
@@ -295,7 +296,7 @@ Item {
                     color: ddHover.hovered ? root.th.brandHover : root.th.brandFill
                     Text { anchors.centerIn: parent; text: qsTr("Delete"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, "white") }
                     HoverHandler { id: ddHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { if (root.customTarget) chatBackend.deleteCustomEmoji(root.customTarget.id); deleteDialog.close() } }
+                    TapHandler { onTapped: { if (root.customTarget) Backends.chat.deleteCustomEmoji(root.customTarget.id); deleteDialog.close() } }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Delete")
                 }
@@ -303,7 +304,7 @@ Item {
         }
     }
     // Test hook.
-    function deleteCustomForTest(id) { chatBackend.deleteCustomEmoji(id) }
+    function deleteCustomForTest(id) { Backends.chat.deleteCustomEmoji(id) }
 
     // The skin tones of one emoticon (measured: 309.3 x 79.3, padding 16,
     // radius 4; 7.6 right of the cell and 65.4 above its top, so it covers
@@ -385,7 +386,7 @@ Item {
         property color color
         width: 20; height: 20; clip: true
         property string svg: ""
-        readonly property string file: { backend.emoticonsVersion; return backend.emoticonCategoryIcon(categoryId) }
+        readonly property string file: { Backends.core.emoticonsVersion; return Backends.core.emoticonCategoryIcon(categoryId) }
         // The icon's request, until it answers. A tab can go first: closing
         // the picker drops its tabs (it makes nothing while closed), and so
         // does the catalog coming in. Its request goes with it, so a late

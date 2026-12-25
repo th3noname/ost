@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 
 // A file card's actions outside a chat (a channel post's files): Teams' ···
@@ -31,7 +32,7 @@ Item {
                 fav ? { act: "Unfavorite", label: qsTr("Unfavorite"), icon: "star-20-filled" } : { act: "Favorite", label: qsTr("Favorite"), icon: "star-20" }]
     }
     function lookUp(file) {
-        if (file.object_url) filesBackend.driveAction(root.tag + "card_item", "{}", JSON.stringify({ url: file.object_url }))
+        if (file.object_url) Backends.files.driveAction(root.tag + "card_item", "{}", JSON.stringify({ url: file.object_url }))
     }
     /// Teams' menu, its top-right under the ··· button.
     function openFor(file, anchor) {
@@ -48,11 +49,11 @@ Item {
         const known = root.items[file.object_url]
         const site = file.site_url || (known && known.item ? known.item.sp_site : "")
         root.favFile = file
-        filesBackend.driveAction(root.tag + "card_favorite", "{}", JSON.stringify({ url: file.object_url, site: site, name: file.name, on: on }))
+        Backends.files.driveAction(root.tag + "card_favorite", "{}", JSON.stringify({ url: file.object_url, site: site, name: file.name, on: on }))
     }
     function act(file, label) {
-        if (label === "Open in Browser") { backend.openExternal(file.share_url || file.object_url); return }
-        if (label === "Download") { filesBackend.downloadFile(JSON.stringify(file)); return }
+        if (label === "Open in Browser") { Backends.core.openExternal(file.share_url || file.object_url); return }
+        if (label === "Download") { Backends.files.downloadFile(JSON.stringify(file)); return }
         if (label === "Favorite" || label === "Unfavorite") { root.setFavorite(file, label === "Favorite"); return }
         // Share and Copy link need the file's SharePoint address.
         const known = root.items[file.object_url]
@@ -62,7 +63,7 @@ Item {
         else if (label === "Copy link") { actions.active = true; actions.item.copyLinkNow(it) }
     }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, error) {
             if (!op.startsWith(root.tag)) return
             const kind = op.slice(root.tag.length)

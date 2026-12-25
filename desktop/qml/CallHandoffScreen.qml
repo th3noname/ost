@@ -3,6 +3,7 @@
 
 import QtQuick
 
+import com.ost.desktop
 // Teams' CallHandoffScreen (components-calling-call-handoff-screen bundle,
 // Teams 26304; TASK-0408): what the meeting window shows when this
 // account's other device took the meeting over with "Transfer to this
@@ -16,14 +17,16 @@ import QtQuick
 // OST transferred the meeting from Teams.
 Rectangle {
     id: hs
+    /// The window's theme, typed: read it as hs.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property bool meeting: true
     signal done()
-    color: theme.pane
-    readonly property color ink: theme.pick("#252423", "#FFFFFF", "#FFFFFF")
+    color: hs.th.pane
+    readonly property color ink: hs.th.pick("#252423", "#FFFFFF", "#FFFFFF")
 
     // (Teams' default is on, and live it said "This device is no longer in
     // the meeting.".)
-    readonly property bool endOnUserEndpoints: backend.ecsSetting("calling", "enableEndCallOnUserEndpoints") !== "false"
+    readonly property bool endOnUserEndpoints: Backends.core.ecsSetting("calling", "enableEndCallOnUserEndpoints") !== "false"
     readonly property string text: endOnUserEndpoints
         ? (meeting ? qsTr("This device is no longer in the meeting.") : qsTr("This device is no longer in the call."))
         : (meeting ? qsTr("Meeting has been transferred") : qsTr("Call has been transferred"))
@@ -46,7 +49,7 @@ Rectangle {
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: hs.text
-            font.family: theme.font; font.pixelSize: 20
+            font.family: hs.th.font; font.pixelSize: 20
             lineHeight: 28; lineHeightMode: Text.FixedHeight
             color: hs.ink
             Accessible.role: Accessible.AlertMessage

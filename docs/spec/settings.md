@@ -487,16 +487,41 @@ How OST does it:
 Teams changed these pages since the 2026-11-10/14 captures (ost-test1 now also has Teams Phone
 and a Copilot licence, and is in Targeted release):
 
-- **General ▸ Opening content in Teams windows** (`window-mode-section`, card 331.7 tall): it
-  absorbed the old "Starting chats" card. Under the subtitle ("Choose to open the following
-  content in either the main window or a new window. This will only apply to this account.") the
-  two pictures (`evergreen-assets/settings/new-chat/new-chat-{mainwindow,popout}-{default,dark,
-  contrast,classic}.svg`, 148 x 88, 24.6 under the header, their labels 4 under them), then a
-  table 24.7 lower: "Content" (14/700) with "Main window" and "New window" columns (108 wide from
-  346.5 in), a 29 tall header and 32 tall rows, each row a radio pair centred in the columns:
-  - "Notifications and links to chats, channels, and messages": the client preference
-    windowing.shouldOpenContentInNewWindow (device).
-  - "New chats": the synced messagingSettings.alwaysPopOutNewChat.
+- **General ▸ Opening content in Teams windows** (Teams 26334's settings-app, TASK-0675): the
+  layout is ECS's. With `core.enableConsolidatedWindowModeSetting` on it is one card,
+  `window-mode-section`; off, a card per content. Prod defaults: `core.enableWindowModeLayout`
+  false, `chat.enableNewChatPopOut` true on desktop, the FCM and consolidated flags unset. On
+  2026-12-22 ost-test2 on testpc2 had enableWindowModeLayout and enableNewChatPopOut on, the others
+  unset (read from Teams' memory), so it showed two cards. On 2026-12-12 the same account showed
+  the one card. OST picks the cards from its own ECS answers (window_cards.mjs) and re-reads them
+  when ECS loads.
+  - **One card** (re-measured on Teams 26334 on testpc2, 2026-12-12): under the subtitle ("Choose
+    to open the following content in either the main window or a new window. This will only apply
+    to this account."), 16 lower, two preview tiles 12 apart (164 x 130, a 1 px NeutralStroke2
+    frame, radius 4; the picture `evergreen-assets/settings/new-chat/new-chat-{mainwindow,popout}-
+    {default,dark,contrast,classic}.svg`, 148 x 88, 9 in; its label 4 under it), then a table 16
+    lower: "Content" (14/700, 324 wide) with "Main window" and "New window" columns 108 wide, a 29
+    tall header and a row per content as tall as its text (32; 48 for two lines), each a radio
+    group of two radios centred in the columns. Rows by flag: "Notifications and links to chats,
+    channels, and messages" (enableWindowModeLayout), "Pages" (`core.enableFCMWindowModeSetting`),
+    "New chats" (enableNewChatPopOut, unless `messaging.enableComposeDisabledBasedOnPolicy` and
+    chat is off by policy). No row: no card.
+  - **A card each**, each with two image radio tiles (Main window, New window) in a radio group
+    (Tab reaches the chosen tile; the arrows choose the other): "Opening content in Teams windows"
+    ("Open incoming notifications and links in the main window or a new window. This will only
+    apply to this account."), "Open pages in Teams window" ("Open in the main window or a new
+    window. ..."), "Starting chats" ("Create new chats in the main window or a new window. This
+    will only apply to this account."). Their sections are `new-window-section`,
+    `new-fcm-window-section` and `new-chat-section`. In Teams 26334's accessibility tree (testpc2,
+    2026-12-22) each card's group is a radiogroup with no name, and its radios are "Main window"
+    and "New window" with no description: native radios of one name, so the arrows stay in the
+    group.
+  - Find in Settings finds the cards the page shows and no other, by their titles and subtitles:
+    the one card (`window-mode-section`), or each separate card shown. Teams' index holds what its
+    General page renders.
+  - Stores: content is the client preference windowing.shouldOpenContentInNewWindow (device; OST's
+    local openContentIn); pages is the synced messagingSettings.shouldOpenFCMInNewWindow; new
+    chats is the synced messagingSettings.alwaysPopOutNewChat.
 - **General ▸ Language and regional formats**: the subtitle is now "Please restart Teams to apply
   language settings. Date and time format settings are applied automatically."
   (`restart_teams_to_apply_language_and_regional_settings_autoapplied`, when the host applies OS

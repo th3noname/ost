@@ -57,7 +57,8 @@ async fn reply(backend: &mut Backend) -> BackendResponse {
         match r {
             BackendResponse::Push { .. }
             | BackendResponse::PushConnected
-            | BackendResponse::PushLagged => continue,
+            | BackendResponse::PushLagged
+            | BackendResponse::ChatNamesLeft => continue,
             other => return other,
         }
     }

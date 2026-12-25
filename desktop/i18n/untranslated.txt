@@ -26,6 +26,7 @@
 "%1 minutes before"		MeetingForm.qml:1003	
 "%1 months"		ManageTeam.qml:157	
 "%1 replied: %2 %3"		DetailsPane.qml:434	
+"%1 sent you an update"		activity.rs:1319	
 "%1 stars"		AppDetailsDialog.qml:105	
 "%1 tab"		ClipEffectPanels.qml:322 ClipEffectPanels.qml:449	
 "%1 was downloaded."		FileActions.qml:288	
@@ -118,9 +119,10 @@
 "Audio recap is capable of processing a maximum of eight (8) meetings with transcription."		MeetingRecapsView.qml:1385	
 "Auto %1"		CameraSettingsDialog.qml:109	
 "Backward menu."		ClipEditOverlay.qml:324	
+"Blur options"		EffectTile.qml:127	
+"Couldn't load this background, so your video is still off. Please try again."		StyleMyRoomView.qml:176	
 "Beige"		OutlookNewCategory.qml:45	
 "Bike"		CalendarView.qml:267	
-"Blur options"		EffectTile.qml:87	
 "Books"		CalendarView.qml:266	
 "Bronze"		OutlookNewCategory.qml:36	
 "Browse all help"		HelpView.qml:194	
@@ -213,6 +215,8 @@
 "Draft to %1"		DraftsView.qml:119	
 "Drag and drop files here or paste an image from your clipboard"		FeedbackWindow.qml:137	
 "Duplicate menu."		ClipEditOverlay.qml:322	
+"Failed to save background: OST can't write to %1."		StyleMyRoomView.qml:179	
+"Failed to save background: the disk is full. Free up some space, then try again."		StyleMyRoomView.qml:178	
 "Earlier post"		ChannelPosts.qml:296	
 "Edit email reminder"		MeetingForm.qml:842 OutlookEmailReminder.qml:126	
 "Edit on GitHub"		HelpView.qml:346	
@@ -471,6 +475,7 @@
 "Stock images"		OutlookFormPane.qml:145 OutlookFormPane.qml:271	
 "Stop consulting and resume"		CallWindow.qml:5630	
 "Stroke menu."		ClipEditOverlay.qml:309	
+"To make your backgrounds, a still picture from your camera is sent to Microsoft."		StyleMyRoomView.qml:272	
 "Submit an app to your IT admin for approval and check the status of your submissions."		ManageAppsView.qml:276	
 "Submit feedback to OST"		FeedbackWindow.qml:79	
 "Symbols"		EmojiPicker.qml:62 OutlookFormPane.qml:120	

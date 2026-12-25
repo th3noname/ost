@@ -10,6 +10,17 @@
 
 use super::*;
 
+/// What follows a silent renewal that didn't renew (the branches after it in
+/// sign_in_navigated): a personal account with its refresh token carries on
+/// with it; otherwise the sign-in page (TASK-0838's outcome line).
+fn renewal_then() -> super::renewal_log::Then {
+    if teams_cli::auth::personal_session() && teams_cli::auth::has_credentials() {
+        super::renewal_log::Then::KeepsRefreshToken
+    } else {
+        super::renewal_log::Then::SignInPage
+    }
+}
+
 /// Qt WebEngine's libraries were opened ahead of a web page (TASK-0492).
 static WEBENGINE_PRELOADED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -93,6 +104,36 @@ impl qobject::Backend {
         SETTINGS_BACKEND.with(|s| s.set_theme_mode(QString::from(theme.as_str())));
         apply_audio_devices(&load_settings());
         crate::video_effects::apply(&load_settings());
+        // (Another account's sends and drafts kept here go first: 0.6.1.)
+        forget_another_accounts_state();
+        // (Then what nothing names any more, off the GUI thread so the
+        // first paint never waits on it: TASK-0995/0996. Only files an
+        // hour old or more go, so a box filling meanwhile is safe.)
+        let qt = self.qt_thread();
+        if let Err(e) = std::thread::Builder::new()
+            .name("ost-cleanup".into())
+            .spawn(move || {
+                // (Documents earlier versions copied to open them, moved to
+                // Downloads: the person is told where, TASK-0998.)
+                let mut notices = Vec::new();
+                if let Some(to) = clean_up_account_files() {
+                    notices.push((
+                        tr("Documents you opened in their app with an earlier OST were moved to %1.")
+                            .replace("%1", &to.display().to_string()),
+                        "success",
+                    ));
+                }
+                // (And where a sign-out put edited documents: OST quit or
+                // restarted then, before a notice could be seen. One toast:
+                // a second would replace the first.)
+                notices.extend(take_sign_out_notices());
+                if let Some((msg, intent)) = one_toast(notices) {
+                    let _ = qt.queue(move |_| core_folder_toast(&msg, intent));
+                }
+            })
+        {
+            tracing::warn!("account files clean-up not started: {e}");
+        }
         CHAT.with(|c| c.publish_drafts());
         let stored = teams_cli::auth::has_credentials();
         self.as_mut().set_has_credentials(stored);
@@ -120,8 +161,10 @@ impl qobject::Backend {
                 .take();
             self.as_mut().rust_mut().renewed_after_refusal = true;
             self.as_mut().set_has_credentials(true);
+            self.as_mut().rust_mut().renew_refused = true;
             self.as_mut().renew_sign_in();
-            if !self.rust().renewing {
+            self.as_mut().rust_mut().renew_refused = false;
+            if !self.rust().renewal.under_way() {
                 self.as_mut().set_has_credentials(false);
                 self.as_mut().begin_sign_in();
             }
@@ -279,6 +322,10 @@ impl qobject::Backend {
                         if this.as_mut().refuse_by_policy() {
                             return;
                         }
+                        // Another account's sends and drafts kept here go
+                        // before this one's load (0.6.1).
+                        forget_another_accounts_state();
+                        show_sign_out_notices();
                         this.as_mut().set_has_credentials(true);
                         this.as_mut().refresh();
                     }
@@ -386,7 +433,13 @@ impl qobject::Backend {
             return false;
         }
         let pending = if silent {
-            self.as_mut().rust_mut().renew_sign_in_pending.take()
+            // (None once the renewal ended unanswered: a late answer is
+            // ignored, TASK-1123.)
+            let p = self.as_mut().rust_mut().renew_sign_in_pending.take();
+            if p.is_some() {
+                self.as_mut().rust_mut().renewal.answered();
+            }
+            p
         } else {
             self.as_mut().rust_mut().browser_sign_in.take()
         };
@@ -407,9 +460,23 @@ impl qobject::Backend {
         let code = match pending.code_from(&url) {
             Ok(c) => c,
             Err(e) => {
-                tracing::warn!("browser sign-in: {}", short_error(&e));
+                // (A silent renewal's outcome is its one WARN line, its
+                // detail INFO: TASK-0838.)
                 if silent {
-                    self.as_mut().rust_mut().renewing = false;
+                    tracing::info!("browser sign-in: {}", short_error(&e));
+                } else {
+                    tracing::warn!("browser sign-in: {}", short_error(&e));
+                }
+                if silent {
+                    self.as_mut().rust_mut().renewal.ended();
+                    tracing::warn!(
+                        "{}",
+                        super::renewal_log::not_renewed_line(
+                            &format!("{e:#}"),
+                            super::renewal_log::Stage::Answer,
+                            renewal_then(),
+                        )
+                    );
                 }
                 // A silent renewal that needs the user (no Microsoft session):
                 // back to the sign-in screen, as Teams on the web. A
@@ -443,7 +510,7 @@ impl qobject::Backend {
                     this.as_mut().set_busy(false);
                 }
                 if silent {
-                    this.as_mut().rust_mut().renewing = false;
+                    this.as_mut().rust_mut().renewal.ended();
                 }
                 match result {
                     Ok(missing) => {
@@ -454,12 +521,19 @@ impl qobject::Backend {
                             "browser sign-in {}",
                             if silent { "renewed" } else { "complete" }
                         );
+                        if silent {
+                            tracing::warn!("{}", super::renewal_log::RENEWED);
+                        }
                         if !silent && this.as_mut().refuse_second_personal() {
                             return;
                         }
                         if this.as_mut().refuse_by_policy() {
                             return;
                         }
+                        // Another account's sends and drafts kept here go
+                        // before this one's load (0.6.1).
+                        forget_another_accounts_state();
+                        show_sign_out_notices();
                         this.as_mut().set_has_credentials(true);
                         // The start's load still reading: it carries on (and
                         // is done again should it fail on the old tokens).
@@ -470,7 +544,19 @@ impl qobject::Backend {
                         this.as_mut().refresh();
                     }
                     Err(e) => {
-                        tracing::warn!("browser sign-in failed: {}", short_error(&e));
+                        if silent {
+                            tracing::info!("browser sign-in failed: {}", short_error(&e));
+                            tracing::warn!(
+                                "{}",
+                                super::renewal_log::not_renewed_line(
+                                    &format!("{e:#}"),
+                                    super::renewal_log::Stage::Redeem,
+                                    renewal_then(),
+                                )
+                            );
+                        } else {
+                            tracing::warn!("browser sign-in failed: {}", short_error(&e));
+                        }
                         if silent
                             && teams_cli::auth::personal_session()
                             && teams_cli::auth::has_credentials()
@@ -625,9 +711,15 @@ impl qobject::Backend {
         let Some(personal) = teams_cli::auth::browser_session() else {
             return;
         };
-        if !self.rust().renew_page.is_empty() {
+        // (One at a time: the page open, or its answer being redeemed.)
+        let why = if std::mem::take(&mut self.as_mut().rust_mut().renew_refused) {
+            super::renewal_log::Why::Refused
+        } else {
+            super::renewal_log::Why::EndsSoon
+        };
+        let Some(attempt) = self.as_mut().rust_mut().renewal.start(why) else {
             return;
-        }
+        };
         let hint = teams_cli::config::Config::load()
             .ok()
             .and_then(|c| c.user_principal_name());
@@ -638,8 +730,46 @@ impl qobject::Backend {
         };
         let url = pending.url.clone();
         self.as_mut().rust_mut().renew_sign_in_pending = Some(pending);
-        self.as_mut().rust_mut().renewing = true;
+        tracing::warn!("{}", super::renewal_log::start_line(why));
         self.as_mut().set_renew_page(QString::from(url.as_str()));
+        // A page that loads and never answers (a Wi-Fi's own sign-in page,
+        // say) ends after the time limit (TASK-1123).
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(
+                super::renewal_log::NO_ANSWER_SECS,
+            ))
+            .await;
+            let _ = qt.queue(move |this| this.renewal_unanswered(Some(attempt), None));
+        });
+    }
+
+    pub fn renew_page_failed(self: Pin<&mut Self>, error_code: i32) {
+        // (Not from inside the view's own signal: its url changes.)
+        let qt = self.qt_thread();
+        let _ = qt.queue(move |this| this.renewal_unanswered(None, Some(error_code)));
+    }
+
+    /// The renewal's page never answered: its load failed (`load_error`),
+    /// or `attempt`'s time limit ran out. The renewal ends, its page and
+    /// pending sign-in go, the credentials stay (being offline never signs
+    /// anybody out), and the next ten-minute check tries again. A refused
+    /// refresh token's renewal says so on the status line, and the next
+    /// refusal may try again too. (Before, nothing ended it: every later
+    /// renewal returned early until OST restarted, TASK-1123.)
+    fn renewal_unanswered(mut self: Pin<&mut Self>, attempt: Option<u64>, load_error: Option<i32>) {
+        let Some(why) = self.as_mut().rust_mut().renewal.unanswered(attempt) else {
+            return;
+        };
+        self.as_mut().rust_mut().renew_sign_in_pending = None;
+        self.as_mut().set_renew_page(QString::default());
+        tracing::warn!("{}", super::renewal_log::unanswered_line(load_error));
+        if why == super::renewal_log::Why::Refused {
+            self.as_mut().rust_mut().renewed_after_refusal = false;
+            self.as_mut().set_status_text(QString::from(tr(
+                "Couldn't reach Microsoft to renew your sign-in. Trying again in a few minutes.",
+            )));
+        }
     }
 
     pub fn other_accounts_json(self: Pin<&mut Self>) -> QString {
@@ -991,6 +1121,11 @@ impl qobject::Backend {
     }
 
     pub fn sign_out(mut self: Pin<&mut Self>) {
+        // (Its address first: signing out clears it, and its org pin goes
+        // with it below.)
+        let upn = teams_cli::config::Config::load()
+            .ok()
+            .and_then(|c| c.identity().and_then(|i| i.upn.clone()));
         let _ = teams_cli::config::record_account(None);
         // As Teams: remove this presence endpoint before the tokens go
         // (the request needs them).
@@ -1017,7 +1152,10 @@ impl qobject::Backend {
         crate::video_effects::forget_tenant();
         // And the queued sends, drafts and answered chat requests, of the
         // first account too (its profile stays for the next sign-in).
-        forget_signed_out_account_state();
+        forget_signed_out_account_state(upn.as_deref());
+        // The drafts in memory too, before the window leaves its chat
+        // (below): its box's save then writes nothing (Codex on #870).
+        chat::seal_signed_out_drafts();
         // (The kept chat list and group chats' names went with the sign-in:
         // teams_cli::auth::sign_out.)
         // Other accounts stay signed in, as Teams: this account's window
@@ -1079,29 +1217,56 @@ impl qobject::Backend {
         });
     }
 
-    /// Connect to Trouter once per process and react to pushed chat events:
-    /// reload the open chat, mark others unread, and refresh the list order.
+    /// The push socket alongside the chat list's load (TASK-0944): asked
+    /// at a signed-in start's first load, once the window's backends are
+    /// made, so Trouter's check and connect run while the list is read, not
+    /// after it's shown. What it brings before the list is shown waits in
+    /// its subscription for start_push.
+    pub(super) fn start_push_early(self: Pin<&mut Self>) {
+        // (Not while the browser sign-in waits for its renewal: the socket
+        // would fail and back off; start_push connects once the list is in.)
+        if teams_cli::auth::browser_renewal_due() {
+            return;
+        }
+        // (Once the event loop runs: the call domain, which Better Together
+        // and the room remote answer through, is made with the window.)
+        let _ = self.qt_thread().queue(|_| {
+            if CALL.thread().is_none() {
+                return;
+            }
+            if let Some(events) = start_push_socket() {
+                tracing::info!("push channel: connecting alongside the chat list's load");
+                *EARLY_PUSHES.lock().unwrap_or_else(|e| e.into_inner()) = Some(events);
+            }
+        });
+    }
+
+    /// React to pushed chat events once the chat list is shown: reload the
+    /// open chat, mark others unread, and refresh the list order. The
+    /// socket connects here if start_push_early didn't connect it.
     pub(super) fn start_push(mut self: Pin<&mut Self>) {
         static STARTED: AtomicBool = AtomicBool::new(false);
         if STARTED.swap(true, Ordering::SeqCst) {
             return;
         }
-        let mut events = teams_cli::event_hub::subscribe();
-        // Better Together: subscribed before the socket connects, so no
-        // phone's command is missed.
-        // (Unless the organization's policy turns them off: then they
-        // don't listen at all.)
-        let policy = teams_cli::policy::current();
-        if policy.better_together_allowed()
-            && let Some(call) = CALL.thread()
-        {
-            crate::better_together::start(call);
-        }
-        if policy.teams_rooms_allowed()
-            && let Some(call) = CALL.thread()
-        {
-            crate::room_remote::start(call);
-        }
+        // Started alongside the load: its pushes so far, then the rest.
+        // (One that failed meanwhile, a sign-in the list's load renewed,
+        // connects again now, not after its backoff.)
+        let early = EARLY_PUSHES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        let mut events = match early {
+            Some(events) => {
+                teams_cli::trouter::reconnect_now();
+                events
+            }
+            None => match start_push_socket() {
+                Some(events) => events,
+                // (Started early, but its subscription was taken: never.)
+                None => teams_cli::event_hub::subscribe(),
+            },
+        };
         self.as_mut().load_recent_reactions();
         // The outbox: redraw the open chat whenever a send changes state, and
         // replay queued sends at startup and every 10 minutes (Teams'
@@ -1120,12 +1285,29 @@ impl qobject::Backend {
                 }
             });
         }
-        runtime().spawn(async {
-            let opts = teams_cli::trouter::ListenOptions::EMBEDDED;
-            if let Err(e) = teams_cli::trouter::listen(opts, std::future::pending).await {
-                tracing::warn!("push channel stopped: {}", short_error(&e));
-            }
-        });
+        // A new push address moves the calls' callbacks there (TASK-0914).
+        if let Some(call) = CALL.thread() {
+            start_links_update(call);
+        }
+        // A meeting chat that Teams' answer to a send, a join, a mention or
+        // the menu's unmute unmuted or listed again: shown at once, as
+        // Teams' own store has it (TASK-0894).
+        if let Some(qt) = CHAT.thread() {
+            let mut woken = api::meeting_wake::woken();
+            runtime().spawn(async move {
+                use tokio::sync::broadcast::error::RecvError;
+                loop {
+                    match woken.recv().await {
+                        Ok(w) => {
+                            let _ =
+                                qt.queue(move |mut this| this.as_mut().show_woken_meeting_chat(&w));
+                        }
+                        Err(RecvError::Lagged(_)) => continue,
+                        Err(RecvError::Closed) => return,
+                    }
+                }
+            });
+        }
         // The chat domain takes the chat pushes (the call domain the calls').
         let Some(qt) = CHAT.thread() else {
             return;
@@ -1395,6 +1577,7 @@ impl qobject::Backend {
                     });
                 let graph = api::video_clips::edit_graph(&segments, music.as_ref(), 1280, 720);
                 crate::clip_edit::render(&graph, &out, 1280, 720)?;
+                teams_cli::private_fs::make_private(std::path::Path::new(&out));
                 let duration: u64 = segments
                     .iter()
                     .map(|s| s.end_ms.saturating_sub(s.start_ms))
@@ -1700,6 +1883,10 @@ impl qobject::Backend {
         {
             chat::set_chats_json(QString::from(kept.as_str()));
         }
+        // The push socket connects while the list is read (TASK-0944).
+        if teams_cli::auth::has_credentials() {
+            self.as_mut().start_push_early();
+        }
         let qt = self.qt_thread();
         // The start's first load, begun before the window was made
         // (prefetch_overview), when there is one.
@@ -1747,6 +1934,7 @@ impl qobject::Backend {
                             return;
                         }
                         this.as_mut().set_signed_in(true);
+                        chat::unseal_drafts_signed_in();
                         chat::set_chats_failed(false);
                         // (Untitled chats a throttle left unnamed: named by
                         // a later list read, TASK-0868.)
@@ -1843,6 +2031,13 @@ impl qobject::Backend {
                                     // What it makes the organization enforce
                                     // on your background (TASK-0641).
                                     crate::video_effects::ecs_loaded();
+                                    // Settings' Meetings card follows the
+                                    // RSVP flags (TASK-0931).
+                                    super::settings::rsvp_flags_loaded();
+                                    // Settings' bindings on ECS read it
+                                    // again (Settings > General's window
+                                    // cards on a first sign-in, TASK-0675).
+                                    super::settings::ecs_loaded();
                                     // The chat list again when its meeting
                                     // chats' RSVP flags were decided
                                     // without these (a first sign-in, or
@@ -1893,7 +2088,7 @@ impl qobject::Backend {
                         // The browser sign-in's renewal is under way (its
                         // tokens may be what this lacked): it loads again
                         // once it's in; or it came in while this read.
-                        if this.rust().renewing {
+                        if this.rust().renewal.under_way() {
                             tracing::info!("overview waits for the sign-in renewal");
                             return;
                         }
@@ -1917,8 +2112,10 @@ impl qobject::Backend {
                             tracing::info!(
                                 "the refresh token was refused: renewing the sign-in silently"
                             );
+                            this.as_mut().rust_mut().renew_refused = true;
                             this.as_mut().renew_sign_in();
-                            if this.rust().renewing {
+                            this.as_mut().rust_mut().renew_refused = false;
+                            if this.rust().renewal.under_way() {
                                 return;
                             }
                         }
@@ -1970,7 +2167,7 @@ impl qobject::Backend {
         let dir = v["dir"]
             .as_str()
             .map(std::path::PathBuf::from)
-            .filter(|d| d.starts_with(feedback_base()));
+            .filter(|d| is_feedback_dir(d));
         // Copy text and open a blank form: GitHub gets nothing typed until
         // the reporter pastes it and submits.
         let blank = v["blank"].as_bool().unwrap_or(false);
@@ -2092,10 +2289,13 @@ impl qobject::Backend {
             &teams_cli::feedback::os_name(),
             "",
         );
-        let dir = new_feedback_dir();
-        let folder = save_feedback_details(&dir, &details)
-            .inspect_err(|e| tracing::warn!("saving the feedback details failed: {e}"))
-            .map(|_| dir.display().to_string())
+        let folder = new_feedback_dir()
+            .and_then(|dir| {
+                save_feedback_details(&dir, &details)
+                    .inspect_err(|e| tracing::warn!("saving the feedback details failed: {e}"))
+                    .ok()
+                    .map(|_| dir.display().to_string())
+            })
             .unwrap_or_default();
         api::ddv::record(
             "Ost.Feedback.SuggestedReplies",
@@ -2147,7 +2347,14 @@ impl qobject::Backend {
     }
 
     pub fn feedback_dir(&self) -> QString {
-        QString::from(new_feedback_dir().display().to_string().as_str())
+        // (Empty when no owner-only folder can be made: the form then
+        // keeps nothing on the device.)
+        QString::from(
+            new_feedback_dir()
+                .map(|d| d.display().to_string())
+                .unwrap_or_default()
+                .as_str(),
+        )
     }
 
     pub fn file_size(&self, path: &QString) -> i64 {
@@ -2198,6 +2405,14 @@ impl qobject::Backend {
     pub(super) fn toast(mut self: Pin<&mut Self>, text: &str, intent: &str) {
         let id = teams_cli::clock::now_ms();
         let v = json!({ "id": id, "text": text, "intent": intent }).to_string();
+        self.as_mut().set_toast_json(QString::from(v.as_str()));
+    }
+
+    /// [`Self::toast`] shown `ms` long: a text that names a folder, to be
+    /// read (the card has its close button).
+    pub(super) fn toast_for(mut self: Pin<&mut Self>, text: &str, intent: &str, ms: u64) {
+        let id = teams_cli::clock::now_ms();
+        let v = json!({ "id": id, "text": text, "intent": intent, "duration": ms }).to_string();
         self.as_mut().set_toast_json(QString::from(v.as_str()));
     }
 
@@ -3060,7 +3275,9 @@ impl qobject::Backend {
             return QString::default();
         }
         let id_key = format!("{id}\u{1f}{name}");
-        if let Some(known) = self.rust().photos.get(&id_key) {
+        // (Its file gone, removed by another profile's sign-out: fetched
+        // again, TASK-0995.)
+        if let Some(known) = remembered_url(&mut self.as_mut().rust_mut().photos, &id_key) {
             return QString::from(with_picture_mark(&id, known.as_deref().unwrap_or("")).as_str());
         }
         // A bot (28:…): Teams shows its app's icon.
@@ -3270,7 +3487,9 @@ impl qobject::Backend {
 
     pub fn file_thumbnail(mut self: Pin<&mut Self>, url: &QString) -> QString {
         let url = url.to_string();
-        if let Some(known) = self.rust().thumbnails.get(&url) {
+        // (Its file gone, removed by another profile's sign-out: fetched
+        // again, TASK-0995.)
+        if let Some(known) = remembered_url(&mut self.as_mut().rust_mut().thumbnails, &url) {
             return QString::from(known.as_deref().unwrap_or(""));
         }
         if url.is_empty()
@@ -4044,7 +4263,7 @@ impl qobject::Backend {
                         }
                         let content = p.get("content").and_then(|c| c.as_str()).filter(|_| kind == "highlightsPublish");
                         let body = api::event_highlights::recording_body(&g("name"), &g("objectUrl"), duration, &g("driveId"), &g("id"), content, kind != "highlightsPublish");
-                        tracing::warn!(kind = %kind, name = %g("name"), url = %g("objectUrl").split('?').next().unwrap_or_default(), drive = !g("driveId").is_empty(), item = !g("id").is_empty(), duration = ?duration, "event highlights: sending recording");
+                        tracing::warn!(kind = %kind, has_url = !g("objectUrl").is_empty(), drive = !g("driveId").is_empty(), item = !g("id").is_empty(), duration = ?duration, "event highlights: sending recording");
                         let v = api::events::add_session_recording(&client, &event, &session, &body).await?;
                         tracing::info!(kind = %kind, content = content.map(str::len).unwrap_or(0), status = %v.pointer("/publishProgress/status").and_then(|x| x.as_str()).unwrap_or_default(), "event highlights: recording sent");
                         Ok(json!({ "recording": v, "file": f }))
@@ -4059,7 +4278,7 @@ impl qobject::Backend {
                         let dir = download_dir().ok_or_else(|| anyhow::anyhow!("No Downloads folder"))?;
                         let docx = p.get("docx").and_then(|d| d.as_bool()).unwrap_or(false);
                         let path = api::event_highlights::download(&s("location"), docx, &s("name"), &dir).await?;
-                        tracing::info!(path = %path.display(), "event highlights: downloaded");
+                        tracing::info!("event highlights: downloaded");
                         Ok(json!({ "path": path.display().to_string() }))
                     }
                     "highlightsGenerate" => {
@@ -4689,7 +4908,7 @@ impl qobject::Backend {
                                     user: format!("{}@{}", client.object_id().unwrap_or_default(), client.tenant_id().unwrap_or_default()),
                                     organizer_upn: api::meeting_notes::organizer_upn(&client, &m.organizer).await,
                                 };
-                                match api::meeting_notes::reserve(&region, &m, &caller).await {
+                                match api::meeting_notes::reserve(&region, &m, &caller, api::meeting_notes::Host::InMeeting).await {
                                     Ok(r) if !r.location.is_empty() => return Ok(json!({ "url": r.location, "source": "collab" })),
                                     Ok(r) if r.is_leader => {
                                         *notes_claim().lock().await = Some((m.clone(), caller, r.secret, region));
@@ -4750,7 +4969,7 @@ impl qobject::Backend {
                         // A scheduled meeting's notes: commit them to the
                         // collab object (Teams' commitresource).
                         if let Some((m, caller, secret, region)) = notes_claim().lock().await.take() {
-                            api::meeting_notes::commit(&region, &m, &caller, &secret, &uri).await?;
+                            api::meeting_notes::commit(&region, &m, &caller, &secret, &uri, api::meeting_notes::Host::InMeeting).await?;
                             tracing::info!("meeting notes: committed to the collab object");
                             // As Teams: the call refreshes its collab
                             // details, so every participant's meeting
@@ -4771,6 +4990,65 @@ impl qobject::Backend {
                         .await
                         .context("Not in a call")??;
                         Ok(json!({ "url": uri, "source": "made" }))
+                    }
+                    // An invitation's page (TASK-0936): the meeting's notes
+                    // from its collab object; with "make", Add an agenda as
+                    // Teams' calendar does (reserve them: the notes already
+                    // made, or {create, title} to make them, or someone else
+                    // is making them).
+                    "meetingNotes" => {
+                        let client = TeamsClient::new().await?;
+                        let region = notes_region(&client);
+                        let m = api::meeting_notes::Meeting {
+                            thread_id: s("threadId"),
+                            organizer: s("organizer"),
+                            meeting_title: s("title"),
+                            meeting_url: s("joinUrl"),
+                            i_cal_uid: s("iCalUid"),
+                        };
+                        let (oid, tenant) = m.organizer.split_once('@').unwrap_or_default();
+                        if s("make").is_empty() {
+                            let url = api::meeting_notes::read_notes(&region, oid, tenant, &m.i_cal_uid, &m.thread_id).await?;
+                            return Ok(json!({ "url": url, "source": "collab", "iCalUid": m.i_cal_uid }));
+                        }
+                        let caller = api::meeting_notes::CollabCaller {
+                            user: format!("{}@{}", client.object_id().unwrap_or_default(), client.tenant_id().unwrap_or_default()),
+                            organizer_upn: api::meeting_notes::organizer_upn(&client, &m.organizer).await,
+                        };
+                        let r = api::meeting_notes::reserve(&region, &m, &caller, api::meeting_notes::Host::CalendarDetails).await?;
+                        if !r.location.is_empty() {
+                            Ok(json!({ "url": r.location, "source": "collab", "iCalUid": m.i_cal_uid }))
+                        } else if r.is_leader {
+                            let key = m.i_cal_uid.clone();
+                            let title = m.meeting_title.clone();
+                            meeting_notes_claims().lock().await.insert(key.clone(), (m, caller, r.secret, region));
+                            Ok(json!({ "create": true, "title": title, "iCalUid": key }))
+                        } else {
+                            tracing::info!(state = %r.state, "invitation notes: someone else is making them");
+                            Ok(json!({ "waiting": true, "iCalUid": m.i_cal_uid }))
+                        }
+                    }
+                    // The page made for it: its organization link committed
+                    // to the meeting's collab object, as Teams' calendar
+                    // details page commits it.
+                    "meetingNotesMade" => {
+                        let client = TeamsClient::new().await?;
+                        let link = api::meeting_notes::edit_link(&client, &s("driveId"), &s("itemId")).await?;
+                        let uri = api::meeting_notes::shared_link(&link, &s("componentUrl"));
+                        // (The claim stays until the commit goes through, so
+                        // a failed one is asked again with the same page:
+                        // Codex on #843.)
+                        let key = s("iCalUid");
+                        let (m, caller, secret, region) = meeting_notes_claims()
+                            .lock()
+                            .await
+                            .get(&key)
+                            .cloned()
+                            .context("The meeting's notes weren't reserved")?;
+                        api::meeting_notes::commit(&region, &m, &caller, &secret, &uri, api::meeting_notes::Host::CalendarDetails).await?;
+                        meeting_notes_claims().lock().await.remove(&key);
+                        tracing::info!("invitation notes: committed to the collab object");
+                        Ok(json!({ "url": uri, "source": "made", "iCalUid": m.i_cal_uid }))
                     }
                     // More actions: See who has access needs the file's ids;
                     // Add to Loop workspace opens Loop's page for it.
@@ -5331,9 +5609,9 @@ impl qobject::Backend {
         unsafe { ost_banner_prepare(BANNER_WINDOW_TITLE.as_ptr()) }
     }
 
-    pub fn banner_window_keys(&self, on: bool) {
+    pub fn banner_window_keys(&self, on: bool, exclusive: bool) {
         // SAFETY: on the Qt thread; the title is a C string.
-        unsafe { ost_banner_keys(BANNER_WINDOW_TITLE.as_ptr(), on) }
+        unsafe { ost_banner_keys(BANNER_WINDOW_TITLE.as_ptr(), on, exclusive) }
     }
 
     pub fn prepare_annotation_overlay(&self, title: &QString) -> bool {
@@ -5798,6 +6076,8 @@ impl qobject::Backend {
                     "The trial didn't become active"
                 );
                 let _ = api::ecs::refresh_license().await;
+                // (Style my room's licence check reads it again.)
+                crate::video_effects::licence_refreshed();
                 anyhow::Ok(premium_view(&http).await)
             }
             .await;
@@ -5834,6 +6114,7 @@ impl qobject::Backend {
             let result = match api::premium::cancel(&http).await {
                 Ok(()) => {
                     let _ = api::ecs::refresh_license().await;
+                    crate::video_effects::licence_refreshed();
                     Ok(premium_view(&http).await)
                 }
                 Err(e) => Err(e),
@@ -5926,23 +6207,11 @@ impl qobject::Backend {
             .and_then(|n| n.to_str())
             .unwrap_or("recording")
             .to_string();
-        let Some(base) = std::env::var_os("XDG_CACHE_HOME")
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache"))
-            })
-        else {
+        // This profile's own folder, owner-only and never through a link
+        // (TASK-0995): another account's recordings never share it.
+        let Some(dir) = recordings_dir() else {
             return QString::default();
         };
-        let dir = base.join("ost").join("recordings");
-        if std::fs::create_dir_all(&dir).is_err() {
-            return QString::default();
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
-        }
         QString::from(dir.join(safe).display().to_string().as_str())
     }
 
@@ -5993,7 +6262,74 @@ impl qobject::Backend {
 /// The sign-in in the user's own browser (a device code) shown: one that
 /// was cancelled, or replaced by another, no longer changes the screen.
 static DEVICE_SIGN_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The pushes since the socket started alongside the chat list's load
+/// (TASK-0944), until start_push handles them once the list is shown. (The
+/// hub keeps 1024 per subscriber; more is a lag, which reads everything
+/// again.)
+static EARLY_PUSHES: std::sync::Mutex<
+    Option<tokio::sync::broadcast::Receiver<teams_cli::event_hub::Event>>,
+> = std::sync::Mutex::new(None);
+
+/// Connect to Trouter, once per process: the pushes' subscription first,
+/// Better Together's and the room remote's too, so nothing the socket
+/// brings is missed (unless the organization's policy turns them off: then
+/// they don't listen at all). None once started.
+fn start_push_socket() -> Option<tokio::sync::broadcast::Receiver<teams_cli::event_hub::Event>> {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    let events = teams_cli::event_hub::subscribe();
+    let policy = teams_cli::policy::current();
+    if policy.better_together_allowed()
+        && let Some(call) = CALL.thread()
+    {
+        crate::better_together::start(call);
+    }
+    if policy.teams_rooms_allowed()
+        && let Some(call) = CALL.thread()
+    {
+        crate::room_remote::start(call);
+    }
+    runtime().spawn(async {
+        let opts = teams_cli::trouter::ListenOptions::EMBEDDED;
+        if let Err(e) = teams_cli::trouter::listen(opts, std::future::pending).await {
+            tracing::warn!("push channel stopped: {}", short_error(&e));
+        }
+    });
+    Some(events)
+}
+
 use std::sync::atomic::Ordering as AtomicOrdering;
+
+/// A remembered `file://` URL whose file is gone (another profile's
+/// sign-out removed the shared caches): to be fetched again. A cached
+/// picture's URL ends in `#<write time>` (photo_url, TASK-0853): the file is
+/// the part before that mark. A path whose own name holds a '#' (an URL
+/// without a mark) still counts as there; it costs a second look only when
+/// the first finds nothing.
+fn file_url_gone(url: Option<&str>) -> bool {
+    let Some(path) = url.and_then(|u| u.strip_prefix("file://")) else {
+        return false;
+    };
+    let file = path.rsplit_once('#').map_or(path, |(file, _)| file);
+    !std::path::Path::new(file).exists()
+        && (file.len() == path.len() || !std::path::Path::new(path).exists())
+}
+
+/// The URL remembered for `key`, while its file is there; one whose file is
+/// gone is forgotten (None), so the caller fetches it again (TASK-0995).
+fn remembered_url(
+    known: &mut HashMap<String, Option<String>>,
+    key: &str,
+) -> Option<Option<String>> {
+    let url = known.get(key)?;
+    if file_url_gone(url.as_deref()) {
+        known.remove(key);
+        return None;
+    }
+    Some(url.clone())
+}
 
 /// A sign-in page's address without its query or fragment (for the log).
 fn sign_in_page_address(url: &str) -> &str {
@@ -6200,6 +6536,96 @@ mod chat_fetch_tests {
         assert!(!worker.join().unwrap());
         assert!(chat_fetch_landed_in(Some(&dir), None, "k", true));
         let _ = std::fs::remove_dir(&dir);
+    }
+}
+
+// A remembered picture or thumbnail whose file another profile's sign-out
+// removed is fetched again (TASK-0995); one whose file is there, its URL
+// marked with the write time as main's photo_url makes it (TASK-0853), is
+// answered from memory (the merge-back of 0.6.3 counted every marked one as
+// gone).
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod file_url_gone_tests {
+    use super::{file_url_gone, remembered_url};
+    use std::collections::HashMap;
+
+    struct Dir(std::path::PathBuf);
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    fn dir(name: &str) -> Dir {
+        let d =
+            std::env::temp_dir().join(format!("ost-file-url-gone-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        Dir(d)
+    }
+
+    #[test]
+    fn a_marked_url_is_there_while_its_file_is() {
+        let d = dir("marked");
+        let jpg = d.0.join("abc.jpg");
+        std::fs::write(&jpg, b"x").unwrap();
+        let url = format!("file://{}#1797000000000", jpg.display());
+        assert!(!file_url_gone(Some(&url)));
+        std::fs::remove_file(&jpg).unwrap();
+        assert!(file_url_gone(Some(&url)));
+    }
+
+    #[test]
+    fn an_unmarked_url_is_there_while_its_file_is() {
+        let d = dir("unmarked");
+        let png = d.0.join("thumb.png");
+        std::fs::write(&png, b"x").unwrap();
+        let url = format!("file://{}", png.display());
+        assert!(!file_url_gone(Some(&url)));
+        std::fs::remove_file(&png).unwrap();
+        assert!(file_url_gone(Some(&url)));
+    }
+
+    #[test]
+    fn a_hash_in_the_files_own_name_isnt_a_mark() {
+        let d = dir("hash");
+        let named = d.0.join("C#notes.png");
+        std::fs::write(&named, b"x").unwrap();
+        let url = format!("file://{}", named.display());
+        assert!(!file_url_gone(Some(&url)));
+        // and with a mark after it
+        assert!(!file_url_gone(Some(&format!("{url}#5"))));
+        std::fs::remove_file(&named).unwrap();
+        assert!(file_url_gone(Some(&url)));
+    }
+
+    #[test]
+    fn nothing_or_no_file_url_is_never_gone() {
+        assert!(!file_url_gone(None));
+        assert!(!file_url_gone(Some("")));
+        assert!(!file_url_gone(Some("https://example.com/a.png#1")));
+        assert!(!file_url_gone(Some("image://fluent/person")));
+    }
+
+    #[test]
+    fn a_marked_picture_is_answered_from_memory_until_its_file_goes() {
+        let d = dir("memory");
+        let jpg = d.0.join("8_orgid_x.jpg");
+        std::fs::write(&jpg, b"x").unwrap();
+        let url = format!("file://{}#1797000000000", jpg.display());
+        let mut known = HashMap::from([("8:orgid:x\u{1f}Ann".to_string(), Some(url.clone()))]);
+        let key = "8:orgid:x\u{1f}Ann";
+        // asked twice: both from memory, the entry kept
+        assert_eq!(remembered_url(&mut known, key), Some(Some(url.clone())));
+        assert_eq!(remembered_url(&mut known, key), Some(Some(url.clone())));
+        assert!(known.contains_key(key));
+        // a remembered "no picture" stays too
+        known.insert("none".into(), None);
+        assert_eq!(remembered_url(&mut known, "none"), Some(None));
+        // its file gone: forgotten, to be fetched again
+        std::fs::remove_file(&jpg).unwrap();
+        assert_eq!(remembered_url(&mut known, key), None);
+        assert!(!known.contains_key(key));
+        assert_eq!(remembered_url(&mut known, "never-asked"), None);
     }
 }
 

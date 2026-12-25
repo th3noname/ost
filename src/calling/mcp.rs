@@ -361,7 +361,11 @@ impl Session {
                         .chars()
                         .take(600)
                         .collect();
-                    tracing::info!(source = m.source_id, %text, "interpreter: bot signal");
+                    tracing::info!(
+                        source = m.source_id,
+                        len = text.len(),
+                        "interpreter: bot signal"
+                    );
                 }
                 return serde_json::from_slice(&m.payload)
                     .map(|v| vec![Incoming::Transcript(v)])

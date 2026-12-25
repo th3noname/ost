@@ -954,3 +954,16 @@ fn pushes_reload_what_they_changed_and_mark_others_unread() {
     });
     assert!(h.sent().is_empty());
 }
+
+// TASK-1031: a chat-service hold that left group chats unnamed has ended:
+// the list is read again, folded into a read already under way.
+#[test]
+fn names_a_hold_left_read_the_list_again() {
+    let mut h = Harness::new();
+    h.respond(BackendResponse::ChatNamesLeft);
+    assert_eq!(h.sent(), ["LoadChats 50"]);
+    h.respond(BackendResponse::ChatNamesLeft);
+    assert!(h.sent().is_empty(), "folded into the read under way");
+    h.respond(BackendResponse::Chats(Ok(vec![])));
+    assert_eq!(h.sent(), ["LoadChats 50"]);
+}

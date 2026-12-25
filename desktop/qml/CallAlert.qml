@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Effects
 
 // Teams' in-call alerts (calling-alerts; seen on winpc 2026-11-11 in a
@@ -24,7 +25,7 @@ Item {
     property string actionIcon: ""
     property bool actionPrimary: false
     /// The app's theme, read once for the action button's colours.
-    readonly property var th: theme
+    readonly property Theme th: theme
     /// The text is Teams' HTML (rich text: styled spans, <a href>).
     property bool richText: false
     signal dismissed()
@@ -36,13 +37,13 @@ Item {
     property bool recordingLayout: false
     width: recordingLayout ? 318.7 : 320
     height: Math.max(41.33, body.y + body.height + (actionText ? 8 + 32 : 0) + (recordingLayout ? 11 : 10.67))
-    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 0.6; blur: 1.8; color: theme.shadowAmbient }
-    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 3.2; blur: 7.2; color: theme.shadowKey }
+    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 0.6; blur: 1.8; color: root.th.shadowAmbient }
+    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 3.2; blur: 7.2; color: root.th.shadowKey }
     Rectangle {
         id: surface
         anchors.fill: parent
         radius: 8
-        color: theme.surface
+        color: root.th.surface
     }
     FluentIcon {
         visible: root.icon.length > 0
@@ -50,7 +51,7 @@ Item {
         y: root.recordingLayout ? (root.height - 20) / 2 : 10.67
         size: 20
         name: root.icon
-        color: theme.textStrong
+        color: root.th.textStrong
     }
     Text {
         id: heading
@@ -61,8 +62,8 @@ Item {
         lineHeight: 20; lineHeightMode: Text.FixedHeight
         textFormat: Text.PlainText
         text: root.title
-        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+        color: root.th.text
     }
     Text {
         id: body
@@ -72,12 +73,12 @@ Item {
         wrapMode: Text.Wrap
         lineHeight: 20; lineHeightMode: Text.FixedHeight
         // Alerts whose text Teams gives as HTML (a span at 600, a link).
-        text: root.richText ? "<style>a { color: " + theme.brandLink + "; text-decoration: none; }</style>" + root.text : root.text
+        text: root.richText ? "<style>a { color: " + root.th.brandLink + "; text-decoration: none; }</style>" + root.text : root.text
         textFormat: root.richText ? Text.RichText : Text.PlainText
-        onLinkActivated: link => backend.openExternal(link)
+        onLinkActivated: link => Backends.core.openExternal(link)
         HoverHandler { enabled: root.richText; cursorShape: body.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
-        font.family: theme.font; font.pixelSize: 14
-        color: root.icon.length > 0 ? theme.textSecondary : theme.text
+        font.family: root.th.font; font.pixelSize: 14
+        color: root.icon.length > 0 ? root.th.textSecondary : root.th.text
     }
     Rectangle {
         id: actionButton
@@ -128,8 +129,8 @@ Item {
         x: root.recordingLayout ? root.width - 34.1 : root.width - 36
         y: root.recordingLayout ? 9 : 6.67
         width: 28; height: 28; radius: 4
-        color: dismissHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textSecondary) }
+        color: dismissHover.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textSecondary) }
         HoverHandler { id: dismissHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.dismissed() }
         activeFocusOnTab: true

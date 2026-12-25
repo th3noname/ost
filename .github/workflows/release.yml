@@ -44,7 +44,8 @@
 # Nothing is attached unless CI (ci.yml, called here) passed on the tag's
 # exact commit, and a published release's files are never replaced
 # (tools/ci/release-gate.mjs). Then the AUR packages are updated, when the
-# AUR_SSH_KEY secret is set.
+# AUR_SSH_KEY secret is set; without it they are built and checked, not
+# pushed (update-aur.sh --check).
 #
 # A dry run builds every package the same way and keeps them, with
 # SHA256SUMS, as the run's "release-files" artifact, without attesting,
@@ -154,6 +155,30 @@ jobs:
             case "$v" in *-*) echo "prerelease=true" ;; *) echo "prerelease=false" ;; esac
           } >> "$GITHUB_OUTPUT"
           echo "OST $v, dry run: $dry, attested: $attest" >> "$GITHUB_STEP_SUMMARY"
+      # Every change in a release has its changelog entry: a tag's tree has
+      # no fragment left in changelog.d/ (one that reached the branch after
+      # its bump was assembled would ship without one). A dry run on a
+      # branch only warns, naming them. (changelog.py check can't tell
+      # that case in a pull request from a release merged back into main.)
+      - name: No changelog fragment left unassembled
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            python3 tools/ci/changelog.py released
+          else
+            python3 tools/ci/changelog.py released --warn
+          fi
+      # The release page starts with the version's CHANGELOG.md summary
+      # (TASK-1009): a release without one stops here, before any package
+      # is built; a dry run only warns.
+      - name: The version has a CHANGELOG.md summary
+        env:
+          V: ${{ steps.v.outputs.version }}
+          DRY: ${{ steps.v.outputs.dry_run }}
+        run: |
+          if ! node tools/ci/changelog-summary.mjs "$V" "$GITHUB_SHA" > /dev/null; then
+            [ "$DRY" = true ] || exit 1
+            echo "::warning::a release of $V would stop here: CHANGELOG.md has no summary for it"
+          fi
       # Release tags are signed (git tag -s, an SSH key) by a key listed in
       # .github/release-tag-signers as it is on main, where changing it
       # takes a reviewed pull request; the tagged commit's own copy isn't
@@ -231,10 +256,11 @@ jobs:
           # Qt's binaries (fetch-qt.sh); the next line builds the pinned
           # linuxdeploy-plugin-qt; the next FFmpeg (build-ffmpeg.sh); the
           # last LayerShellQt against that Qt.
-          apt-get install -y -q --no-install-recommends curl file 7zip \
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends curl file 7zip \
             patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev \
             nasm libx264-dev libdav1d-dev libva-dev libdrm-dev libssl-dev zlib1g-dev libffmpeg-nvenc-dev \
-            libwayland-dev wayland-protocols libxkbcommon-dev libgl-dev libegl-dev
+            libwayland-dev wayland-protocols libxkbcommon-dev libgl-dev libegl-dev \
+            weston libegl-mesa0 libgl1-mesa-dri
       # The downloaded crates only: cargo unpacks them itself (see above).
       # Dry runs only: a release restores no cache (any run on main can
       # write one, and cargo unpacks a cached .crate without checking it
@@ -316,8 +342,7 @@ jobs:
           # archive's signed indexes.
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
-          apt-get -o Acquire::Retries=3 update -q
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ca-certificates curl jq
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends ca-certificates curl jq
           sh desktop/packaging/fetch-bundled-sources.sh built/squashfs-root/usr/share/doc/ost/BUNDLED-LIBRARIES.md "$V" out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -485,6 +510,12 @@ jobs:
         run: sh desktop/packaging/test-deb-install.sh out
       - name: No test-support code in the .debs
         run: sh tools/ci/no-test-support.sh out/*.deb
+      # Ubuntu 26.10 has OpenSSL 4, which its .deb (and Fedora 45's .rpm)
+      # links: calls' DTLS-SRTP tests against it on every run, dry runs
+      # included (TASK-0989).
+      - name: Calls' DTLS-SRTP on OpenSSL 4
+        if: matrix.name == 'ubuntu-26.10'
+        run: sh tools/ci/dtls-openssl4.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.name }}
@@ -514,7 +545,17 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - name: tar and gzip for the checkout and the cache
-        run: command -v dnf >/dev/null && dnf install -y -q tar gzip git || zypper -n -q install --force-resolution tar gzip git gawk
+        # A Tumbleweed mirror can serve a repomd.xml whose files it hasn't got yet while a snapshot is
+        # being published (trial dry run 51063488554, 2026-12-22: exit 104, "not found on medium"):
+        # refresh and try again, three times, a minute apart.
+        run: |
+          if command -v dnf >/dev/null; then dnf install -y -q tar gzip git; exit; fi
+          for try in 1 2 3; do
+            zypper -n -q install --force-resolution tar gzip git gawk && exit 0
+            echo "::warning::zypper failed (try $try of 3); refreshing the repositories"
+            [ "$try" = 3 ] || { sleep 60; zypper -n -q refresh -f || true; }
+          done
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -531,7 +572,7 @@ jobs:
         run: sh desktop/packaging/test-rpm-install.sh out
       - name: No test-support code in the .rpms
         run: |
-          command -v cpio >/dev/null || { command -v dnf >/dev/null && dnf install -y -q cpio || zypper -n -q install cpio; }
+          command -v cpio >/dev/null || { command -v dnf >/dev/null && dnf install -y -q cpio || sh desktop/packaging/zypper-retry.sh install cpio; }
           sh tools/ci/no-test-support.sh out/*.rpm
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -662,6 +703,13 @@ jobs:
           grep 'check-web:' "$T/check-web.log" || cat "$T/check-web.log"
           [ "$status" = 0 ] || { echo "::error::the Flatpak's ost-desktop can't show a page in Qt WebEngine (--check-web: exit $status)"; exit 1; }
       - if: steps.has.outputs.yes == 'true'
+        name: The bundle's programs link OpenSSL 3 (its runtime's)
+        # (check-tls-library.sh, TASK-1006: the .debs, .rpms and AppImage
+        # are held to theirs in the release job.)
+        run: |
+          command -v readelf >/dev/null || dnf install -y -q binutils
+          sh desktop/packaging/check-tls-library.sh flatpak "$(flatpak info --user --show-location io.github.RandyNorthrup.ost)/files"
+      - if: steps.has.outputs.yes == 'true'
         name: No test-support code in the bundle
         # (its files as installed from the bundle above)
         run: sh tools/ci/no-test-support.sh "$(flatpak info --user --show-location io.github.RandyNorthrup.ost)/files"
@@ -712,11 +760,13 @@ jobs:
       # Each package (.deb, .rpm, AppImage, tarball) carries LICENSE and the
       # third-party notices, and the AppImage its bundled libraries'
       # copyright files, with their source beside it; the log lists every
-      # package's licence files. The Flatpak is checked in its job.
-      - name: Licence files in every package
+      # package's licence files. Each .deb, .rpm and the AppImage links the
+      # TLS library expected for it (check-tls-library.sh: OpenSSL 3, or 4
+      # on Fedora 45 and Ubuntu 26.10; never LibreSSL). The Flatpak is
+      # checked in its job.
+      - name: Licence files and TLS library in every package
         run: |
-          sudo apt-get update -q
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rpm2cpio cpio squashfs-tools
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends rpm2cpio cpio squashfs-tools
           # Nothing from the packages runs in this job, which holds the
           # release key and the attestation token: the AppImage is unpacked
           # with unsquashfs, not by running it.
@@ -773,10 +823,11 @@ jobs:
           cp docs/security/keys/ost-release-mldsa87.pub.pem dist/
           # Pinned by digest (see the top of this file): the image that sees
           # the key.
-          # (Azure's Ubuntu mirror for its one package: tools/ci/apt-mirror.sh.)
+          # (Azure's Ubuntu mirror for its one package: tools/ci/apt-mirror.sh;
+          # installed as every workflow installs: tools/ci/apt-install.sh.)
           docker run --name ost-signer -e GITHUB_ACTIONS=true -v "$PWD/tools:/t:ro" \
             ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd sh -c \
-            '{ [ ! -f /t/ci/apt-mirror.sh ] || sh /t/ci/apt-mirror.sh; } && apt-get update -q >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends openssl >/dev/null && openssl version'
+            '{ [ ! -f /t/ci/apt-mirror.sh ] || sh /t/ci/apt-mirror.sh; } && sh /t/ci/apt-install.sh install -y -q --no-install-recommends openssl && openssl version'
           docker commit ost-signer ost-signer >/dev/null
           docker rm ost-signer >/dev/null
           docker run --rm --network none --user "$(id -u):$(id -g)" -v "$k:/k:ro" -v "$PWD/dist:/d" -v "$PWD/tools:/t:ro" \
@@ -868,14 +919,30 @@ jobs:
           app_cr=$(jq -r --arg v "$app_we" '.chromium.levels[$v] // empty' docs/security/vex/triage.json)
           [ -n "$app_cr" ] || { echo "::error::QtWebEngine $app_we (the AppImage's) has no Chromium security level in docs/security/vex/triage.json"; exit 1; }
           [ -n "$FLATPAK_CHROMIUM" ] || { echo "::error::the flatpak job gave no Chromium security level"; exit 1; }
-          web="Embedded web content (sign-in, apps, Loop, Whiteboard, PDF previews) runs in QtWebEngine: the AppImage, the tarball and AUR ost-bin bundle QtWebEngine $app_we (Chromium security fixes up to $app_cr); the Flatpak runs Flathub's QtWebEngine $FLATPAK_QTWEBENGINE (up to $FLATPAK_CHROMIUM); the .deb and .rpm use the distribution's own QtWebEngine, at the level its maintainers ship ([SECURITY.md](https://github.com/RandyNorthrup/ost/blob/main/SECURITY.md#embedded-web-content))."
+          web="Embedded web content (sign-in, apps, Loop, Whiteboard, PDF previews) runs in QtWebEngine: the AppImage and the tarball bundle QtWebEngine $app_we (Chromium security fixes up to $app_cr); the Flatpak runs Flathub's QtWebEngine $FLATPAK_QTWEBENGINE (up to $FLATPAK_CHROMIUM); the .deb and .rpm use the distribution's own QtWebEngine, at the level its maintainers ship ([SECURITY.md](https://github.com/RandyNorthrup/ost/blob/main/SECURITY.md#embedded-web-content))."
           echo "$web" >> "$GITHUB_STEP_SUMMARY"
           echo "note=$web" >> "$GITHUB_OUTPUT"
+      # The release page's text (TASK-1009): the version's CHANGELOG.md
+      # summary and a link to its section at the tag, then what the files
+      # are. In a dry run it is shown in the run's summary, and the link
+      # points at the commit.
+      - id: page
+        name: The release page's text
+        env:
+          WEB_NOTE: ${{ steps.web.outputs.note }}
+          DRY: ${{ needs.version.outputs.dry_run }}
+        run: |
+          ref=$GITHUB_REF_NAME; [ "$DRY" = true ] && ref=$GITHUB_SHA
+          notes="$RUNNER_TEMP/release-notes.md"
+          if ! node tools/ci/changelog-summary.mjs "$V" "$ref" > "$notes"; then
+            [ "$DRY" = true ] || exit 1
+            echo "(No CHANGELOG.md summary for $V: a release would stop here.)" > "$notes"
+          fi
+          printf '\n%s\n' "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS and SHA512SUMS; SHA512SUMS and the CBOM carry post-quantum ML-DSA-87 signatures (\`*.mldsa87.sig\`, key ost-release-mldsa87.pub.pem, fingerprint dec8d6e10c462bd18e7ad2dc7c0d0c4dd1fc56a41af4c9d377ff8a5b9aa36088; check with [tools/verify-release.sh](https://github.com/RandyNorthrup/ost/blob/main/tools/verify-release.sh)); every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)), and ost-$V.intoto.jsonl holds the signed attestations for offline checks. Software bills of materials (CycloneDX): ost-desktop-$V.cdx.json and teams-cli-$V.cdx.json list the crates compiled in, ost-$V-bundled-libraries.cdx.json the libraries the AppImage bundles, and ost-$V.cbom.cdx.json (a CBOM) the cryptography OST uses; ost-$V.openvex.json (OpenVEX) says which known vulnerabilities in the bundled libraries affect OST. The complete source of the libraries the AppImage and the tarball bundle (Ubuntu's source packages and the upstream releases, at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar; the FFmpeg they bundle is built with x264 and OpenSSL, so it is GPL-3.0-or-later (THIRD-PARTY-NOTICES.md). ost-$V-source.tar.gz is the tagged source. $WEB_NOTE" >> "$notes"
+          { echo "### The release page"; echo; cat "$notes"; } >> "$GITHUB_STEP_SUMMARY"
       - if: needs.version.outputs.dry_run != 'true'
         id: attach
         name: Attach to the release (created when the tag has none yet)
-        env:
-          WEB_NOTE: ${{ steps.web.outputs.note }}
         run: |
           # A release this job creates starts as a draft and is published
           # only once every file is attached: with immutable releases on,
@@ -891,7 +958,7 @@ jobs:
             pre=""; [ "$PRERELEASE" = true ] && pre=--prerelease
             created=true
             gh release create "$GITHUB_REF_NAME" $pre --draft --verify-tag --title "OST $V" \
-              --notes "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS and SHA512SUMS; SHA512SUMS and the CBOM carry post-quantum ML-DSA-87 signatures (\`*.mldsa87.sig\`, key ost-release-mldsa87.pub.pem, fingerprint dec8d6e10c462bd18e7ad2dc7c0d0c4dd1fc56a41af4c9d377ff8a5b9aa36088; check with [tools/verify-release.sh](https://github.com/RandyNorthrup/ost/blob/main/tools/verify-release.sh)); every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)), and ost-$V.intoto.jsonl holds the signed attestations for offline checks. Software bills of materials (CycloneDX): ost-desktop-$V.cdx.json and teams-cli-$V.cdx.json list the crates compiled in, ost-$V-bundled-libraries.cdx.json the libraries the AppImage bundles, and ost-$V.cbom.cdx.json (a CBOM) the cryptography OST uses; ost-$V.openvex.json (OpenVEX) says which known vulnerabilities in the bundled libraries affect OST. The complete source of the libraries the AppImage, the tarball and AUR ost-bin bundle (Ubuntu's source packages and the upstream releases, at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar; the FFmpeg they bundle is built with x264 and OpenSSL, so it is GPL-3.0-or-later (THIRD-PARTY-NOTICES.md). ost-$V-source.tar.gz is the tagged source (AUR's ost package builds from it). $WEB_NOTE"
+              --notes-file "$RUNNER_TEMP/release-notes.md"
           fi
           gh release upload "$GITHUB_REF_NAME" --clobber dist/*
           if [ "$created" = true ]; then
@@ -924,19 +991,16 @@ jobs:
       - id: key
         env:
           HAS_KEY: ${{ secrets.AUR_SSH_KEY != '' }}
-        run: '[ "$HAS_KEY" = true ] && echo "yes=true" >> "$GITHUB_OUTPUT" || echo "::notice::AUR_SSH_KEY is not set: the AUR packages were not updated"'
+        run: '[ "$HAS_KEY" = true ] && echo "yes=true" >> "$GITHUB_OUTPUT" || echo "::notice::AUR_SSH_KEY is not set: the AUR packages are built and checked (update-aur.sh --check), not pushed"'
       # One full upgrade with every package the job needs (Arch doesn't
       # support partial upgrades: -Sy without -u).
-      - if: steps.key.outputs.yes == 'true'
-        run: pacman -Syu --noconfirm --needed git github-cli
-      - if: steps.key.outputs.yes == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: pacman -Syu --noconfirm --needed git github-cli
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # The release's SHA256SUMS, checked against its build-provenance
       # attestation: update-aur.sh holds the AUR's sums to it.
-      - if: steps.key.outputs.yes == 'true'
-        name: The release's attested SHA256SUMS
+      - name: The release's attested SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -950,6 +1014,12 @@ jobs:
         env:
           AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
         run: SHA256SUMS="$RUNNER_TEMP/release/SHA256SUMS" sh desktop/packaging/update-aur.sh "$V"
+      # No key (TASK-0282: no AUR package is published yet): everything but
+      # the AUR, so the scripts keep working release to release. No key in
+      # this step's environment; --check never clones or pushes.
+      - if: steps.key.outputs.yes != 'true'
+        name: Build and check the AUR packages (not pushed)
+        run: SHA256SUMS="$RUNNER_TEMP/release/SHA256SUMS" sh desktop/packaging/update-aur.sh --check "$V"
 
   # ---- The bundled libraries' source for a release that is already out
   # (-f source_for_tag=<tag>; nothing else runs). It builds
@@ -1081,13 +1151,16 @@ jobs:
         run: |
           cp rel/squashfs-root/usr/share/doc/ost/BUNDLED-LIBRARIES.md BUNDLED-LIBRARIES.md
           if [ -f ost/tools/ci/apt-mirror.sh ]; then sh ost/tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree; apt uses the image's own sources"; fi
-          apt-get -o Acquire::Retries=3 update -q
-          apt-get install -y -q --no-install-recommends ca-certificates curl jq
+          sh ost/tools/ci/apt-install.sh install -y -q --no-install-recommends ca-certificates curl jq
       - if: needs.backfill-plan.outputs.rebuild == 'true'
         name: Rebuild its list of bundled libraries as the release run built it
         env:
           DEPS_AT: ${{ needs.backfill-plan.outputs.deps_at }}
           DEBS_AT: ${{ needs.backfill-plan.outputs.debs_at }}
+          # Its packages come from snapshot.ubuntu.com, which no other
+          # server mirrors (apt-prefetch.sh has nowhere else to fetch a
+          # slow file from): 15 minutes per try instead of 5.
+          OST_APT_TRY_LIMIT: "900"
         run: |
           # The base image's packages, before anything is installed.
           dpkg-query -W -f='${Package} ${Version}\n' > base
@@ -1108,12 +1181,12 @@ jobs:
                     tag/.github/workflows/release.yml | sed 's/.*--no-install-recommends//; s/\\$//' | tr '\n' ' ')
           [ -n "$extra" ] || { echo "::error::no AppImage package list in $TAG's release.yml"; exit 1; }
           # shellcheck disable=SC2086
-          apt-get install -y -q --no-install-recommends $extra
+          sh ost/tools/ci/apt-install.sh install -y -q --no-install-recommends $extra
           # Its released .debs with their dependencies (the Qt modules and
           # plugins the AppImage bundles), as test-deb-install.sh did.
           snapshot "$DEBS_AT"
           dv=$(printf %s "$V" | tr - .)
-          apt-get install -y -q "$PWD/rel/ost-desktop_$dv-1.ubuntu26.04_amd64.deb" "$PWD/rel/teams-cli_$dv-1.ubuntu26.04_amd64.deb"
+          sh ost/tools/ci/apt-install.sh install -y -q "$PWD/rel/ost-desktop_$dv-1.ubuntu26.04_amd64.deb" "$PWD/rel/teams-cli_$dv-1.ubuntu26.04_amd64.deb"
           sh ost/desktop/packaging/bundled-libraries.sh rel/squashfs-root "$V" BUNDLED-LIBRARIES.md
           # Every bundled package is at the version the release run's log
           # shows it installing, or, if the run didn't install it, at the
@@ -1127,7 +1200,7 @@ jobs:
                END { printf "%d bundled packages: %d as the release run installed them, %d as its base image had them\n", n + b, n, b; exit (bad > 0) }' \
             installed base bundled
           # What fetch-bundled-sources.sh needs, after the list is made.
-          apt-get install -y -q --no-install-recommends curl jq
+          sh ost/tools/ci/apt-install.sh install -y -q --no-install-recommends curl jq
       - name: Fetch, check and pack their source
         run: |
           SOURCE_DATE_EPOCH=$(date +%s) sh ost/desktop/packaging/fetch-bundled-sources.sh BUNDLED-LIBRARIES.md "$V" out
@@ -1182,6 +1255,6 @@ jobs:
       - name: Attach to the release
         run: |
           gh release upload "$TAG" dist/*
-          note="The complete source of the libraries the AppImage, the tarball and AUR ost-bin bundle (Ubuntu's source packages at the versions bundled) is ost-$V-bundled-libraries-source.tar."
+          note="The complete source of the libraries the AppImage and the tarball bundle (Ubuntu's source packages at the versions bundled) is ost-$V-bundled-libraries-source.tar."
           body=$(gh release view "$TAG" --json body --jq .body)
           case "$body" in *bundled-libraries-source*) ;; *) gh release edit "$TAG" --notes "$body $note" ;; esac

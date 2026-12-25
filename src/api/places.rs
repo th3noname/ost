@@ -638,10 +638,10 @@ mod location_tests {
     #[test]
     fn network_body_is_teams() {
         let at = crate::clock::parse_instant("2026-11-20T17:00:00Z").unwrap();
-        let b = network_body("f4:92:bf:00:00:01", None, at);
+        let b = network_body("00:00:5e:00:53:02", None, at);
         assert_eq!(
             b,
-            serde_json::json!({"bssid": "f4:92:bf:00:00:01", "eventTime": "2026-11-20T17:00:00.000Z", "shouldUpdate": true, "canShareLocationDetails": true})
+            serde_json::json!({"bssid": "00:00:5e:00:53:02", "eventTime": "2026-11-20T17:00:00.000Z", "shouldUpdate": true, "canShareLocationDetails": true})
         );
         assert_eq!(network_body("x", Some("Office"), at)["ssid"], "Office");
     }
@@ -679,16 +679,16 @@ mod location_tests {
     #[test]
     fn first_run_query_is_teams() {
         assert_eq!(
-            wifi_network_query("f4:92:bf:78:c4:67", Some("Condor Cave")),
-            "bssid=f4%3A92%3Abf%3A78%3Ac4%3A67&ssid=Condor+Cave"
+            wifi_network_query("00:00:5e:00:53:01", Some("Contoso Office")),
+            "bssid=00%3A00%3A5e%3A00%3A53%3A01&ssid=Contoso+Office"
         );
         assert_eq!(
-            wifi_network_query("f4:92:bf:78:c4:67", None),
-            "bssid=f4%3A92%3Abf%3A78%3Ac4%3A67"
+            wifi_network_query("00:00:5e:00:53:01", None),
+            "bssid=00%3A00%3A5e%3A00%3A53%3A01"
         );
         assert_eq!(
-            wifi_network_query("f4:92:bf:78:c4:67", Some("")),
-            "bssid=f4%3A92%3Abf%3A78%3Ac4%3A67"
+            wifi_network_query("00:00:5e:00:53:01", Some("")),
+            "bssid=00%3A00%3A5e%3A00%3A53%3A01"
         );
     }
 }

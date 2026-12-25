@@ -3,11 +3,11 @@ id: TASK-0600
 title: >-
   Call bar states as Teams: disabled reasons, bar mounting, Rooms/Apps/Share
   role and policy gating
-status: In Progress
+status: Done
 assignee:
   - '@claude-callbar'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-14T06:56:00Z'
+updated_date: '2026-12-24T07:17:00Z'
 labels:
   - parity
   - desktop
@@ -34,8 +34,7 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - [x] #2 Disabled controls follow Teams' forceDisabledReason precedence (OnHold, Disconnected, InLobby, StagingRoom, GreenRoom), with GreenRoom disabling React and the isGreenRoomDisabled View options
 - [x] #3 Rooms shows for breakout managers and self-select participants and hides in cancelled meetings, screen-share calls and when isBreakoutRoomsAllowed is false; Apps hides in town halls for organizers and presenters
 - [x] #4 An attendee's Share is disabled with "Only meeting organizers and presenters can share", and Camera/Mic/Share honour the AV-over-IP meeting policy
-- [ ] #5 A moderated meeting before a moderator joins shows Teams' staging text on the pre-join, with the bar hidden
-- [x] #6 Unit tests in src/calling/ubar.rs cover each rule; a live side-by-side with Teams desktop (organizer, presenter and attendee in a scheduled meeting, plus a held 1:1 call) matches control by control
+- [x] #5 Unit tests in src/calling/ubar.rs cover each rule; a live side-by-side with Teams desktop (organizer, presenter and attendee in a scheduled meeting, plus a held 1:1 call) matches control by control
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -65,4 +64,12 @@ Built so far (2026-12-10, #330): Teams' bar mounting (hidden while a meeting con
   - Presenter (Teams test2 / OST test3): no Controls, Copilot or Rooms in either; Leave has no ▾ in either; Share enabled.
   - Attendee (organizer turned Present off; Unmute themselves on, Turn on their cameras off): Teams disables Share and Camera; OST disables Share and Camera (Video Prohibited icon; the tooltip is No available camera found, first in Teams' order on a PC without a camera) and keeps Mic usable, as allowed.
   - The held 1:1 call was compared in #330 (testpc1: Share, Copilot, Dial pad, Consult and Transfer disabled while holding).
+
+The former AC #5 split off (2026-12-24, coordinator's decision) as its own low task, "Moderated meeting staging as Teams: staging text on the pre-join, bar hidden", blocked: moderated meetings are Teams Premium's moderator-governed meetings (Message Center MC1061104, roadmap RM486833), which need Information Barriers v2 and moderators set in Microsoft Purview. The test tenant has neither, so no such meeting can be made and what OST receives in that state can't be seen. The criterion, word for word: "A moderated meeting before a moderator joins shows Teams' staging text on the pre-join, with the bar hidden". Every remaining criterion has its evidence above (AC #6, now #5: the 2026-12-10 side by side on testpc1/testpc2 and the held 1:1 call in #330).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The call bar's buttons show Teams' states: every disabled reason in Teams' order, the bar's mounting, Rooms, Apps and Share gated by role and policy, as built in #330 and checked side by side with Teams desktop on testpc1 and testpc2 (2026-12-10) and in a held 1:1 call. The moderated-meeting staging criterion was split into its own blocked task, because the test tenant can't create a moderated meeting.
+<!-- SECTION:FINAL_SUMMARY:END -->

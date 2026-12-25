@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' Choose channels (Post in other channels' "+", cross-post-channel-
@@ -44,7 +45,7 @@ Popup {
     signal updated(var channels)
     onAboutToShow: { inside.active = true; initial = selected.slice(); if (searchRef) searchRef.text = ""; open_ = {}; if (teams.length) open_[teams[0].id] = true; open_ = Object.assign({}, open_) }
     // (Read once the dialog has been opened.)
-    readonly property var teams: !inside.active ? [] : (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).filter(t => !t.archived)
+    readonly property var teams: !inside.active ? [] : (Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []).filter(t => !t.archived)
     property var open_: Object.create(null)
     readonly property bool changed: JSON.stringify(selected.slice().sort()) !== JSON.stringify(initial.slice().sort())
     function standard(c) { return !c.channel_type && !c.archived }
@@ -105,7 +106,7 @@ Popup {
                     FluentIcon { x: 508.6; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "search-20"; color: root.th.textSecondary }
                     Rectangle {
                         anchors.bottom: parent.bottom; width: parent.width
-                        height: search.activeFocus ? 2 : 0.67
+                        height: search.activeFocus ? 2 : root.th.tableBorder
                         color: search.activeFocus ? root.th.brand : root.th.textSecondary
                     }
                 }

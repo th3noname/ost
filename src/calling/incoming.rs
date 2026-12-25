@@ -430,6 +430,30 @@ pub(crate) fn answer_renegotiation_op(
     }
 }
 
+/// How long the answer to a peer's re-offer waits: a 1:1 call's re-offer
+/// that asks for nothing but other video limits than the last one answered,
+/// again and again, is answered later and later (TASK-1007,
+/// [`super::reoffer_pace`]); anything else, and a new offer, at once.
+pub fn reoffer_hold(
+    session: &Option<webrtc_audio::WebRtcAudioSession>,
+    event: &serde_json::Value,
+) -> std::time::Duration {
+    let Some(neg) = event
+        .pointer("/body/mediaNegotiation")
+        .or_else(|| event.get("mediaNegotiation"))
+    else {
+        return std::time::Duration::ZERO;
+    };
+    let new_offer = neg
+        .pointer("/mediaContent/newOffer")
+        .and_then(|v| v.as_bool())
+        == Some(true);
+    match (session, str_at(neg, "/mediaContent/blob")) {
+        (Some(s), Some(offer)) if !new_offer => s.reoffer_hold(&offer),
+        _ => std::time::Duration::ZERO,
+    }
+}
+
 /// A peer's re-offer read, and what of our session answering it needs.
 struct Reanswer {
     offer: String,
@@ -655,11 +679,13 @@ fn apply_reanswer(
         }
         return Applied::Done(Ok(session.as_ref().is_some_and(|s| s.is_held_by_peer())));
     };
-    // The new session starts as the old one is (muted, held): no frame of
-    // the microphone goes out before it takes over (and is set again then).
+    // The new session starts as the old one is (muted, held, without
+    // audio): no frame of the microphone goes out before it takes over (and
+    // is set again then).
     if let Some(s) = session.as_ref() {
         local.start_muted = s.is_muted();
         local.start_held = s.is_held();
+        local.start_no_audio = s.is_no_audio();
     }
     Applied::Then(Op::new(
         async move {
@@ -673,9 +699,9 @@ fn apply_reanswer(
             };
             // What the old session does now (the camera may have been
             // turned off or on while the new one connected).
-            let (muted, held) = session
-                .as_ref()
-                .map_or((false, false), |s| (s.is_muted(), s.is_held()));
+            let (muted, held, no_audio) = session.as_ref().map_or((false, false, false), |s| {
+                (s.is_muted(), s.is_held(), s.is_no_audio())
+            });
             let camera = session
                 .as_ref()
                 .and_then(|current| current.camera_on().then(|| current.camera_device()));
@@ -689,6 +715,9 @@ fn apply_reanswer(
                 tracing::debug!("camera kept by the old media session: {e:#}");
             }
             fresh.set_local_sdp(&sdp);
+            if let Some(old) = session.as_ref() {
+                fresh.take_reoffer_pace(old);
+            }
             // End-to-end encryption as the new answer agreed it (as a
             // first answer's sets it).
             fresh.set_e2ee(
@@ -696,6 +725,7 @@ fn apply_reanswer(
                     .any(|l| l.trim_end() == webrtc_audio::E2EE_ATTRIBUTE),
             );
             fresh.set_muted(muted);
+            fresh.set_no_audio(no_audio);
             fresh.set_held(held);
             // The offer that moved the media may itself hold us (sendonly or
             // inactive audio): the new session knows it, as a re-answer would.
@@ -2034,6 +2064,12 @@ impl ActiveCall {
             || self.webrtc.as_ref().is_some_and(|w| w.is_muted())
     }
 
+    /// The call's own mute flag (its WebRTC media's; none for the SDES
+    /// media, whose mute is apart).
+    pub fn mute_flag(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+        self.webrtc.as_ref().map(|w| w.mute_flag())
+    }
+
     /// Hold or resume the call with the call controller (the other person
     /// hears Teams' hold music), then stop or restart our own audio.
     pub async fn hold(&mut self, auth: &CallAuth, held: bool) -> Result<()> {
@@ -2156,6 +2192,44 @@ impl ActiveCall {
         }
     }
 
+    /// Take the call's audio away, or bring it back (our media only): see
+    /// [`webrtc_audio::WebRtcAudioSession::set_no_audio`]. Holds and
+    /// resumes leave it as it is.
+    pub fn set_no_audio(&self, no_audio: bool) {
+        if let Some(w) = &self.webrtc {
+            w.set_no_audio(no_audio);
+        }
+        if let Some(a) = &self.audio {
+            a.set_muted(no_audio || self.is_held() || self.is_muted());
+        }
+    }
+
+    /// Whether the call is without audio (nothing of the mic sent, nothing
+    /// played, held or not).
+    pub fn is_no_audio(&self) -> bool {
+        self.webrtc.as_ref().is_some_and(|w| w.is_no_audio())
+    }
+
+    /// Whether the call's audio is on, as the call window shows it: it
+    /// has audio media and isn't without audio.
+    pub fn audio_on(&self) -> bool {
+        self.has_audio() && !self.is_no_audio()
+    }
+
+    /// The call is the one shown again (a held call's place): its audio as
+    /// the window shows it, see [`OutgoingCall::shown_again`] (a 1:1
+    /// call's resume is the service's, apart).
+    ///
+    /// [`OutgoingCall::shown_again`]: super::outgoing::OutgoingCall::shown_again
+    pub fn shown_again(&self, muted: Option<bool>, audio_on: Option<bool>) {
+        if let Some(m) = muted {
+            self.set_muted(m);
+        }
+        if let Some(on) = audio_on {
+            self.set_no_audio(!on);
+        }
+    }
+
     /// The call is end-to-end encrypted (both sides asked for it).
     pub fn is_e2ee(&self) -> bool {
         self.webrtc.as_ref().is_some_and(|w| w.is_e2ee())
@@ -2196,6 +2270,16 @@ impl ActiveCall {
         event: &serde_json::Value,
     ) -> Result<bool> {
         self.answer_renegotiation_op(auth, event).run(self).await
+    }
+
+    /// How long the answer to this re-offer waits ([`reoffer_hold`]).
+    pub fn reoffer_hold(&self, event: &serde_json::Value) -> std::time::Duration {
+        reoffer_hold(&self.webrtc, event)
+    }
+
+    /// The net, when the camera should go off now ([`webrtc_audio::WebRtcAudioSession::reoffer_net_due`]).
+    pub fn reoffer_net_due(&self) -> Option<super::reoffer_pace::NetDue> {
+        self.webrtc.as_ref().and_then(|s| s.reoffer_net_due())
     }
 
     /// [`Self::answer_renegotiation`] as an operation: the answer is sent,
@@ -4299,3 +4383,7 @@ mod tests {
 #[cfg(test)]
 #[path = "incoming_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "incoming_reanswer_tests.rs"]
+mod reanswer_tests;

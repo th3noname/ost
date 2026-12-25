@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import "html_text.mjs" as HtmlText
 import QtQuick.Controls.Basic
 
@@ -196,7 +197,7 @@ Item {
                  remove: removeBtn.visible, chat: chatBtn.visible }
     }
     function participantModel() {
-        const org = { name: organizer ? (me.name || event.organizer || "") : (event.organizer || ""), sub: qsTr("Organizer"), mri: organizer ? (backend.userMri || "") : "" }
+        const org = { name: organizer ? (me.name || event.organizer || "") : (event.organizer || ""), sub: qsTr("Organizer"), mri: organizer ? (Backends.core.userMri || "") : "" }
         return [org].concat(attendees.map(a => ({ name: nameOf(a), sub: answer(a.response), mri: a.mri || "" })))
     }
 
@@ -409,7 +410,7 @@ Item {
                 Row_ {
                     icon: "text-align-left-20"; rowHeight: root.editing ? 176 : Math.max(40, detailsText.height + 20)
                     Text { id: detailsText; visible: !root.editing; width: parent.width; text: root.ownDetails(root.detail.body_html); textFormat: Text.RichText; wrapMode: Text.Wrap
-                        font.family: root.th.font; font.pixelSize: 14; color: root.th.text; onLinkActivated: l => backend.openExternal(l) }
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.text; onLinkActivated: l => Backends.core.openExternal(l) }
                     Rectangle {
                         visible: root.editing
                         width: parent.width; height: 160; radius: 4
@@ -445,17 +446,17 @@ Item {
                         Item { width: 1; height: 12 }
                         Row {
                             spacing: 8
-                            Link { text: qsTr("Download Teams"); onClicked: backend.openExternal("https://www.microsoft.com/microsoft-teams/download-app") }
+                            Link { text: qsTr("Download Teams"); onClicked: Backends.core.openExternal("https://www.microsoft.com/microsoft-teams/download-app") }
                             Rectangle { width: 1; height: 16; anchors.verticalCenter: parent.verticalCenter; color: root.th.divider }
-                            Link { text: qsTr("Join on the web"); onClicked: backend.openExternal("https://www.microsoft.com/microsoft-teams/join-a-meeting") }
+                            Link { text: qsTr("Join on the web"); onClicked: Backends.core.openExternal("https://www.microsoft.com/microsoft-teams/join-a-meeting") }
                         }
                         Item { width: 1; height: 12 }
                         Row {
                             spacing: 8
-                            Link { text: qsTr("Learn More"); onClicked: backend.openExternal("https://support.microsoft.com/teams/free/meetings/join-a-meeting-in-microsoft-teams-free") }
+                            Link { text: qsTr("Learn More"); onClicked: Backends.core.openExternal("https://support.microsoft.com/teams/free/meetings/join-a-meeting-in-microsoft-teams-free") }
                             Rectangle { visible: root.meetingCode.length > 0; width: 1; height: 16; anchors.verticalCenter: parent.verticalCenter; color: root.th.divider }
                             Link { visible: root.meetingCode.length > 0; text: qsTr("Meeting options")
-                                onClicked: backend.openExternal("https://teams.live.com/meetingOptions/meetings/" + root.meetingCode + "/view") }
+                                onClicked: Backends.core.openExternal("https://teams.live.com/meetingOptions/meetings/" + root.meetingCode + "/view") }
                         }
                     }
                 }

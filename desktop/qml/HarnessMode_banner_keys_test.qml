@@ -57,7 +57,13 @@ QtObject {
                     const at = f ? f.mapToItem(null, 0, 0) : null
                     log(Math.round((Date.now() - started) / 100) / 10 + "s", s, "banner", banners.width + "x" + banners.height, "reply field", f && at ? Math.round(at.x) + "," + Math.round(at.y) + " " + Math.round(f.width) + "x" + Math.round(f.height) : "none")
                 }
-                // (dismissed: another one 2 s later, for the next round)
+                // (dismissed: another one 2 s later, for the next round.
+                // Escape dismisses the banner too, so for those 2 s there is
+                // no banner: a click then lands on the window below whatever
+                // the pointer rests on. A check of "a click after Escape"
+                // waits for "another banner" and its new layer surface first;
+                // the 2026-12-25 00:05 sway run read such a click as the
+                // banner's own.)
                 if (!banners.visible && !gone) gone = Date.now()
                 if (gone && Date.now() - gone > 2000) { gone = 0; banners.add(toast("bk-m" + st)); log("another banner") }
                 if (Date.now() - started > 90000) { log("done"); Qt.quit() }

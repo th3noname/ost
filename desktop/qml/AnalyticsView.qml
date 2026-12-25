@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
+import com.ost.desktop
 // Teams' analytics dashboard for a channel (Manage channel ▸ Analytics;
 // measured on winpc 2026-11-09, read from its channel-dashboard code):
 // - "Select a channel" (All Channels and the team's channels) and "Time
@@ -45,15 +46,15 @@ Item {
     function load() {
         if (!teamId || !channelId) return
         loading = true; failed = false
-        chatBackend.channelAction("analytics", teamId, channelId, JSON.stringify({ period: period, team: teamScope }))
+        Backends.chat.channelAction("analytics", teamId, channelId, JSON.stringify({ period: period, team: teamScope }))
     }
     onChannelIdChanged: { result = null; load() }
     onPeriodChanged: load()
     Component.onCompleted: load()
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op !== "analytics" || r.channel !== av.channelId) return
             if (r.ok && r.data && (!!r.data.team !== av.teamScope || r.data.period !== av.period)) return
             av.loading = false

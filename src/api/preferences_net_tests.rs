@@ -522,7 +522,8 @@ async fn calling_policy_combines_the_policies_and_voice_aggregates() {
         json!([
             "teamsCallingPolicy",
             "teamsCallParkPolicy",
-            "teamsMeetingPolicy"
+            "teamsMeetingPolicy",
+            "teamsMeetingBrandingPolicy"
         ])
     );
     let agg = server.requests_to(&format!("{MT}/beta/users/useraggregatesettings"));

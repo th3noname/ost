@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' dialog for an app's page (task module, data-tid
@@ -75,7 +76,7 @@ Popup {
         Rectangle {
             x: 32; y: dlg.subtitleHeader ? 27 : 38.7; width: 32; height: 32; radius: 32 * 0.2856; clip: true
             color: dlg.th.pick("#FAFAFA", "#1F1F1F", "#000000")
-            Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(dlg.appIcon) }
+            Image { anchors.fill: parent; source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(dlg.appIcon) }
                 sourceSize: Qt.size(64, 64); fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true }
             Accessible.role: Accessible.Graphic; Accessible.name: dlg.appName
         }

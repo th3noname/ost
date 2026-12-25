@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Manage team ▸ Members (Teams' tab, measured on winpc 2026-11-09;
@@ -33,23 +34,23 @@ Item {
     property bool ownersOpen: true
     property bool othersOpen: true
     signal addMember()
-    readonly property string myMri: (backend.userMri || "").toLowerCase()
+    readonly property string myMri: (Backends.core.userMri || "").toLowerCase()
     readonly property string query: search.text.trim().toLowerCase()
     readonly property var shown: members.filter(m => !query || (m.name || "").toLowerCase().indexOf(query) >= 0)
     readonly property var owners: shown.filter(m => m.role === "Admin")
     readonly property var others: shown.filter(m => m.role !== "Admin")
 
-    function load() { if (teamThread) chatBackend.channelAction("team-roster", teamId, teamThread, "") }
+    function load() { if (teamThread) Backends.chat.channelAction("team-roster", teamId, teamThread, "") }
     onTeamThreadChanged: { members = []; search.text = ""; load() }
     Component.onCompleted: load()
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.channel !== view.teamThread) return
             if (r.op === "team-roster" && r.ok) view.members = r.data.members || []
             else if (r.op === "team-membership") {
-                if (!r.ok || r.data.code) backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
+                if (!r.ok || r.data.code) Backends.core.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
                 view.load()
             } else if (r.op === "add-members") view.load()
         }
@@ -70,7 +71,7 @@ Item {
         x: parent.width - 20 - width; y: 20.6; width: 280; height: 32; radius: 4
         color: view.th.surface
         border.color: view.th.stroke; border.width: 0.67
-        Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: search.activeFocus ? 2 : 0.67; color: search.activeFocus ? view.th.brand : view.th.textSecondary }
+        Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: search.activeFocus ? 2 : view.th.tableBorder; color: search.activeFocus ? view.th.brand : view.th.textSecondary }
         TextInput {
             id: search
             x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
@@ -242,7 +243,7 @@ Item {
                                         TapHandler {
                                             onTapped: {
                                                 roleMenu.close()
-                                                if (!opt.chosen) chatBackend.channelAction("team-membership", view.teamId, view.teamThread, JSON.stringify({ mri: row.modelData.mri, update: opt.modelData[1] === "Admin" ? "Promoted" : "Demoted" }))
+                                                if (!opt.chosen) Backends.chat.channelAction("team-membership", view.teamId, view.teamThread, JSON.stringify({ mri: row.modelData.mri, update: opt.modelData[1] === "Admin" ? "Promoted" : "Demoted" }))
                                             }
                                         }
                                         Accessible.role: Accessible.ListItem
@@ -259,11 +260,11 @@ Item {
                         color: "transparent"
                         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: rmHover.hovered ? view.th.brand : view.th.textStrong }
                         HoverHandler { id: rmHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: chatBackend.channelAction("team-membership", view.teamId, view.teamThread, JSON.stringify({ mri: row.modelData.mri, update: "Left" })) }
+                        TapHandler { onTapped: Backends.chat.channelAction("team-membership", view.teamId, view.teamThread, JSON.stringify({ mri: row.modelData.mri, update: "Left" })) }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Remove from team")
                     }
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.th.pick("#EBEBEB", "#333333", "#000000") }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: view.th.tableBorder; color: view.th.pick("#EBEBEB", "#333333", "#000000") }
                 }
             }
         }

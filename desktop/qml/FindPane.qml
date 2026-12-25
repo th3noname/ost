@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Teams' Find in chat / Find in channel pane (measured on winpc
 // 2026-11-10), 360 wide on the right, a 0.67 px line on its left:
@@ -88,7 +89,7 @@ Rectangle {
     property int generation: 0
     readonly property string key: chatId + "#" + generation
     readonly property var result: {
-        try { const r = JSON.parse(chatBackend.findJson || "{}"); return r.key === key ? r : null } catch (e) { return null }
+        try { const r = JSON.parse(Backends.chat.findJson || "{}"); return r.key === key ? r : null } catch (e) { return null }
     }
     readonly property string query: field.text.trim()
     readonly property bool hasFilters: !!dateKey || !!person || (files ? !!fileType : (attachment || mentions))
@@ -135,12 +136,12 @@ Rectangle {
     function run() {
         selectedId = ""
         generation++
-        if (!idle) chatBackend.findInChat(key, chatId, query, JSON.stringify(filters()), 0)
+        if (!idle) Backends.chat.findInChat(key, chatId, query, JSON.stringify(filters()), 0)
         list.contentY = 0
     }
     function more() {
         if (result && result.more && !result.loading && !idle)
-            chatBackend.findInChat(key, chatId, query, JSON.stringify(filters()), hits.length)
+            Backends.chat.findInChat(key, chatId, query, JSON.stringify(filters()), hits.length)
     }
     function reset() {
         field.text = ""; files = false; dateKey = ""; person = null; attachment = false; mentions = false
@@ -200,7 +201,7 @@ Rectangle {
     FontMetrics { id: chipMetrics; font.family: pane.th.font; font.pixelSize: 12; font.weight: Font.DemiBold }
     FontMetrics { id: plainChip; font.family: pane.th.font; font.pixelSize: 12 }
 
-    Rectangle { z: 3; width: 0.67; height: parent.height; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { z: 3; width: pane.th.tableBorder; height: parent.height; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
     // A header button.
     component PaneAction: Rectangle {
@@ -241,7 +242,7 @@ Rectangle {
         HoverHandler { id: boxHover; cursorShape: Qt.IBeamCursor }
         Rectangle {
             anchors.bottom: parent.bottom; x: 1; width: parent.width - 2
-            height: field.activeFocus ? 2 : 0.67
+            height: field.activeFocus ? 2 : pane.th.tableBorder
             color: field.activeFocus ? pane.th.brand : pane.th.textSecondary
         }
         TextInput {
@@ -463,7 +464,7 @@ Rectangle {
     // shows (Teams desktop 26304/26334: 1 px at 153, #F0F0F0, Dark #3D3D3D,
     // High contrast white; TASK-0704).
     Rectangle { z: 2; x: 0.67; y: Math.round(pane.listY); width: parent.width - 0.67; height: 1; color: pane.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
-    Rectangle { visible: pane.windowed; x: 0.67; y: pane.headerHeight; width: parent.width - 0.67; height: 0.67; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { visible: pane.windowed; x: 0.67; y: pane.headerHeight; width: parent.width - 0.67; height: pane.th.tableBorder; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
     // Date ▾ (254 x 336.7, under the pill, its right edge on the pill's):
     // Today, Yesterday, This week, This month (32 tall, 16 in), a line,
@@ -508,7 +509,7 @@ Rectangle {
                         }
                     }
                 }
-                Rectangle { x: 0.67; y: 144.7; width: parent.width - 1.33; height: 0.67; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                Rectangle { x: 0.67; y: 144.7; width: parent.width - 1.33; height: pane.th.tableBorder; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
                 Text { x: 15.7; y: 161.7; text: qsTr("From"); font.family: pane.th.font; font.pixelSize: 12; color: pane.th.text }
                 DatePickerField {
                     x: 15.7; y: 181.7; width: 222.7
@@ -571,7 +572,7 @@ Rectangle {
             if (pane.isChannel) {
                 if (!q) return []
                 try {
-                    const r = JSON.parse(chatBackend.findPeopleJson || "{}")
+                    const r = JSON.parse(Backends.chat.findPeopleJson || "{}")
                     return r.keyword && r.keyword.toLowerCase() === q ? r.people || [] : []
                 } catch (e) { return [] }
             }
@@ -582,7 +583,7 @@ Rectangle {
         Rectangle {
             x: 12.7; y: 16.7; width: 230; height: 33.3; radius: 4
             color: pane.th.pick("#F5F5F5", "#141414", "#000000")
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: who.activeFocus ? 2 : 0.67; color: who.activeFocus ? pane.th.brand : pane.th.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: who.activeFocus ? 2 : pane.th.tableBorder; color: who.activeFocus ? pane.th.brand : pane.th.textSecondary }
             TextInput {
                 id: who
                 x: 14.6; width: parent.width - 26
@@ -596,7 +597,7 @@ Rectangle {
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Filter by person")
             }
-            Timer { id: peopleTimer; interval: 250; onTriggered: chatBackend.findPeople(pane.chatId, who.text) }
+            Timer { id: peopleTimer; interval: 250; onTriggered: Backends.chat.findPeople(pane.chatId, who.text) }
         }
         function pick(p) { pane.person = { name: p.name, mail: p.mail, mri: p.mri }; pane.setActive("from", true); close(); pane.run() }
         Column {
@@ -606,7 +607,7 @@ Rectangle {
                 Rectangle {
                     id: prow
                     required property var modelData
-                    readonly property bool me: (modelData.mri || "").toLowerCase() === (backend.userMri || "").toLowerCase()
+                    readonly property bool me: (modelData.mri || "").toLowerCase() === (Backends.core.userMri || "").toLowerCase()
                     width: 222; height: 50; radius: 4
                     color: ph.hovered ? pane.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
                     Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: prow.modelData.name || ""; photoId: prow.modelData.mri || "" }
@@ -660,7 +661,7 @@ Rectangle {
             readonly property bool heading: !!modelData.heading
             readonly property bool isFile: !!modelData.file_name
             readonly property bool picked: !heading && pane.selectedId === modelData.id
-            readonly property bool me: (modelData.sender_mri || "").toLowerCase() === (backend.userMri || "").toLowerCase()
+            readonly property bool me: (modelData.sender_mri || "").toLowerCase() === (Backends.core.userMri || "").toLowerCase()
             // A channel post (not a reply): "{who} posted" with the post
             // icon, its subject in bold, then the subject and text.
             readonly property bool posted: !heading && !isFile && pane.isChannel && (!modelData.parent_id || modelData.parent_id === modelData.id)
@@ -670,7 +671,7 @@ Rectangle {
             height: heading ? 17.1 + 16 : isFile ? 54 : 12 + textBlock.y + textBlock.height + 8
             function open() {
                 if (heading) return
-                if (isFile) { backend.openExternal(modelData.url); return }
+                if (isFile) { Backends.core.openExternal(modelData.url); return }
                 pane.selectedId = modelData.id
                 pane.jumpTo(modelData, pane.terms)
             }
@@ -734,7 +735,7 @@ Rectangle {
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
                         font.family: pane.th.font; font.pixelSize: 14; color: pane.th.onFill(hcFill4, pane.th.text)
                     }
-                    Rectangle { y: parent.height - 0.67; width: parent.width; height: 0.67; color: pane.th.pick("#D1D1D1", "#525252", "#000000") }
+                    Rectangle { y: parent.height - 0.67; width: parent.width; height: pane.th.tableBorder; color: pane.th.pick("#D1D1D1", "#525252", "#000000") }
                 }
 
                 // A file.
@@ -777,10 +778,10 @@ Rectangle {
                             onPicked: i => {
                                 close()
                                 const key = items[i].key
-                                if (key === "browser") backend.openExternal(hitRow.modelData.url)
-                                else if (key === "download") chatBackend.findFileAction("download", hitRow.modelData.file_url || hitRow.modelData.url)
-                                else if (key === "link") { backend.copyText(hitRow.modelData.url); backend.statusText = qsTr("Link copied") }
-                                else chatBackend.findFileAction("favorite", hitRow.modelData.file_url || hitRow.modelData.url)
+                                if (key === "browser") Backends.core.openExternal(hitRow.modelData.url)
+                                else if (key === "download") Backends.chat.findFileAction("download", hitRow.modelData.file_url || hitRow.modelData.url)
+                                else if (key === "link") { Backends.core.copyText(hitRow.modelData.url); Backends.core.statusText = qsTr("Link copied") }
+                                else Backends.chat.findFileAction("favorite", hitRow.modelData.file_url || hitRow.modelData.url)
                             }
                         }
                     }
@@ -849,11 +850,11 @@ Rectangle {
         color: pane.th.pick("#FAFAFA", "#1A1A1A", "#000000")
         function context() {
             const bits = [pane.files ? "Files" : "Messages"]
-            if (pane.dateKey) bits.push(backend.englishText(pane.dateLabel()))
+            if (pane.dateKey) bits.push(Backends.core.englishText(pane.dateLabel()))
             if (pane.person) bits.push("From " + pane.person.name)
             if (pane.attachment) bits.push("Attachment")
             if (pane.mentions) bits.push("Mentions")
-            if (pane.fileType) bits.push(backend.englishText(pane.typeNames[pane.fileType]))
+            if (pane.fileType) bits.push(Backends.core.englishText(pane.typeNames[pane.fileType]))
             const n = pane.result ? pane.result.total : 0
             return "Find in " + pane.place + (pane.query ? ": \u201c" + pane.query + "\u201d" : "") + " (" + bits.join(", ") + "), " + n + (n === 1 ? " result" : " results")
         }
@@ -870,7 +871,7 @@ Rectangle {
                     width: 16; height: 20
                     FluentIcon { y: 2; size: 16; name: parent.modelData.icon; color: thh.hovered ? pane.th.brand : parent.modelData.ink }
                     HoverHandler { id: thh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.requestFeedback(parent.modelData.kind, "Find in " + pane.place, feedbackBar.context()) }
+                    TapHandler { onTapped: Backends.core.requestFeedback(parent.modelData.kind, "Find in " + pane.place, feedbackBar.context()) }
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData.name
                 }

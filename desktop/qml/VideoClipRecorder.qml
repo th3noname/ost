@@ -472,7 +472,7 @@ Popup {
             else { rec.saveAfterRender = true; Backends.core.renderClip(JSON.stringify(rec.editSpec())) }
         }
     }
-    Rectangle { visible: rec.stage === "review"; x: 741.7; y: 18; width: 0.67; height: 20; color: rec.th.divider }
+    Rectangle { visible: rec.stage === "review"; x: 741.7; y: 18; width: rec.th.tableBorder; height: 20; color: rec.th.divider }
     // The canvas's history (Stream's, after the title once there is any):
     // Clear video canvas, Undo last item, Redo last item.
     Row {
@@ -811,7 +811,7 @@ Popup {
             font.family: rec.th.font; font.pixelSize: 16; color: rec.th.onFill(hcFill2, rec.th.text)
             Accessible.role: Accessible.StaticText
         }
-        Rectangle { x: 442.3 - 294.3; y: 15; width: 0.67; height: 30; color: rec.th.pick("#8A8886", "#ADADAD", "#000000") }
+        Rectangle { x: 442.3 - 294.3; y: 15; width: rec.th.tableBorder; height: 30; color: rec.th.pick("#8A8886", "#ADADAD", "#000000") }
         PillButton {
             x: 451 - 294.3; y: 10
             icon: "arrow-counterclockwise-20"; label: qsTr("Record again")
@@ -897,7 +897,7 @@ Popup {
             enabledTool: !rec.live
             onClicked: rec.screenOn = !rec.screenMode
         }
-        Item { width: 20; height: 51.3; Rectangle { anchors.centerIn: parent; width: 0.67; height: 32; color: rec.th.divider } }
+        Item { width: 20; height: 51.3; Rectangle { anchors.centerIn: parent; width: rec.th.tableBorder; height: 32; color: rec.th.divider } }
         Tool {
             visible: !rec.screenMode
             toolWidth: 66.9
@@ -1049,7 +1049,7 @@ Popup {
                 HeadButton { y: 0; height: 32; icon: "font-decrease-20"; label: qsTr("Decrease font size"); opacity: promptSettings.fontSize > 24 ? 1 : 0.4; onClicked: promptSettings.fontSize = Math.max(24, promptSettings.fontSize - 2) }
                 HeadButton { y: 0; height: 32; icon: "font-increase-20"; label: qsTr("Increase font size"); opacity: promptSettings.fontSize < 64 ? 1 : 0.4; onClicked: promptSettings.fontSize = Math.min(64, promptSettings.fontSize + 2) }
                 HeadButton { id: speedBtn; y: 0; icon: "top-speed-20"; label: qsTr("Change scroll speed"); color: speedPop.visible ? Qt.rgba(1, 1, 1, 0.2) : "transparent"; onClicked: rec.toggleSpeed(!speedPop.visible) }
-                Item { width: 0.67; height: 32; Rectangle { y: 6; width: 0.67; height: 20; color: rec.th.divider } }
+                Item { width: rec.th.tableBorder; height: 32; Rectangle { y: 6; width: rec.th.tableBorder; height: 20; color: rec.th.divider } }
                 HeadButton { y: 0; height: 32; icon: "dismiss-20"; label: qsTr("Close"); onClicked: teleprompter.visible = false }
             }
         }
@@ -1366,7 +1366,7 @@ Popup {
                 off: rearrangeMenu.opened
                 onClicked: { const p = rearrangeTool.mapToItem(rec.contentItem, 0, 0); rearrangeMenu.x = p.x; rearrangeMenu.y = p.y - rearrangeMenu.height - 1; rearrangeMenu.open() }
             }
-            Item { width: 20; height: 51.3; Rectangle { anchors.centerIn: parent; width: 0.67; height: 32; color: rec.th.divider } }
+            Item { width: 20; height: 51.3; Rectangle { anchors.centerIn: parent; width: rec.th.tableBorder; height: 32; color: rec.th.divider } }
             Tool {
                 toolWidth: rec.music ? Math.max(56, musicLabel.implicitWidth + 25) : 56
                 icon: rec.music ? "data-bar-vertical-20" : "music-note-2-20"
@@ -1549,7 +1549,7 @@ Popup {
             y: parent.height - 60; width: parent.width; height: 60
             bottomLeftRadius: 8; bottomRightRadius: 8
             color: rec.th.surface
-            Rectangle { width: parent.width; height: 0.67; color: rec.th.divider }
+            Rectangle { width: parent.width; height: rec.th.tableBorder; color: rec.th.divider }
             Text { x: 20.7; anchors.verticalCenter: parent.verticalCenter; width: 180; elide: Text.ElideRight; textFormat: Text.PlainText; text: rec.music ? rec.music.name : ""; font.family: rec.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: rec.th.text }
             Row {
                 x: 236.7; anchors.verticalCenter: parent.verticalCenter; spacing: 8

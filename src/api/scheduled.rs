@@ -46,8 +46,23 @@ pub fn schedule_body(o: &Outgoing, send_at_ms: i64) -> serde_json::Value {
     })
 }
 
+/// A post for other channels too is never scheduled: Teams 26334 offers no
+/// schedule once other channels are picked (its schedule hook, module
+/// 520280, wants `!crossPostChannels?.length`), and a scheduled draft
+/// carries no cross-posting (`post_body` sends `crossPostChannels: []`;
+/// only an immediate send posts to the others), so it would go to this
+/// channel alone (TASK-1079). Refused before any request.
+fn ensure_one_channel(o: &Outgoing) -> Result<()> {
+    anyhow::ensure!(
+        o.cross_post_channels.is_empty(),
+        "A post for other channels too can't be scheduled"
+    );
+    Ok(())
+}
+
 /// Schedule `o` to go at `send_at_ms`; the draft's id.
 pub async fn schedule(client: &TeamsClient, o: &Outgoing, send_at_ms: i64) -> Result<String> {
+    ensure_one_channel(o)?;
     let url = format!("{}/v1/users/ME/drafts", client.chat_service_url());
     let resp = client
         .chat_post(&url, &schedule_body(o, send_at_ms))
@@ -91,6 +106,7 @@ pub async fn edit(client: &TeamsClient, id: &str, o: &Outgoing, send_at_ms: i64)
         !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()),
         "Not a draft: {id}"
     );
+    ensure_one_channel(o)?;
     let url = format!("{}/v1/users/ME/drafts/{id}", client.chat_service_url());
     let body = edit_body(id, o, send_at_ms, crate::clock::now_ms());
     client
@@ -282,6 +298,7 @@ mod tests {
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
             in_channel: false,
+            local_files: Vec::new(),
         }
     }
 

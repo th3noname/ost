@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Edit channel (Teams' edit-channel dialog, measured on winpc 2026-11-09):
@@ -64,12 +65,12 @@ Popup {
         if (!general && description !== (channel.description || "")) change.description = description
         if (layout !== (channel.layout || "PostReply")) change.chatModalityType = layout
         saving = true; failure = ""
-        chatBackend.channelAction("edit", teamId, channel.id, JSON.stringify(change))
+        Backends.chat.channelAction("edit", teamId, channel.id, JSON.stringify(change))
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op !== "edit" || r.channel !== dlg.channel.id) return
             dlg.saving = false
             if (r.ok) dlg.close()
@@ -145,7 +146,7 @@ Popup {
             text: qsTr("This is the first-created channel in the team. It uses the team description, and it’s automatically shown for all members in their lists") + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2275168\">" + qsTr("Learn about first-created channels") + "</a>"
             font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text
             linkColor: dlg.th.brandForeground1
-            onLinkActivated: link => backend.openExternal(link)
+            onLinkActivated: link => Backends.core.openExternal(link)
         }
         Item { width: 1; height: 4 }
         Row {

@@ -178,7 +178,7 @@ pub fn details_text(r: &Report, version: &str, os: &str, logs: &str) -> String {
     }
     if r.share_logs && !logs.is_empty() {
         t.push_str(
-            "\nRelevant content samples and additional log files (names and addresses masked):\n",
+            "\nRelevant content samples and additional log files (OST masks the names and addresses it recognises. Please look through it before you post: this issue is public.)\n",
         );
         t.push_str(logs);
         t.push('\n');
